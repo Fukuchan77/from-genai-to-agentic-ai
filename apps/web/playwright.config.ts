@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// Plan C19: the same scenarios run in three engines against a production build (`next start`)
+// Plan C19: the same scenarios run in two engines (Chromium, WebKit; Firefox dropped, spec 006) against a production build (`next start`)
 // in `mock` mode, so the Route Handlers, the request guard and the scenario models are real.
 const PORT = 3100;
 
@@ -14,7 +14,6 @@ export default defineConfig({
 	use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
 	projects: [
 		{ name: "chromium", use: { ...devices["Desktop Chrome"] } },
-		{ name: "firefox", use: { ...devices["Desktop Firefox"] } },
 		{ name: "webkit", use: { ...devices["Desktop Safari"] } },
 	],
 	webServer: {

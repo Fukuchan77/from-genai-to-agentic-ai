@@ -83,10 +83,10 @@ env = { SSE_FIXTURES = "write", AI_TEST_RUN_MODE = "mock", AI_TEST_SUITE = "gate
 run = "pnpm --filter web exec vitest run app/api -t 'generated SSE fixture'"
 
 [tasks."test:e2e"]
-description = "Run Playwright tests in Chromium, Firefox, and WebKit"
-# CI runs one engine per matrix job through E2E_PROJECTS (comma-separated); the default is all three.
+description = "Run Playwright tests in Chromium and WebKit"
+# CI runs one engine per matrix job through E2E_PROJECTS (comma-separated); the default is both.
 run = """
-projects="${E2E_PROJECTS:-chromium,firefox,webkit}"
+projects="${E2E_PROJECTS:-chromium,webkit}"
 flags=""
 for project in $(echo "$projects" | tr ',' ' '); do flags="$flags --project=$project"; done
 pnpm --filter web exec playwright test $flags
