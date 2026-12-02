@@ -147,7 +147,7 @@
   場合は、範囲・理由・解除条件を記録する。コンパイラ API 依存のツール（`ts-morph`、型付き
   `typescript-eslint`、Stryker `typescript-checker`）は採らない。
 - **品質目標**: `packages/ai-core` の行カバレッジ 80% 以上、WCAG 2.2 AA とキーボード操作、最新安定版の
-  Chrome / Firefox / Safari、`mock` でのストリーミング反映 100 ms 以内。
+  Chrome / Safari、`mock` でのストリーミング反映 100 ms 以内。
 - **予算と費用の上限（M3 の決定、2026-10-29）**: 共有トークン予算（`createBudget`）はソフトな上限で、合計は
   `maxTotalTokens` を超えうる（1 回目の呼び出しは予測できない）。厳密な費用上限が要るなら、ステップの途中で中断する
   ハードな上限を M4 で別に設計する。サンドボックスの外向き通信（E2B は既定で許可）と `runPython` のリスク区分も M4 で再検討する。
