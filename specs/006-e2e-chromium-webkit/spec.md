@@ -15,7 +15,7 @@
 
 ## Follow-up
 
-- Firefox を外したので、Playwright / axe の据え置き(1.64.1 / 4.14.0)は解除できる見込み。別 PR で最新へ上げて a11y E2E を確認する。
+- 据え置きの解除(2026-12-02): Firefox を外したので `@playwright/test` を 1.65.1、`@axe-core/playwright` を 4.14.1 に上げた(別 PR)。Playwright 1.65 の Firefox クラッシュは Firefox を使わなくなったため無関係。a11y E2E は CI の `E2E (chromium)` / `E2E (webkit)` で確認する。
 
 ## Traceability
 
