@@ -21,6 +21,13 @@ overrides:
   # Remove once e2b and Stryker depend on glob >=14.0.2 / minimatch >=11.0.1 themselves.
   "glob@<14.0.2": "^14.0.2"
   "minimatch@<11.0.1": "^11.0.1"
+  # @stryker-mutator/core 10.1.1 pins minimatch 11.0.3 exactly, affected by GHSA-c859-jr93-m5j4 and
+  # GHSA-hqmv-qgp3-jx75 (<=11.0.7). Remove once Stryker depends on minimatch >=11.0.8.
+  "@stryker-mutator/core>minimatch": "^11.0.9"
+  # node-tar 7.x is affected by a batch of advisories (e.g. GHSA-p96f-8xj2-g85p) whose only fix is
+  # >=8.0.0; reached via packages/ai-core > @e2b/code-interpreter > e2b, which declares ^7.5.23.
+  # Remove once e2b depends on tar >=8 itself.
+  "tar@<8.0.0": "^8.0.4"
 
 # @stryker-mutator/vitest-runner 10.0.0 joins suite and test names with a space when it builds the
 # per-mutant testNamePattern, but Vitest 5 matches the pattern against "suite > test". Every
