@@ -5,13 +5,23 @@
 
 ## 現在の状態
 
-Milestone 1の基盤を実装中です。pnpm workspaces + Turborepoのモノレポ、miseタスク、
-Biome、TypeScript 7.1、Vitest、Strykerのルート設定を用意しています。Webアプリと
-`packages/ai-core`の実装は後続タスクで追加します。
+2026-12-06 時点で、Phase 1〜3(モジュール 1-0〜3-6、マイルストーン M1〜M3)の解説とリファレンス実装がそろっています。
+Phase 4(モジュール 4-1〜4-5、M4)は仕様(`specs/004-harness-evals-safety/`)のみで、解説は未提供です。
+pnpm workspaces + Turborepo のモノレポで、`apps/web`、`packages/ai-core`、`packages/eval-suite` があります。
+
+## 学習の始め方
+
+1. [docs/README.md](docs/README.md) で読み方と実行モード(`mock` / `local` / `live`)を確認します。
+2. [docs/modules/index.md](docs/modules/index.md) で各モジュールの状態(提供済み / 未提供)を確認し、
+   [1-0 導入](docs/modules/1-0-intro.md) から順に進めます。
+3. 全体像と学習設計は [specs/curriculum/README.md](specs/curriculum/README.md) にあります。
+
+前提: Node(`mise install` が用意)。`mock` モードはキー・ネットワーク・Docker が不要で、
+`local` は Ollama、`live` は商用プロバイダの API キー、RAG(Phase 2 以降)は Postgres(Docker Compose)が必要です。
 
 確定済みの要件・設計・カリキュラムは次を参照してください。
 
-- `specs/001-agentic-ai-platform/`: M1の要件、設計、タスク
+- `specs/001-agentic-ai-platform/`〜`specs/004-harness-evals-safety/`: マイルストーンごとの要件、設計、タスク
 - `specs/curriculum/`: 4フェーズ・19モジュールのカリキュラム
 - `.sdd/memory/constitution.md`: 変更できない開発原則
 
@@ -24,6 +34,8 @@ Biome、TypeScript 7.1、Vitest、Strykerのルート設定を用意していま
 |---|---|---|
 | 本リポジトリ | 学習パス。19 モジュールを順に進める。リファレンス実装は教材用に最小限 | 概念の理解と、自分で組めるようになる手順 |
 | [`vaz-agentic-ai-next`](https://github.com/Fukuchan77/vaz-agentic-ai-next) | 本番の統合ハブ（Next.js + AI SDK と FastAPI + Pydantic AI のモノレポ）。`docs/guide/` は 8 手法（PE / CE / LE / HE / AE / AO / MCP / EV）別の本番エンジニアリング・リファレンス | 本番で使う判断（ADR）・防御・運用の実例 |
+| [`genai-lab-ts`](https://github.com/Fukuchan77/genai-lab-ts) | 本リポジトリの**前段**。1 つの Next.js アプリで LLM 呼び出しから承認つきツール呼び出しまでを 8 段で学ぶ、初学者向けハンズオン | まず手を動かして基礎をつかむ。終えたら本リポジトリへ進む |
+| [`secure-dev-roadmap`](https://github.com/Fukuchan77/secure-dev-roadmap) | セキュリティ基礎の学習ロードマップ。本リポジトリの `specs/curriculum/security.md`(セキュリティ補講)の元ネタ | 開発基盤とエージェントのセキュリティを体系的に学ぶ |
 | [`next-agentic-stack`](https://github.com/Fukuchan77/next-agentic-stack) / [`pydantic-ai-sandbox`](https://github.com/Fukuchan77/pydantic-ai-sandbox) | TypeScript / Python のベータ検証レーン | 次の版で何が変わるか |
 
 運用ルール:
@@ -47,8 +59,9 @@ mise run gate
 ```
 
 `.env.example`には変数名だけを収録しています。APIキーなしでも品質ゲートを`mock`モードで
-実行できます。現在のW1 gateは、Biomeのlint・formatと非空走査、モデルID検査、W1の4つの
-リポジトリ規則、ルートと`test`スクリプトを持つワークスペース（現在は`@platform/ai-core`）のテストを実行します。後続の段は波の締めで段階的に結線します。
+実行できます。`mise run gate`は、Biomeのlint・format、モデルID検査、リポジトリ規則、型検査、
+単体テスト（`mock`モード）、`docs:check`（モジュール解説の検査）を順に実行します。Postgresが必要な
+`test:db`やOllamaが必要な`test:local`、E2Eの`test:e2e`は`gate`に含まれません。
 
 `mise run setup`はpre-commitフック（`.githooks/pre-commit`）を有効にします。フックは
 `pnpm`と`gitleaks`をPATHから呼ぶため、miseを有効にしたシェル（`mise activate`）から
@@ -71,9 +84,9 @@ mise run gate           # 現在の品質ゲート
 mise run dev            # Webアプリ（next dev）をルートの.env.local付きで起動
 mise run lint:fix       # Biomeによるformat/lint修正
 mise run typecheck      # Turborepo経由の型検査
-mise run test           # mockモードのテスト（テスト基盤完成後）
+mise run test           # mockモードのテスト
 mise run test:local     # Ollamaを使う比較・品質テスト
-mise run services:up    # Postgres・Langfuseサービス（Compose完成後）
+mise run services:up    # Postgres・Langfuseサービス（Docker Compose）
 ```
 
 ツールは直接実行せず、原則として`mise run <task>`から起動します。
