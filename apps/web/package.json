@@ -12,9 +12,9 @@
 		"typecheck": "next typegen && tsc --noEmit"
 	},
 	"dependencies": {
-		"@ai-sdk/react": "4.0.190",
+		"@ai-sdk/react": "4.0.196",
 		"@platform/ai-core": "workspace:*",
-		"ai": "7.0.185",
+		"ai": "7.1.1",
 		"babel-plugin-react-compiler": "1.0.0",
 		"class-variance-authority": "0.7.1",
 		"clsx": "2.1.1",
