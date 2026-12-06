@@ -18,7 +18,7 @@ jobs:
   gate:
     name: Quality gate
     timeout-minutes: 15
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,7 +27,7 @@ jobs:
       - name: Install mise and toolchain
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.9.14
+          version: 2026.11.12
           install: true
           cache: true
       - name: Install dependencies
@@ -38,7 +38,7 @@ jobs:
   secret-scan:
     name: Secret scan
     timeout-minutes: 10
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,7 +48,7 @@ jobs:
       - name: Install mise and toolchain
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.9.14
+          version: 2026.11.12
           install: true
           cache: true
       - name: Install dependencies
@@ -59,7 +59,7 @@ jobs:
   audit:
     name: Dependency audit
     timeout-minutes: 10
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,7 +68,7 @@ jobs:
       - name: Install mise and toolchain
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.9.14
+          version: 2026.11.12
           install: true
           cache: true
       - name: Install dependencies
@@ -83,7 +83,7 @@ jobs:
     # then cancelled by the 45-minute limit, failing `CI status`). 60 leaves headroom
     # without hiding a hang for long.
     timeout-minutes: 60
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,7 +92,7 @@ jobs:
       - name: Install mise and toolchain
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.9.14
+          version: 2026.11.12
           install: true
           cache: true
       - name: Install dependencies
@@ -103,7 +103,7 @@ jobs:
   e2e:
     name: E2E (${{ matrix.browser }})
     timeout-minutes: 30
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -116,7 +116,7 @@ jobs:
       - name: Install mise and toolchain
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.9.14
+          version: 2026.11.12
           install: true
           cache: true
       - name: Install dependencies
@@ -141,7 +141,7 @@ jobs:
   client-bundle:
     name: Client bundle check
     timeout-minutes: 15
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -150,7 +150,7 @@ jobs:
       - name: Install mise and toolchain
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.9.14
+          version: 2026.11.12
           install: true
           cache: true
       - name: Install dependencies
@@ -163,7 +163,7 @@ jobs:
     timeout-minutes: 5
     if: ${{ always() }}
     needs: [gate, e2e, secret-scan, audit, mutation, client-bundle]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Require all CI jobs to succeed
         env:
