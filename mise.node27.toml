@@ -1,0 +1,6 @@
+# Node 27 alpha lane (informational). Enable it with MISE_ENV=node27; mise merges this file on top of
+# mise.toml, so only node changes and every other tool keeps its mise.toml version.
+# The version is exact and was published at least 24 hours before it was adopted. Same method and same
+# version as the genai-lab-ts lane.
+[tools]
+node = "27.0.0-alpha.0.1.1"
