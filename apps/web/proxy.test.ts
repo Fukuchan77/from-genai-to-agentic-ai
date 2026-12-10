@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PROXY_REJECTION_MESSAGES, parseStreamErrorText } from "@/lib/server/errors";
 import { config, proxy } from "./proxy";
 
 function call(method: string, headers: Record<string, string>) {
@@ -30,8 +31,8 @@ describe("proxy", () => {
 		expect(response.status).toBe(421);
 		expect(await response.json()).toEqual({
 			error: {
-				code: "forbidden-origin",
-				message: "このリクエストの送信元は許可されていません。",
+				code: "host-not-allowed",
+				message: PROXY_REJECTION_MESSAGES["host-not-allowed"],
 			},
 		});
 	});
@@ -43,6 +44,19 @@ describe("proxy", () => {
 			"sec-fetch-site": "cross-site",
 		});
 		expect(response.status).toBe(403);
+		expect((await response.json()).error.code).toBe("cross-site-request");
+	});
+
+	it.each([
+		["GET", { host: "rebind.example:3000" }, "host-not-allowed"],
+		["POST", { host: "localhost:3000", "sec-fetch-site": "cross-site" }, "cross-site-request"],
+	] as const)("returns a code the UI keeps: %s -> %s", async (method, headers, code) => {
+		const { error } = await call(method, { ...headers }).json();
+
+		expect(parseStreamErrorText(JSON.stringify(error))).toEqual({
+			code,
+			message: PROXY_REJECTION_MESSAGES[code],
+		});
 	});
 
 	it("honours ALLOWED_HOSTS", () => {

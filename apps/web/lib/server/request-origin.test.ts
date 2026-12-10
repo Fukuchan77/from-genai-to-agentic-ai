@@ -12,6 +12,11 @@ describe("hostnameOf", () => {
 		["127.0.0.1:3100", "127.0.0.1"],
 		["[::1]:3000", "[::1]"],
 		["[::1]", "[::1]"],
+		["[::1]evil.example", undefined],
+		["localhost:not-a-port", undefined],
+		["localhost:", undefined],
+		["127.0.0.1:3000:extra", undefined],
+		["", undefined],
 	])("%s -> %s", (input, expected) => {
 		expect(hostnameOf(input)).toBe(expected);
 	});
@@ -34,6 +39,12 @@ describe("isAllowedHost", () => {
 		"127.0.0.1.evil.example",
 		"192.168.1.20:3000",
 		"0.0.0.0:3000",
+		"[::1]evil.example",
+		"localhost:not-a-port",
+		"localhost:",
+		"127.0.0.1:3000:extra",
+		"localhost:3000/path",
+		"user@localhost:3000",
 	])("rejects %s", (host) => {
 		expect(isAllowedHost(host, [])).toBe(false);
 	});
@@ -46,6 +57,12 @@ describe("isAllowedHost", () => {
 		expect(isAllowedHost("192.168.1.20:4000", extra)).toBe(false);
 		expect(isAllowedHost("evil.lab.local", extra)).toBe(false);
 	});
+
+	it("drops a malformed ALLOWED_HOSTS entry instead of widening the list", () => {
+		expect(parseAllowedHosts("lab.local:, *.example, a:b:c, ok.local:8080, [::1]x")).toEqual([
+			"ok.local:8080",
+		]);
+	});
 });
 
 describe("checkRequestOrigin", () => {
@@ -54,10 +71,12 @@ describe("checkRequestOrigin", () => {
 	it("answers 421 for a rebinding Host, even for GET", () => {
 		expect(checkRequestOrigin(req("GET", { host: "evil.example:3000" }))).toEqual({
 			ok: false,
-			status: 421,
 			reason: "host-not-allowed",
 		});
-		expect(checkRequestOrigin(req("POST", {}))).toMatchObject({ ok: false, status: 421 });
+		expect(checkRequestOrigin(req("POST", {}))).toMatchObject({
+			ok: false,
+			reason: "host-not-allowed",
+		});
 	});
 
 	it("lets a same-origin browser POST through", () => {
@@ -79,7 +98,6 @@ describe("checkRequestOrigin", () => {
 	it.each(["cross-site", "same-site"])("rejects a POST with Sec-Fetch-Site: %s", (site) => {
 		expect(checkRequestOrigin(req("POST", { host, "sec-fetch-site": site }))).toEqual({
 			ok: false,
-			status: 403,
 			reason: "cross-site-request",
 		});
 	});
@@ -89,8 +107,7 @@ describe("checkRequestOrigin", () => {
 		(origin) => {
 			expect(checkRequestOrigin(req("POST", { host, origin }))).toMatchObject({
 				ok: false,
-				status: 403,
-				reason: "origin-mismatch",
+				reason: "cross-site-request",
 			});
 		},
 	);

@@ -218,3 +218,14 @@
 - **H-3**（文書化）: 対応済み（README）。
 - **H-1**（Tavily / Cohere / E2B 呼び出しのモード非依存の上限）: 未対応。`live` 限定の Req 3.11 の文言を変える仕様判断を伴うため、別 PR の候補とする。
 - **H-2**（`O_NOFOLLOW` + 記述子 stat）: 未対応。#6 / #7 は受け入れ済みの制約（003 W2 F-10、002 W2 F-11）で、別 PR の候補とする。
+
+### 追加レビュー（PR #113 の敵対的レビュー、`e3dd85e`）への対応
+
+REQUEST_CHANGES、MEDIUM 2 / LOW 2。4 件とも再現を確認して同じ PR で直した。
+
+| 指摘 | 対応 |
+|------|------|
+| MEDIUM: E2E の `next start` が `-H` なしで全インターフェースに bind | `playwright.config.ts` を `next start -H 127.0.0.1 -p ...`、`baseURL` と `webServer.url` を `127.0.0.1` に変更 |
+| MEDIUM: proxy の `forbidden-origin` が閉じた語彙の外で UI では `unexpected` | `host-not-allowed`（421）と `cross-site-request`（403）を `GUARD_ERROR_CODES` / `HTTP_STATUS_BY_CODE` に追加し、固定メッセージ（`PROXY_REJECTION_MESSAGES`）を proxy が返す。`ErrorBanner` / `proxy.test.ts` で UI に残ることを検証 |
+| LOW: Host の構文を検証しない（`[::1]evil.example`、`localhost:abc`） | Host と `ALLOWED_HOSTS` を同じ厳格な authority parser で検証。不正な Host は拒否し、不正な `ALLOWED_HOSTS` の項目は捨てる（許可を広げない） |
+| LOW: loopback bind を外しても gate が落ちない | `launch-contract.test.ts` が `dev` / `start` / E2E の起動コマンドの `-H 127.0.0.1` と、`0.0.0.0` が `dev:lan` だけであることを固定。E2E の `-H` を外すと落ちることを確認済み |

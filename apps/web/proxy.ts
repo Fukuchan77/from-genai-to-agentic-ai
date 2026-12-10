@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { HTTP_STATUS_BY_CODE, PROXY_REJECTION_MESSAGES } from "@/lib/server/errors";
 import { checkRequestOrigin, parseAllowedHosts } from "@/lib/server/request-origin";
 
 // Next.js 16 `proxy` (formerly `middleware`). Rejects `/api/*` requests whose Host or Origin is not
@@ -8,13 +9,8 @@ export function proxy(request: NextRequest): NextResponse {
 	const verdict = checkRequestOrigin(request, parseAllowedHosts(process.env.ALLOWED_HOSTS));
 	if (verdict.ok) return NextResponse.next();
 	return NextResponse.json(
-		{
-			error: {
-				code: "forbidden-origin",
-				message: "このリクエストの送信元は許可されていません。",
-			},
-		},
-		{ status: verdict.status },
+		{ error: { code: verdict.reason, message: PROXY_REJECTION_MESSAGES[verdict.reason] } },
+		{ status: HTTP_STATUS_BY_CODE[verdict.reason] },
 	);
 }
 

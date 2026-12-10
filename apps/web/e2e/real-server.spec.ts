@@ -861,6 +861,6 @@ test("security: the proxy refuses a foreign Host and a cross-site POST, and pass
 
 	expect(foreignHost.status()).toBe(421);
 	expect(crossSite.status()).toBe(403);
-	expect((await crossSite.json()).error.code).toBe("forbidden-origin");
+	expect((await crossSite.json()).error.code).toBe("cross-site-request");
 	expect(sameOrigin.status()).toBe(200);
 });
