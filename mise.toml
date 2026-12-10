@@ -179,6 +179,15 @@ run = '''
 exec node --env-file-if-exists=.env.local --input-type=module -e 'import { spawnSync } from "node:child_process"; const run = spawnSync("pnpm", ["--filter", "web", "dev"], { stdio: "inherit" }); if (run.error) console.error(`mise run dev: could not start pnpm: ${run.error.message}`); else if (run.signal) console.error(`mise run dev: pnpm ended by ${run.signal}`); process.exitCode = run.status ?? 1;'
 '''
 
+# Opt-in LAN exposure. The app has no authentication, so anyone on the network can reach it and
+# spend your API keys; list the host name other machines use in ALLOWED_HOSTS (.env.local) or the
+# proxy answers 421.
+[tasks."dev:lan"]
+description = "Run the web app listening on all interfaces (LAN-reachable, no authentication)"
+run = '''
+exec node --env-file-if-exists=.env.local --input-type=module -e 'import { spawnSync } from "node:child_process"; const run = spawnSync("pnpm", ["--filter", "web", "dev:lan"], { stdio: "inherit" }); if (run.error) console.error(`mise run dev:lan: could not start pnpm: ${run.error.message}`); else if (run.signal) console.error(`mise run dev:lan: pnpm ended by ${run.signal}`); process.exitCode = run.status ?? 1;'
+'''
+
 [tasks.record]
 description = "Run the web app with cassette recording enabled and the root .env.local"
 env = { AI_RECORD = "1" }

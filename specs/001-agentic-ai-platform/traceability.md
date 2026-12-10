@@ -78,6 +78,7 @@ ID 規約は `tasks.md` の「ID 対応表」を参照する（この spec の p
 | 3.9 | C6, C15 | T-14.3, T-22.1, T-22.3 | T-14.3: `gateway.test.ts`（要求機能に非対応のモデルを呼び出し前に拒否）、T-22.1: `app/api/chat/route.test.ts` 8件、T-22.3: `selectors.test.tsx` 7件 | T-14.3: `1d8b91e`、T-22.1: `64e3a96`、T-22.3: `64e3a96` |
 | 3.10 | C11, C15 | T-17.1, T-17.3, T-22.3 | T-17.1: `personas.test.ts` 23件（ID の一意性、semver、描画結果、未知の ID の `PlatformError`、凍結）、T-17.3: `request-schema.test.ts` 49件（chat / agent の両スキーマで未知のフィールド・カタログ外のモデル ID・未知のペルソナ ID・`system` ロールの拒否、`DefaultChatTransport` の `trigger`/`messageId` の受け付け、`./chat` の公開 API）、`metadata.test.ts`（`personaId`/`personaVersion`）、T-22.3: `selectors.test.tsx` 7件 | T-17.1: `a753e4b`、T-17.3: `6f7a049`、`175a05b`、T-22.3: `64e3a96` |
 | 3.11 | C14, C15 | T-21.1, T-21.2, T-22.1 | T-21.1: `errors.test.ts` 47件、T-21.2: `guard.test.ts` 46件、T-22.1: `app/api/chat/route.test.ts` 8件 | T-21.1: `d8fe775`、T-21.2: `d8fe775`、T-22.1: `64e3a96` |
+| 3.12 | C14 | — (セキュリティレビュー 2026-12-10 対応) | `request-origin.test.ts`（Host の許可・拒否、Origin / Sec-Fetch-Site、`ALLOWED_HOSTS`）、`proxy.test.ts`（421 / 403 の固定 JSON、matcher）、`guard.test.ts`（`text/plain`・multipart・空の Content-Type → 415 で本文を読まない、許可側 3 件）、`e2e/real-server.spec.ts`（実サーバーで 415 / 421 / 403 と、loopback の 200） | 本 PR（`fix/web-host-origin-guard-security-review`） |
 
 ## Requirement 4: 構造化出力と要約パイプライン
 

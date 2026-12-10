@@ -41,6 +41,7 @@ export const envSchema = z.object({
 	E2B_API_KEY: optionalString,
 	GITHUB_TOKEN: optionalString,
 	MCP_FS_ROOT: optionalString,
+	ALLOWED_HOSTS: optionalString,
 	DOCKER_HOST: optionalString,
 	DOCKER_SANDBOX_IMAGE: optionalString,
 	AGENT_MAX_STEPS: positiveInteger(DEFAULT_AGENT_LIMITS.maxSteps),

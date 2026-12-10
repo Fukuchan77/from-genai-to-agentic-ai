@@ -6,7 +6,12 @@ import { PlatformError, type PlatformErrorCode } from "@platform/ai-core/errors"
 // principle 7). No `server-only` import here: the pure `parseStreamErrorText` is meant for the UI.
 
 /** Rejections raised by the RequestGuard before any LLM call (Req 3.11). */
-export const GUARD_ERROR_CODES = ["limit-exceeded", "payload-too-large", "rate-limited"] as const;
+export const GUARD_ERROR_CODES = [
+	"limit-exceeded",
+	"payload-too-large",
+	"rate-limited",
+	"unsupported-media-type",
+] as const;
 
 export type GuardErrorCode = (typeof GUARD_ERROR_CODES)[number];
 
@@ -28,6 +33,7 @@ export const HTTP_STATUS_BY_CODE: Readonly<Record<HttpErrorCode, number>> = Obje
 	"limit-exceeded": 400,
 	"payload-too-large": 413,
 	"rate-limited": 429,
+	"unsupported-media-type": 415,
 	unexpected: 500,
 });
 

@@ -39,6 +39,7 @@ describe("HTTP_STATUS_BY_CODE", () => {
 		["limit-exceeded", 400],
 		["payload-too-large", 413],
 		["rate-limited", 429],
+		["unsupported-media-type", 415],
 		["unexpected", 500],
 	] as const)("maps %s to %i", (code, status) => {
 		expect(HTTP_STATUS_BY_CODE[code]).toBe(status);
