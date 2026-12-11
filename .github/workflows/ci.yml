@@ -158,33 +158,6 @@ jobs:
       - name: Build and scan the client bundle with sentinel secrets
         run: mise run check:client-bundle
 
-  # Node 27 alpha lane: informational only. It is not in `ci-status` `needs`, so it never blocks a
-  # merge (same method as genai-lab-ts; see docs/node27/README.md).
-  verify-node27:
-    name: Quality gate (Node 27 alpha, informational)
-    timeout-minutes: 15
-    runs-on: ubuntu-24.04
-    continue-on-error: true
-    permissions:
-      contents: read
-    env:
-      MISE_ENV: node27
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install mise and toolchain
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        with:
-          version: 2026.11.12
-          install: true
-          cache: true
-      - name: Install dependencies
-        run: mise run setup
-      - name: Run quality gate on Node 27 alpha
-        run: mise run gate
-
   ci-status:
     name: CI status
     timeout-minutes: 5
