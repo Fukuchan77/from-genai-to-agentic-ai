@@ -391,6 +391,34 @@ describe("actions-pinned (M-3)", () => {
 	});
 });
 
+describe("actions-pinned: the CodeQL write exception", () => {
+	const codeql = (scope) =>
+		`permissions: {}\njobs:\n  analyze:\n    permissions:\n      contents: read\n      ${scope}: write\n    steps:\n      - uses: actions/checkout@${SHA}\n`;
+
+	test("accepts security-events: write in codeql.yml only", async () => {
+		const root = await fixture({ ".github/workflows/codeql.yml": codeql("security-events") });
+		await expect(run(root, "actions-pinned")).resolves.toMatchObject({
+			reports: [{ fileCount: 1, violations: [] }],
+		});
+	});
+
+	test("rejects security-events: write in any other workflow", async () => {
+		await expectViolation(
+			"actions-pinned",
+			{ ".github/workflows/ci.yml": codeql("security-events") },
+			"security-events: write is forbidden",
+		);
+	});
+
+	test("rejects every other write scope in codeql.yml", async () => {
+		await expectViolation(
+			"actions-pinned",
+			{ ".github/workflows/codeql.yml": codeql("contents") },
+			"contents: write is forbidden",
+		);
+	});
+});
+
 describe("lexer (M-5)", () => {
 	test("scans code inside template substitutions", async () => {
 		await expectViolation(

@@ -258,7 +258,7 @@ mise run check:client-bundle
 | mise タスク（`gate`、`services:*`、`test:*`） | `mise.toml` |
 | ワークスペース・版・サプライチェーン設定 | `pnpm-workspace.yaml`、`package.json`、`turbo.json`、`tsconfig.base.json`、`biome.json` |
 | ローカル依存サービス | `compose.yaml`、`infra/postgres/init/01-extensions.sql` |
-| CI | `.github/workflows/ci.yml` |
+| CI | `.github/workflows/ci.yml`、`.github/workflows/security-daily.yml`、`.github/workflows/codeql.yml`（CodeQL。`actions-pinned` が `security-events: write` をこのファイルにだけ許す） |
 | 環境変数のスキーマと機能別の必須変数 | `packages/ai-core/src/config/{env-schema,feature-requirements,load,run-mode}.ts` |
 | 環境変数・実行モードのテスト | `packages/ai-core/src/config/*.test.ts` |
 | モデルカタログとゲートウェイ | `packages/ai-core/src/models/{catalog,gateway,ollama-preflight,providers,types}.ts` |

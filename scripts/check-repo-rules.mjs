@@ -975,6 +975,10 @@ const runners = {
 	},
 
 	async "actions-pinned"(root) {
+		// Write scopes a named workflow may hold. CodeQL needs `security-events: write` to upload its results to
+		// code scanning; nothing else is allowed, and no other workflow may hold it.
+		const allowedWrite = (relativePath, scope) =>
+			relativePath === ".github/workflows/codeql.yml" && scope === "security-events";
 		const files = await collectFiles(root, [".github/workflows"], WORKFLOW_EXTENSIONS);
 		const violations = [];
 		for (const relativePath of files) {
@@ -990,13 +994,14 @@ const runners = {
 				const permissions = lines[index].match(/^(\s*)permissions\s*:\s*(.*?)\s*(?:#.*)?$/u);
 				if (!permissions) continue;
 				const [, indent, value] = permissions;
-				// M1 needs no write scope, so `write-all` and every `<scope>: write` are rejected.
+				// M1 needs no write scope, so `write-all` and every `<scope>: write` are rejected (except `allowedWrite`).
 				if (/^["']?write-all["']?$/u.test(value)) {
 					violations.push(
 						violation(relativePath, index + 1, "permissions: write-all is forbidden"),
 					);
 				}
 				for (const scope of value.matchAll(/([\w-]+)\s*:\s*["']?write\b/gu)) {
+					if (allowedWrite(relativePath, scope[1])) continue;
 					violations.push(
 						violation(relativePath, index + 1, `permissions ${scope[1]}: write is forbidden`),
 					);
@@ -1007,7 +1012,7 @@ const runners = {
 					if (text.trim() === "" || /^\s*#/u.test(text)) continue;
 					if (text.length - text.trimStart().length <= indent.length) break;
 					const scope = text.match(/^\s*([\w-]+)\s*:\s*["']?write["']?\s*(?:#.*)?$/u)?.[1];
-					if (scope) {
+					if (scope && !allowedWrite(relativePath, scope)) {
 						violations.push(
 							violation(relativePath, cursor + 1, `permissions ${scope}: write is forbidden`),
 						);
