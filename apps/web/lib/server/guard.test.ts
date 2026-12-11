@@ -99,6 +99,40 @@ const passAllPolicy: GuardPolicy<unknown> = {
 	inspect: () => undefined,
 };
 
+describe("guardRequest: content type (security review 2026-12-10 #1)", () => {
+	it.each([
+		["text/plain", "text/plain;charset=UTF-8"],
+		["multipart/form-data", "multipart/form-data; boundary=x"],
+		["application/x-www-form-urlencoded", "application/x-www-form-urlencoded"],
+		["an empty value", ""],
+		["a look-alike", "application/jsonp"],
+	])("rejects %s with 415 before reading the body", async (_name, contentType) => {
+		const request = new Request("http://localhost/api/chat", {
+			method: "POST",
+			headers: contentType === "" ? {} : { "content-type": contentType },
+			body: JSON.stringify(body()),
+		});
+		const limiter = limiterSpy();
+
+		const result = await run(request, { mode: "live", limiter });
+
+		expect(result.ok).toBe(false);
+		if (result.ok) return;
+		expect(result.error.code).toBe("unsupported-media-type");
+		expect(result.response.status).toBe(415);
+		expect(request.bodyUsed).toBe(false);
+		expect(limiter.check).not.toHaveBeenCalled();
+	});
+
+	it.each(["application/json", "application/json; charset=utf-8", "Application/JSON"])(
+		"accepts %s",
+		async (contentType) => {
+			const result = await run(post(body(), { "content-type": contentType }));
+			expect(result.ok).toBe(true);
+		},
+	);
+});
+
 describe("guardRequest: accepted requests", () => {
 	it("returns the parsed body", async () => {
 		const result = await run(post(body()));
@@ -127,7 +161,10 @@ describe("guardRequest: body size (413)", () => {
 		const stream = new ReadableStream({ pull }, { highWaterMark: 0 });
 		const request = new Request("http://localhost/api/chat", {
 			method: "POST",
-			headers: { "content-length": String(LIMITS.maxBodyBytes + 1) },
+			headers: {
+				"content-type": "application/json",
+				"content-length": String(LIMITS.maxBodyBytes + 1),
+			},
 			body: stream,
 			duplex: "half",
 		} as RequestInit);
@@ -162,6 +199,7 @@ describe("guardRequest: body size (413)", () => {
 		});
 		const request = new Request("http://localhost/api/chat", {
 			method: "POST",
+			headers: { "content-type": "application/json" },
 			body: stream,
 			duplex: "half",
 		} as RequestInit);
@@ -213,6 +251,7 @@ describe("guardRequest: body shape (400 invalid-request)", () => {
 			() =>
 				new Request("http://localhost/api/chat", {
 					method: "POST",
+					headers: { "content-type": "application/json" },
 					body: new Uint8Array([0x7b, 0xff, 0xfe, 0x7d]),
 				}),
 		],
@@ -226,7 +265,10 @@ describe("guardRequest: body shape (400 invalid-request)", () => {
 	});
 
 	it("rejects a request without a body", async () => {
-		const request = new Request("http://localhost/api/chat", { method: "POST" });
+		const request = new Request("http://localhost/api/chat", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+		});
 
 		await expectRejected(await run(request), "invalid-request", 400);
 	});

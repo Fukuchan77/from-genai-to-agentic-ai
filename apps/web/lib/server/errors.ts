@@ -6,7 +6,21 @@ import { PlatformError, type PlatformErrorCode } from "@platform/ai-core/errors"
 // principle 7). No `server-only` import here: the pure `parseStreamErrorText` is meant for the UI.
 
 /** Rejections raised by the RequestGuard before any LLM call (Req 3.11). */
-export const GUARD_ERROR_CODES = ["limit-exceeded", "payload-too-large", "rate-limited"] as const;
+export const GUARD_ERROR_CODES = [
+	"limit-exceeded",
+	"payload-too-large",
+	"rate-limited",
+	"unsupported-media-type",
+	"host-not-allowed",
+	"cross-site-request",
+] as const;
+
+/** Rejections raised by `proxy.ts` before a route runs (421 / 403); part of the closed vocabulary. */
+export const PROXY_REJECTION_MESSAGES = Object.freeze({
+	"host-not-allowed":
+		"この Host 名ではアクセスできません。LAN から使う場合は .env.local の ALLOWED_HOSTS にその名前を追加してください。",
+	"cross-site-request": "他のサイトからのリクエストは受け付けません。",
+} as const);
 
 export type GuardErrorCode = (typeof GUARD_ERROR_CODES)[number];
 
@@ -28,6 +42,9 @@ export const HTTP_STATUS_BY_CODE: Readonly<Record<HttpErrorCode, number>> = Obje
 	"limit-exceeded": 400,
 	"payload-too-large": 413,
 	"rate-limited": 429,
+	"unsupported-media-type": 415,
+	"host-not-allowed": 421,
+	"cross-site-request": 403,
 	unexpected: 500,
 });
 

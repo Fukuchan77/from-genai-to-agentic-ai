@@ -4,7 +4,7 @@ import type { Clock } from "@platform/ai-core/ports";
 import { GuardError, toErrorResponse } from "./errors";
 
 // RequestGuard (plan C14, Req 3.11): reject a request before any LLM call, cheapest check first.
-// Order: body size (413) -> JSON + schema (400) -> message / text / image limits (400) ->
+// Order: content type (415) -> body size (413) -> JSON + schema (400) -> message / text / image limits (400) ->
 // rate limit (429, `live` only). A rejected request never spends rate-limit quota.
 
 export interface InputLimits {
@@ -64,6 +64,20 @@ function payloadTooLarge(limits: InputLimits): GuardError {
 	return new GuardError(
 		"payload-too-large",
 		`リクエストの大きさが上限（${formatBytes(limits.maxBodyBytes)}）を超えています。`,
+	);
+}
+
+/**
+ * A cross-site page can send `text/plain` (or multipart) without a CORS preflight, so a JSON body
+ * that is not labelled `application/json` is refused before it is read (security review 2026-12-10,
+ * #1): the label forces the preflight, which the app never answers.
+ */
+function requireJsonContentType(request: Request): GuardError | undefined {
+	const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+	if (type === "application/json") return undefined;
+	return new GuardError(
+		"unsupported-media-type",
+		"リクエストの Content-Type は application/json にしてください。",
 	);
 }
 
@@ -141,6 +155,9 @@ export async function guardRequest<T>(
 	policy: GuardPolicy<T>,
 	deps: GuardDeps,
 ): Promise<GuardResult<T>> {
+	const wrongType = requireJsonContentType(request);
+	if (wrongType) return reject(wrongType);
+
 	const bytes = await readBodyBytes(request, policy.limits);
 	if (bytes instanceof GuardError) return reject(bytes);
 

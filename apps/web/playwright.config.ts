@@ -11,14 +11,14 @@ export default defineConfig({
 	forbidOnly: Boolean(process.env.CI),
 	retries: 0,
 	reporter: [["list"], ["json", { outputFile: "test-results/results.json" }]],
-	use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
+	use: { baseURL: `http://127.0.0.1:${PORT}`, trace: "retain-on-failure" },
 	projects: [
 		{ name: "chromium", use: { ...devices["Desktop Chrome"] } },
 		{ name: "webkit", use: { ...devices["Desktop Safari"] } },
 	],
 	webServer: {
-		command: `pnpm exec next build && pnpm exec next start -p ${PORT}`,
-		url: `http://localhost:${PORT}/chat`,
+		command: `pnpm exec next build && pnpm exec next start -H 127.0.0.1 -p ${PORT}`,
+		url: `http://127.0.0.1:${PORT}/chat`,
 		// `next build` needs NODE_ENV=production even when the caller shell exports another value.
 		env: { AI_RUN_MODE: "mock", NODE_ENV: "production" },
 		reuseExistingServer: false,

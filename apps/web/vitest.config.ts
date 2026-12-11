@@ -50,6 +50,7 @@ export default defineConfig({
 						`app/api/**/*.${suite.suffix}.ts`,
 						`lib/server/**/*.${suite.suffix}.ts`,
 						`instrumentation.${suite.suffix}.ts`,
+						`proxy.${suite.suffix}.ts`,
 					],
 					setupFiles: [setupFile],
 				},

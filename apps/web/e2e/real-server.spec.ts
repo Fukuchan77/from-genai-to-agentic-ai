@@ -832,3 +832,35 @@ test("requirements: an interview completes on the real server and its document d
 	expect(again.status()).toBe(409);
 	expect((await again.json()).error.details).toEqual({ reason: "completed" });
 });
+
+// Security review 2026-12-10 (#1 / #4): the request guard and the proxy are real in this server.
+// Playwright's API client sends no `Origin` / `Sec-Fetch-Site`, which is the "not a browser" case.
+test("security: a JSON route refuses a text/plain body (the CORS-simple cross-site POST)", async ({
+	request,
+}) => {
+	const response = await request.post("/api/rag/ingest", {
+		headers: { "content-type": "text/plain" },
+		data: JSON.stringify({ source: "eval-corpus" }),
+	});
+
+	expect(response.status()).toBe(415);
+	expect((await response.json()).error.code).toBe("unsupported-media-type");
+});
+
+test("security: the proxy refuses a foreign Host and a cross-site POST, and passes loopback", async ({
+	request,
+}) => {
+	const foreignHost = await request.get("/api/rag/knowledge", {
+		headers: { host: "evil.example" },
+	});
+	const crossSite = await request.post("/api/rag/ingest", {
+		headers: { origin: "https://evil.example", "sec-fetch-site": "cross-site" },
+		data: { source: "eval-corpus" },
+	});
+	const sameOrigin = await request.get("/api/rag/knowledge");
+
+	expect(foreignHost.status()).toBe(421);
+	expect(crossSite.status()).toBe(403);
+	expect((await crossSite.json()).error.code).toBe("cross-site-request");
+	expect(sameOrigin.status()).toBe(200);
+});

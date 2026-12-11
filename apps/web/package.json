@@ -5,8 +5,9 @@
 	"type": "module",
 	"scripts": {
 		"build": "next build",
-		"dev": "next dev --turbopack",
-		"start": "next start",
+		"dev": "next dev --turbopack -H 127.0.0.1",
+		"dev:lan": "next dev --turbopack -H 0.0.0.0",
+		"start": "next start -H 127.0.0.1",
 		"test": "vitest run",
 		"test:coverage": "vitest run --coverage.enabled --coverage.reporter=html --coverage.thresholds.lines=0",
 		"typecheck": "next typegen && tsc --noEmit"

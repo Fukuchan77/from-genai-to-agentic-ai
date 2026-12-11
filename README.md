@@ -76,12 +76,21 @@ commitしてください。miseを有効にしていないGitクライアント�
 ファイルの値より優先されます。`mise run dev`では、Next.jsと違い値の中の`${VAR}`は展開されません。ファイルがなければComposeは`compose.yaml`の既定値で起動します。既定の秘密値は
 ローカル専用なので、共有環境では`.env.local`に独自の値を設定してください。
 
+## ネットワーク公開について
+
+Webアプリには認証がありません。`mise run dev`と`next start`は`127.0.0.1`だけで待ち受け、`/api/*`は`apps/web/proxy.ts`が
+`Host`（`localhost`・`127.0.0.1`・`[::1]`）と、書き込み系の`Origin`/`Sec-Fetch-Site`を検査します
+（DNS rebindingとクロスサイトのPOSTを遮断するため）。同じLANの別の端末からも使いたい場合だけ、
+`.env.local`の`ALLOWED_HOSTS`に端末が使う名前（例: `my-mac.local`）を書いて`mise run dev:lan`を使ってください。
+`dev:lan`はLANの誰からでも、あなたのAPIキーとワークスペースのファイルに触れられる状態にします。
+
 ## 主なコマンド
 
 ```bash
 mise tasks              # 利用可能なタスクを表示
 mise run gate           # 現在の品質ゲート
-mise run dev            # Webアプリ（next dev）をルートの.env.local付きで起動
+mise run dev            # Webアプリ（next dev）をルートの.env.local付きで起動（127.0.0.1のみで待ち受け）
+mise run dev:lan        # 全インターフェースで待ち受ける（LANに公開。認証なし。ALLOWED_HOSTSが必要）
 mise run lint:fix       # Biomeによるformat/lint修正
 mise run typecheck      # Turborepo経由の型検査
 mise run test           # mockモードのテスト

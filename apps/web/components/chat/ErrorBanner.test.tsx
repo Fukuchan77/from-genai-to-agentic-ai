@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { toStreamErrorText } from "@/lib/server/errors";
+import { PROXY_REJECTION_MESSAGES, toStreamErrorText } from "@/lib/server/errors";
 import { ErrorBanner, toDisplayError } from "./ErrorBanner";
 
 afterEach(cleanup);
@@ -25,6 +25,18 @@ describe("toDisplayError", () => {
 			message: "回数の上限です。",
 		});
 	});
+
+	it.each(["host-not-allowed", "cross-site-request"] as const)(
+		"keeps the proxy rejection %s instead of showing it as unexpected",
+		(code) => {
+			const body = JSON.stringify({ error: { code, message: PROXY_REJECTION_MESSAGES[code] } });
+
+			expect(toDisplayError(new Error(body))).toEqual({
+				code,
+				message: PROXY_REJECTION_MESSAGES[code],
+			});
+		},
+	);
 
 	it("never shows raw error text it cannot parse", () => {
 		const shown = toDisplayError(new Error("TypeError: secret stack at /srv/app.js:1"));
