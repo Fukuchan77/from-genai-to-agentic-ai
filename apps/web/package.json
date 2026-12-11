@@ -13,14 +13,14 @@
 		"typecheck": "next typegen && tsc --noEmit"
 	},
 	"dependencies": {
-		"@ai-sdk/react": "4.0.196",
+		"@ai-sdk/react": "4.0.199",
 		"@platform/ai-core": "workspace:*",
-		"ai": "7.1.1",
+		"ai": "7.1.4",
 		"babel-plugin-react-compiler": "1.0.0",
 		"class-variance-authority": "0.7.1",
 		"clsx": "2.1.1",
 		"lucide-react": "1.88.0",
-		"next": "16.5.0",
+		"next": "16.5.1",
 		"radix-ui": "1.8.2",
 		"react": "19.3.1",
 		"react-dom": "19.3.1",
