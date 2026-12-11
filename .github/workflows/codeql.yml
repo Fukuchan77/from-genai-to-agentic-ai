@@ -1,0 +1,53 @@
+name: CodeQL
+
+# SAST. `push` and `pull_request` check new code; the weekly run checks unchanged code against
+# CodeQL's evolving query packs. Not a required check. The `actions` language analyzes the workflows
+# themselves (expression injection, over-broad permissions). See hub docs/dependency-policy.md 9.3.2.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # 18:29 UTC Sunday = 03:29 JST Monday
+    - cron: "29 18 * * 0"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Least privilege by default; the analyze job adds the one scope CodeQL's upload needs.
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write # upload CodeQL results to code scanning (allowed for this file only by `actions-pinned`)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Interpreted language: `build-mode: none` reads the source, no install step.
+          - language: javascript-typescript
+            build-mode: none
+          - language: actions
+            build-mode: none
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:${{ matrix.language }}"
