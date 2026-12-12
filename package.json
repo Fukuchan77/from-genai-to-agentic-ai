@@ -16,9 +16,9 @@
 		"@biomejs/biome": "2.6.10",
 		"@stryker-mutator/core": "10.1.1",
 		"@stryker-mutator/vitest-runner": "10.0.0",
-		"@types/node": "26.6.11",
+		"@types/node": "26.6.12",
 		"@vitest/coverage-v8": "5.1.2",
-		"turbo": "2.11.13",
+		"turbo": "2.11.14",
 		"typescript": "7.1.0-dev.20261202.1",
 		"vitest": "5.1.2"
 	}
