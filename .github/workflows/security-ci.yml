@@ -102,6 +102,10 @@ jobs:
     needs: [python-tests, ts-tests, zizmor]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # No checkout in this job, so the workflow-level `security` directory does not exist here.
+    defaults:
+      run:
+        working-directory: .
     steps:
       - name: Fail unless every required job succeeded
         env:
