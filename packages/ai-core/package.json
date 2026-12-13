@@ -40,7 +40,7 @@
 		"@ai-sdk/mcp": "2.0.110",
 		"@ai-sdk/openai": "4.0.130",
 		"@e2b/code-interpreter": "2.9.1",
-		"@electric-sql/pglite": "0.6.1",
+		"@electric-sql/pglite": "0.6.3",
 		"@electric-sql/pglite-pgvector": "0.1.1",
 		"@modelcontextprotocol/server": "2.4.0",
 		"@mozilla/readability": "0.6.0",
