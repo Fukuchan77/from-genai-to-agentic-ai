@@ -1,0 +1,26 @@
+# pnpm settings (pnpm-specific settings live here, not in .npmrc).
+# Supply-chain gates: see docs/design/dependency-policy.md.
+
+# A version must be at least 24h (1440 minutes) old. Never add minimumReleaseAgeExclude.
+minimumReleaseAge: 1440
+# Explicit although both are pnpm defaults, so the gate does not weaken if a default changes.
+minimumReleaseAgeStrict: true
+strictDepBuilds: true
+
+# `pnpm add` writes exact versions (no ^ or ~).
+savePrefix: ""
+
+# Install scripts are blocked unless listed here. Every dependency that has one is listed with a reason.
+# As of the first install (2026-11-23) no dependency ran an install script and pnpm reported no
+# "Ignored build scripts", so nothing is allowed.
+allowBuilds:
+  # sharp (a dependency of next) is only used for next/image optimization, which this lab does not
+  # use. Its install script stays blocked.
+  sharp: false
+
+# Agent skills bundled by a dependency are third-party instructions for coding agents. This repository's
+# own guidance lives in AGENTS.md, so `ai`'s skill is not approved (same result as `pnpm approve '!ai'`).
+# The bundled docs in node_modules/ai/docs/ stay readable without the skill (ADR 2-9).
+permissions:
+  ai:
+    skills: false

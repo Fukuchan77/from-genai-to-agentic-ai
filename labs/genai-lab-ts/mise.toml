@@ -1,0 +1,142 @@
+# mise.toml — 既定レーン（Node 26 LTS）。検査の定義はこのファイルの [tasks] に 1 か所だけ置く。
+# 版は exact pin。採用時点（公開から 24 時間以上）の方針は docs/design/dependency-policy.md。
+# Node 27 などの先行版の検証は next-agentic-stack が担う（このリポジトリは stable 固定の学習用）。
+
+[tools]
+node = "26.15.0"
+pnpm = "12.29.0"
+lefthook = "2.3.1"
+gitleaks = "8.30.1"
+osv-scanner = "2.7.1"
+
+[env]
+NEXT_TELEMETRY_DISABLED = "1"
+
+[tasks.check]
+description = "Biome lint and format check (no writes)"
+run = "pnpm exec biome check ."
+
+[tasks."check:model-ids"]
+description = "Fail when a model ID is written outside src/lib/ai/model-allowlist.ts"
+run = "node scripts/check-model-ids.mjs"
+
+[tasks."check:secrets"]
+description = "Scan the commit history reachable from HEAD for secrets (values redacted)"
+# --log-opts=HEAD limits the scan to what HEAD reaches. gitleaks' default (`git log --all`) also reads
+# other branches and stashes, which would make the result depend on which refs exist (spec 3.7).
+run = "gitleaks git --redact --ignore-gitleaks-allow --verbose --log-opts=HEAD"
+
+[tasks.typecheck]
+description = "Generate Next.js route types, then type-check with tsc (no emit)"
+run = ["pnpm exec next typegen", "pnpm exec tsc --noEmit"]
+
+[tasks.test]
+description = "Unit tests (Vitest; mock models, no network) with branch coverage of src/lib. Fails when no test runs or the coverage is below the threshold in vitest.config.ts."
+run = "pnpm exec vitest run --coverage"
+
+[tasks.e2e]
+description = "E2E smoke tests (Playwright, @smoke only). Fails when none runs, or when the whole run outlasts the time limit."
+# The limit is for the whole run, the start of the web server included (ADR 7-4). A run took
+# 3.2 to 4.5 seconds locally and 4.6 to 5.6 seconds in CI, so the limit is about ten times the largest. The one place
+# for the value is this line; `e2e:all` has no limit. Smoke runs on chromium only, so the local gate and the
+# pre-push hook stay at one browser; `e2e:all` (CI) runs chromium and webkit.
+run = "pnpm exec playwright test --project=chromium --grep @smoke --global-timeout=60000"
+
+[tasks."e2e:all"]
+description = "All E2E specs, @smoke included (Playwright). Runs in the CI verify job; not part of verify or the pre-push hook."
+# Not tagged: it runs every spec under tests/e2e/. `verify` and the pre-push hook keep running only the
+# @smoke specs (`e2e`), so the local gate stays small. CI runs this after `security` (ADR 3-8).
+run = "pnpm exec playwright test"
+
+[tasks.build]
+description = "Production build (next build), as a deployment would run it. Runs in the CI verify job; not part of verify or the hooks."
+# `next dev` compiles a page only when it is opened, so an error that only the production build finds
+# (prerendering, a server-only import reaching the client, route config) is caught here, not at deploy (ADR 8-9).
+run = "pnpm exec next build"
+
+[tasks.dev]
+description = "Start the development server at http://127.0.0.1:3000, reachable from this computer only. The chat route calls the model chosen by AI_PROVIDER / AI_MODEL (a local Ollama by default); the server ends at start when the settings are invalid; not part of verify."
+# Manual only: verify, security, the git hooks and CI never run it (ADR 3-10).
+# `next dev` listens on every interface (0.0.0.0) by default, which lets other machines on the network
+# call the chat route and spend the learner's API key; 127.0.0.1 keeps it on this computer (ADR 8-8).
+run = "pnpm exec next dev --hostname 127.0.0.1"
+
+[tasks."security:osv"]
+description = "Scan pnpm-lock.yaml for known vulnerabilities with osv-scanner (needs the network)"
+run = "osv-scanner scan source --lockfile=pnpm-lock.yaml"
+
+[tasks."security:audit"]
+description = "Fail on high or critical advisories with pnpm audit (needs the network)"
+# No --ignore-registry-errors: an unreachable registry must fail, not pass (spec 4.4).
+run = "pnpm audit --audit-level=high"
+
+[tasks.security]
+description = "Dependency vulnerability checks that need the network: osv-scanner, then pnpm audit"
+# Not part of `verify`, which stays offline. The pre-push hook and the CI verify job run both.
+run = [{ task = "security:osv" }, { task = "security:audit" }]
+
+[tasks.verify]
+description = "The offline, deterministic gate: lint, types, model IDs, secrets, unit tests, E2E smoke"
+alias = "gate"
+# One after another; the first failure stops the run. No check here needs the network (those are in
+# `security`). Order: cheap static checks first, the browser run last.
+run = [
+  { task = "check" },
+  { task = "typecheck" },
+  { task = "check:model-ids" },
+  { task = "check:secrets" },
+  { task = "test" },
+  { task = "e2e" },
+]
+
+[tasks.hello]
+description = "Call the model chosen by AI_PROVIDER / AI_MODEL (Ollama by default) once and print the reply and token usage (not part of verify)"
+# Manual only: verify, security, the git hooks and CI never run it. The react-server
+# condition lets `server-only` load outside Next.js. `--env-file-if-exists` reads `.env.local`
+# and keeps a value that the shell already sets (ADR 6-7); Node prints one line when the file is missing.
+run = "node --env-file-if-exists=.env.local --conditions=react-server scripts/hello.ts"
+
+[tasks.extract]
+description = "Extract one task from a fixed sentence with the model chosen by AI_PROVIDER / AI_MODEL (Ollama by default) and print it (not part of verify)"
+# Manual only: verify, security, the git hooks and CI never run it. The react-server
+# condition lets `server-only` load outside Next.js, and `.env.local` is read as for `hello` (ADR 6-7).
+run = "node --env-file-if-exists=.env.local --conditions=react-server scripts/extract-task.ts"
+
+[tasks.agent]
+description = "Let the model chosen by AI_PROVIDER / AI_MODEL (Ollama by default) work on an in-memory task list, asking y/n before each write (not part of verify)"
+# Manual only: verify, security, the git hooks and CI never run it. The react-server
+# condition lets `server-only` load outside Next.js, and `.env.local` is read as for `hello` and `extract`
+# (ADR 6-7).
+run = "node --env-file-if-exists=.env.local --conditions=react-server scripts/task-agent.ts"
+
+[tasks.eval]
+description = "Score the model chosen by AI_PROVIDER / AI_MODEL (Ollama by default) on the committed eval set and print the pass rate (not part of verify)"
+# Manual only: verify, security, the git hooks and CI never run it. The react-server condition
+# lets `server-only` load outside Next.js, and `.env.local` is read as for `hello` (ADR 6-7).
+run = "node --env-file-if-exists=.env.local --conditions=react-server scripts/eval.ts"
+
+[tasks.runtime]
+description = "Print the versions of Node, pnpm, TypeScript, Next.js, lefthook, gitleaks and osv-scanner (a record, not a check)"
+# Prints only. It compares nothing, so a version change never fails it; versions are pinned elsewhere.
+run = [
+  "node -v",
+  "pnpm -v",
+  "pnpm exec tsc -v",
+  "pnpm exec next --version",
+  "lefthook version",
+  "gitleaks version",
+  "osv-scanner --version",
+]
+
+[tasks.outdated]
+description = "List update candidates for tools (mise) and npm dependencies (pnpm); writes nothing. pnpm outdated exits 1 when there are candidates."
+# The exit code is not hidden: `pnpm outdated` exits 1 when anything is outdated, and that is the answer.
+run = ["mise outdated", "pnpm outdated"]
+
+[tasks.setup]
+description = "After cloning: install from the lockfile, install the test browser, register the git hooks"
+run = [
+  "pnpm install --frozen-lockfile",
+  "pnpm exec playwright install chromium webkit",
+  "lefthook install",
+]
