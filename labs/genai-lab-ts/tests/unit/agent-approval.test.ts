@@ -224,29 +224,26 @@ describe("a write waits for approval", PER_TEST, () => {
     },
   ] as const;
 
-  it.each(scenarios)(
-    "stops before $name runs and describes the call",
-    async (scenario) => {
-      const { store, calls, contents } = recordingStore([TASK_A, TASK_B]);
-      const before = contents();
-      const model = scriptedModel([
-        toolCallsReply([toolCall("c1", scenario.name, scenario.input)]),
-        textReply("never asked for"),
-      ]);
-      const agent = createGuardedAgent({ model, store });
+  it.each(scenarios)("stops before $name runs and describes the call", async (scenario) => {
+    const { store, calls, contents } = recordingStore([TASK_A, TASK_B]);
+    const before = contents();
+    const model = scriptedModel([
+      toolCallsReply([toolCall("c1", scenario.name, scenario.input)]),
+      textReply("never asked for"),
+    ]);
+    const agent = createGuardedAgent({ model, store });
 
-      const result = expectAwaiting(await agent.start(REQUEST));
+    const result = expectAwaiting(await agent.start(REQUEST));
 
-      expect(model.doGenerateCalls, "the loop stops: no second request").toHaveLength(1);
-      expect([calls.list, calls.add, calls.remove], "nothing ran").toEqual([0, 0, 0]);
-      expect(contents(), "the store is as it was").toEqual(before);
-      expect(result.pending).toHaveLength(1);
-      const [pending] = result.pending;
-      expect(typeof pending?.approvalId).toBe("string");
-      expect(pending?.approvalId.length).toBeGreaterThan(0);
-      expect(pending).toEqual(scenario.expected(pending?.approvalId ?? ""));
-    },
-  );
+    expect(model.doGenerateCalls, "the loop stops: no second request").toHaveLength(1);
+    expect([calls.list, calls.add, calls.remove], "nothing ran").toEqual([0, 0, 0]);
+    expect(contents(), "the store is as it was").toEqual(before);
+    expect(result.pending).toHaveLength(1);
+    const [pending] = result.pending;
+    expect(typeof pending?.approvalId).toBe("string");
+    expect(pending?.approvalId.length).toBeGreaterThan(0);
+    expect(pending).toEqual(scenario.expected(pending?.approvalId ?? ""));
+  });
 
   it("lists only the writes of a step that also calls listTasks, and runs only listTasks", async () => {
     const { store, calls, contents } = recordingStore([TASK_A, TASK_B]);
