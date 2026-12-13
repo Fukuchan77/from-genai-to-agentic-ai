@@ -1,0 +1,14 @@
+Fixture for tests/unit/forbidden-apis.test.ts.
+This file is not code. Its .txt extension keeps Biome and tsc away from it,
+so a line below never becomes a real import of the ai package.
+The scan must report lines 5, 6, 7, 8, 10 and 12 by path, line number, and name, and nothing on lines 13 and 14.
+import { generateObject } from "ai";
+const stream = streamObject({ model, schema, prompt });
+// A line comment that names generateObject still counts.
+const model = createModel(); // and so does a trailing streamObject
+/**
+ * A doc comment that names generateObject counts too.
+ */
+const retries = /* not streamObject either */ 2;
+const again = regenerateObject(upstreamObject); // a name inside a longer word is not the API
+const lazy = generateObjectively + streamObjectLater; // nor is a name that starts a longer word

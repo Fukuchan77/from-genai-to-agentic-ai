@@ -1,0 +1,45 @@
+// Input for the scans in tests/unit/model-contract.test.ts. It is TypeScript text in a .txt file, so that Biome and tsc skip it.
+// The test fixes the findings it expects by line number: change a line only together with that list.
+
+// Forms that the scans must find (lines 5 to 23).
+const provider = process.env.AI_PROVIDER;
+const { AI_MODEL } = process.env;
+const e = process.env;
+void e.OPENAI_API_KEY;
+Object.fromEntries(Object.entries(process.env)).ANTHROPIC_API_KEY;
+const url = import.meta.env.AI_PROVIDER;
+const google = globalThis.process.env["GOOGLE_GENERATIVE_AI_API_KEY"];
+const deno = Deno.env;
+const bun = Bun.env;
+const handle = runtime["env"];
+const { env } = process;
+const model = settings["AI_MODEL"];
+const { OPENAI_API_KEY: renamed } = settings;
+const openai = createOpenAI({ apiKey: "changeme" });
+const anthropic = createAnthropic({ apiKey: "changeme" });
+const gemini = createGoogleGenerativeAI({ apiKey: "changeme" });
+import { createOpenAI as fromOpenAI } from "@ai-sdk/openai";
+import { createAnthropic as fromAnthropic } from "@ai-sdk/anthropic";
+const loaded = await import("@ai-sdk/google");
+
+// Forms that the scans must leave alone (lines 27 to 39). Line 27 is how a test hands values to a child process:
+// scan B sees keys, not reads. Scan A does see its process.env; that is allowed only because scan A skips tests/.
+spawn(cmd, { env: { ...Object.fromEntries(Object.entries(process.env)), AI_PROVIDER: "" } });
+process.exit(1);
+process.exitCode = 1;
+const names = ["AI_PROVIDER", "AI_MODEL"];
+const values = { AI_PROVIDER: "ollama", AI_MODEL, OPENAI_API_KEY: "changeme" };
+type Accepted = { AI_PROVIDER?: string };
+const here = import.meta.dirname;
+const text = "Set AI_PROVIDER in .env.local";
+const packages = ["@ai-sdk/openai", "@ai-sdk/anthropic", "@ai-sdk/google"];
+const aside = 1; // createOpenAI( in a trailing comment is not a call
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import type { LanguageModelV4 } from "@ai-sdk/provider";
+const compatible = createOpenAICompatible({ baseURL: "http://localhost:1/v1" });
+
+// Calls that scan D must find (lines 42 and 43), and forms it must leave alone (lines 44 and 45).
+const local = createOllamaModel(OLLAMA_MODEL_ID);
+const viaObject = ollama.createOllamaModel("local-model");
+import { createOllamaModel } from "../src/lib/ai/ollama.ts";
+const factory = createOllamaModel; // createOllamaModel() in a trailing comment is not a call

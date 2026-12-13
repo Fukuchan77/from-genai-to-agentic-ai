@@ -1,0 +1,25 @@
+Fixture for tests/unit/agent-scans.test.ts.
+This file is not code. Its .txt extension keeps Biome and tsc away from it,
+so a line below never becomes a real agent or a real dynamic call.
+The scan must report the lines listed in the test by path, line number, and name, and nothing on lines 19 to 25.
+const agent = new ToolLoopAgent({ model, tools });
+const result = eval(userText);
+const run = new Function("return 1");
+// A line comment that names new ToolLoopAgent still counts.
+// A line comment that names eval( still counts.
+// A line comment that names new Function still counts.
+const first = 1; // and so does a trailing new ToolLoopAgent
+const second = 2; // and a trailing eval( too
+const third = 3; // and a trailing new Function too
+/**
+ * A block comment that names new ToolLoopAgent counts too.
+ * Extra space before the bracket, as in eval (, counts too.
+ * Extra space after the keyword, as in new  Function, counts too.
+ */
+const fourth = evaluate(input); // a longer word that starts with the first four letters is no hit
+const fifth = retrieval(query); // a longer word that ends with the first four letters is no hit
+const sixth = newFunctional; // no space after the keyword and a longer word: no hit
+const seventh = new ToolLoopAgentFactory(); // a longer class name is no hit
+const eighth = new Functional(); // a longer class name is no hit
+const ninth = renew ToolLoopAgent; // a longer word before the keyword is no hit
+const tenth = renew Function; // a longer word before the keyword is no hit

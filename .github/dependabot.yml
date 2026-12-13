@@ -39,6 +39,30 @@ updates:
     cooldown:
       default-days: 1
 
+  # labs/genai-lab-ts keeps its own pnpm workspace file, lockfile and pnpm settings (spec 017 C1), so it
+  # has its own npm entry. The repository's github-actions entry above covers the lab's workflows,
+  # which live in .github/workflows/lab-*.yml.
+  - package-ecosystem: "npm"
+    directory: "/labs/genai-lab-ts"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 1
+    commit-message:
+      prefix: "build"
+      include: "scope"
+    # One pull request a week for every npm update, rather than one per package.
+    groups:
+      npm:
+        patterns:
+          - "*"
+    # TypeScript stays on the 7.1 beta until a 7.1 RC or stable is published. The nightly builds on npm's
+    # `next` tag (7.1.0-dev.YYYYMMDD.N) sort between beta and rc, so this range skips them and still lets
+    # an RC or stable through.
+    ignore:
+      - dependency-name: "typescript"
+        versions: [">= 7.1.0-dev, < 7.1.0-rc"]
+
   # Compose images are pinned by digest; Dependabot proposes tag and digest updates.
   - package-ecosystem: "docker-compose"
     directory: "/"
