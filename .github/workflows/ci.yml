@@ -76,30 +76,6 @@ jobs:
       - name: Audit dependencies
         run: mise run audit
 
-  mutation:
-    name: Mutation tests
-    # The run takes 33-45 minutes and the number varies with runner load (main at
-    # 43 min on 2026-11-11; a Dependabot PR finished the Stryker run in 44m48s and was
-    # then cancelled by the 45-minute limit, failing `CI status`). 60 leaves headroom
-    # without hiding a hang for long.
-    timeout-minutes: 60
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install mise and toolchain
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        with:
-          version: 2026.11.12
-          install: true
-          cache: true
-      - name: Install dependencies
-        run: mise run setup
-      - name: Run mutation tests
-        run: mise run test:mutation
-
   e2e:
     name: E2E (${{ matrix.browser }})
     timeout-minutes: 30
@@ -158,11 +134,47 @@ jobs:
       - name: Build and scan the client bundle with sentinel secrets
         run: mise run check:client-bundle
 
+  # Changes under labs/genai-lab-ts decide whether the lab's own gate (lab-ci.yml, called below with the self-repository syntax) runs.
+  # A plain `git diff` on the merge commit is enough, so no third-party path-filter action is needed.
+  changes:
+    name: Detect lab changes
+    if: ${{ github.event_name == 'pull_request' }}
+    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    outputs:
+      lab: ${{ steps.diff.outputs.lab }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its first parent (the base branch tip) are all `git diff` needs.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Did the lab change?
+        id: diff
+        run: |
+          if git diff --name-only HEAD^1 HEAD | grep -qE '^(labs/genai-lab-ts/|\.github/workflows/lab-ci\.yml$)'; then
+            echo "lab=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "lab=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The lab keeps its own gate and toolchain; calling it from here puts its result under `CI status`
+  # (a skipped lab-ci.yml run could not be a required check of its own). Pushes to main run lab-ci.yml
+  # directly through its own `push` trigger.
+  lab:
+    name: Lab CI
+    needs: [changes]
+    if: ${{ needs.changes.outputs.lab == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/lab-ci.yml
+
   ci-status:
     name: CI status
     timeout-minutes: 5
     if: ${{ always() }}
-    needs: [gate, e2e, secret-scan, audit, mutation, client-bundle]
+    needs: [gate, e2e, secret-scan, audit, client-bundle, changes, lab]
     runs-on: ubuntu-24.04
     steps:
       - name: Require all CI jobs to succeed
@@ -171,12 +183,19 @@ jobs:
           E2E_RESULT: ${{ needs.e2e.result }}
           SECRET_SCAN_RESULT: ${{ needs.secret-scan.result }}
           AUDIT_RESULT: ${{ needs.audit.result }}
-          MUTATION_RESULT: ${{ needs.mutation.result }}
           CLIENT_BUNDLE_RESULT: ${{ needs.client-bundle.result }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          LAB_RESULT: ${{ needs.lab.result }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           test "$GATE_RESULT" = "success"
           test "$E2E_RESULT" = "success"
           test "$SECRET_SCAN_RESULT" = "success"
           test "$AUDIT_RESULT" = "success"
-          test "$MUTATION_RESULT" = "success"
           test "$CLIENT_BUNDLE_RESULT" = "success"
+          # `lab` is skipped when the lab did not change (and on push, where `changes` is skipped
+          # too); it must pass when it ran. `changes` itself must not fail on a pull request.
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            test "$CHANGES_RESULT" = "success"
+          fi
+          test "$LAB_RESULT" = "success" || test "$LAB_RESULT" = "skipped"

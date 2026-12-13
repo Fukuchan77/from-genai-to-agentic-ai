@@ -986,7 +986,11 @@ const runners = {
 			const lines = source.split(/\r?\n/u);
 			for (let index = 0; index < lines.length; index += 1) {
 				const uses = lines[index].match(/^\s*(?:-\s*)?uses:\s*["']?([^\s#"']+)/u)?.[1];
-				if (uses && !/@[0-9a-f]{40}$/iu.test(uses)) {
+				// A local reusable workflow (`$/.github/workflows/x.yml`, or the older `./...` form) is part of the same commit, so it needs no pin.
+				const isLocalWorkflow = /^(?:\$|\.)\/\.github\/workflows\/[\w.-]+\.ya?ml$/u.test(
+					uses ?? "",
+				);
+				if (uses && !isLocalWorkflow && !/@[0-9a-f]{40}$/iu.test(uses)) {
 					violations.push(
 						violation(relativePath, index + 1, `uses must pin a 40-character commit SHA: ${uses}`),
 					);

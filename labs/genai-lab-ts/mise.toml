@@ -11,6 +11,10 @@ osv-scanner = "2.7.1"
 
 [env]
 NEXT_TELEMETRY_DISABLED = "1"
+# gitleaks reads its config from the directory it scans, which here is labs/genai-lab-ts, so it never
+# saw the repository's allowlist (the pinned crAPI SHA in the imported history, false positive). Point it
+# at the root file; `check:secrets` scans the whole repository history, not just this directory.
+GITLEAKS_CONFIG = "{{config_root}}/../../.gitleaks.toml"
 
 [tasks.check]
 description = "Biome lint and format check (no writes)"
