@@ -3,7 +3,7 @@ import { toErrorResponse, toNotFoundResponse } from "@/lib/server/errors";
 import { getPlatform } from "@/lib/server/platform";
 import { getSessionRegistry } from "@/lib/server/sessions";
 
-// GET /api/requirements/sessions/[id]/document (plan C13, Req 5.7): the requirements document the
+// GET /api/requirements/sessions/[id]/document: the requirements document the
 // interview produced, as a Markdown download. The file name is fixed text, never built from the
 // session id or anything the learner typed. A session that is missing or idle past its limit is a
 // 404; one whose interview has not ended yet has no document and is a 409. Either way, a download

@@ -15,7 +15,7 @@ import { toErrorResponse, toStreamErrorText } from "@/lib/server/errors";
 import { createConversationPolicy, guardRequest } from "@/lib/server/guard";
 import { getCatalogRepo, getPlatform } from "@/lib/server/platform";
 
-// POST /api/marketing/recommend (plan C13, Req 6.4, 6.5): guard -> catalog is seeded (503 if not)
+// POST /api/marketing/recommend: guard -> catalog is seeded (503 if not)
 // -> resolve a model that returns structured output -> per conversation turn, update the profile
 // (`extractProfile`) and recommend from the catalog (`recommend`). Both are workflow steps: one
 // structured-output call each, no agent loop. Every refusal that needs no stream happens before the

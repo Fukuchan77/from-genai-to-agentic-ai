@@ -1,7 +1,7 @@
 # Product
 
 本プロダクトの目的と価値を記す永続知識。機能の一覧ではなく、判断の拠り所を書く。
-個別の要件と数値の正本は `specs/00N-*/spec.md`（横断制約・NFR は `001`）にある。
+個別の要件と数値の正本は、`tech.md` とカリキュラムの各文書にある。
 
 ## Purpose
 
@@ -32,15 +32,15 @@ Anthropic / IBM の Agentic AI の知見を、Next.js + Vercel AI SDK v7 + Zod +
 
 ## Core Capabilities
 
-カリキュラムは 4 フェーズ・19 モジュールで、マイルストーン単位の spec に分かれる。
+カリキュラムは 4 フェーズ・19 モジュールで、マイルストーン単位に分かれる。
 
-| Milestone | spec | 内容 |
-|-----------|------|------|
-| M1 | `001-agentic-ai-platform` | 基盤（モノレポ、品質ゲート、実行モード）、ストリーミングチャット、ToolLoopAgent とGenerative UI、構造化要約 |
-| M2 | `002-rag-and-workflows` | TS ネイティブ RAG（pgvector + Drizzle）、Advanced RAG（HyDE / Multi-Query / RRF / Rerank）、5大ワークフローパターン、デザインパターン |
-| M3 | `003-domain-agents` | ACI / MCP、ヘルプデスク、データ分析（E2B）、論文リサーチ、要件定義書生成、マーケティング |
-| M4 | `004-harness-evals-safety` | コンテキストエンジニアリング、長時間実行ハーネス、Agent Evals、安全設計、総合演習 |
-| 横断 | `005-hub-alignment` | 統合ハブ `vaz-agentic-ai-next` との役割分担: 002〜004 の本番実装との境界、解説からハブの手法ページへのリンク検査、承認ダイアログの UI 部品とテーマトークンの共有（002 の要件承認より前に承認） |
+| Milestone | 内容 |
+|-----------|------|
+| M1 | 基盤（モノレポ、品質ゲート、実行モード）、ストリーミングチャット、ToolLoopAgent とGenerative UI、構造化要約 |
+| M2 | TS ネイティブ RAG（pgvector + Drizzle）、Advanced RAG（HyDE / Multi-Query / RRF / Rerank）、5大ワークフローパターン、デザインパターン |
+| M3 | ACI / MCP、ヘルプデスク、データ分析（E2B）、論文リサーチ、要件定義書生成、マーケティング |
+| M4 | コンテキストエンジニアリング、長時間実行ハーネス、Agent Evals、安全設計、総合演習 |
+| 横断 | 統合ハブ `vaz-agentic-ai-next` との役割分担: 002〜004 の本番実装との境界、解説からハブの手法ページへのリンク検査、承認ダイアログの UI 部品とテーマトークンの共有（002 の要件承認より前に承認） |
 
 各モジュールは次の3点を揃えて完成とする。
 

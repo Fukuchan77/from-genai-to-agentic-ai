@@ -49,9 +49,9 @@ const CROSS_REFLECTION_MESSAGE =
 	"環境変数 AI_MODEL_JUDGE に、生成に使うモデルとは異なるモデルを設定してください。";
 
 /**
- * Self-Reflection and Cross-Reflection (Req 4.6): generate, then repeat critique and revision up
+ * Self-Reflection and Cross-Reflection: generate, then repeat critique and revision up
  * to `maxIterations` times. The code owns the bound; the critic may only end the loop sooner by
- * saying nothing needs to change. `cross` requires a critic with a different catalog ID (CL-5) and
+ * saying nothing needs to change. `cross` requires a critic with a different catalog ID and
  * checks it before any model is called.
  */
 export async function reflect(params: ReflectParams): Promise<ReflectionResult> {

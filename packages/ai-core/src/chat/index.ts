@@ -1,4 +1,4 @@
-// Public API of `@platform/ai-core/chat` (plan C11). Client components may import the types (e.g.
+// Public API of `@platform/ai-core/chat`. Client components may import the types (e.g.
 // `ResponseMetadata` for `useChat` messages, `PersonaId`) with `import type`; the persona list and
 // the request schemas are plain data and Zod, so the persona selector may import them as values.
 export { adaptHistoryForModel, IMAGE_OMITTED_TEXT } from "./adapt-history";

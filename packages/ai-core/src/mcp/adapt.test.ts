@@ -98,7 +98,7 @@ describe("adaptMcpTool", () => {
 		expect(schema.jsonSchema).toEqual(SCHEMA);
 	});
 
-	it("registers a tool whose override description names every input property (CL-25)", () => {
+	it("registers a tool whose override description names every input property", () => {
 		const bare = { type: "object", properties: { owner: {}, repo: {} } };
 		const withNames = [
 			"ファイルを読む。",
@@ -119,7 +119,7 @@ describe("adaptMcpTool", () => {
 		expect(result.ok).toBe(true);
 	});
 
-	it("does not register a tool whose effective description lacks the CL-18 headings, and says why", () => {
+	it("does not register a tool whose effective description lacks the ACI description headings, and says why", () => {
 		const result = adaptMcpTool(
 			"get_file_contents",
 			clientTool(async () => okResult("x")),
@@ -304,7 +304,7 @@ describe("adaptMcpTool", () => {
 	});
 });
 
-describe("classifyMcpToolResult (CL-24)", () => {
+describe("classifyMcpToolResult", () => {
 	const context = (trustErrorMeta: boolean) => ({
 		serverId: "files",
 		toolName: "readFile",

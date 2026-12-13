@@ -36,8 +36,8 @@ export interface RequestQueue {
 }
 
 /**
- * The arXiv terms of use ask for one connection and a pause of three seconds between requests
- * (plan C8). The interval is counted from the end of the previous request, the cautious reading.
+ * The arXiv terms of use ask for one connection and a pause of three seconds between requests.
+ *The interval is counted from the end of the previous request, the cautious reading.
  */
 export function createRequestQueue(options: RequestQueueOptions): RequestQueue {
 	const { clock, minIntervalMs } = options;

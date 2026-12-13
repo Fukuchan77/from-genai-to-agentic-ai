@@ -25,13 +25,13 @@ export interface CatalogRepo {
 	listProducts(): Promise<readonly Product[]>;
 	/** Every persona, ordered by `ordinal`. Empty when nothing is seeded. */
 	listPersonas(): Promise<readonly CatalogPersona[]>;
-	/** Whether a product with exactly this id exists (CL-15). */
+	/** Whether a product with exactly this id exists. */
 	has(productId: string): Promise<boolean>;
 	/** True when both tables hold rows; routes answer 503 otherwise. */
 	isSeeded(): Promise<boolean>;
 }
 
-/** Read access to the marketing catalog and personas (plan C12). */
+/** Read access to the marketing catalog and personas. */
 export function createCatalogRepo(db: RagDatabase): CatalogRepo {
 	return {
 		async listProducts() {

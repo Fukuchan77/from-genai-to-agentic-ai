@@ -1,4 +1,4 @@
-// Public API of the RAG evaluation area (plan C10); re-exported from `@platform/ai-core/rag`.
+// Public API of the RAG evaluation area; re-exported from `@platform/ai-core/rag`.
 export {
 	EVAL_SET_ERROR_REASONS,
 	type EvalQuestion,

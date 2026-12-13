@@ -20,7 +20,7 @@ const assistant: ChatMessage = {
 };
 
 describe("MessageList", () => {
-	it("renders text parts per message with an accessible author label (Req 3.1)", () => {
+	it("renders text parts per message with an accessible author label", () => {
 		render(<MessageList messages={[user, assistant]} status="ready" />);
 
 		const log = screen.getByRole("log", { name: "会話" });
@@ -34,7 +34,7 @@ describe("MessageList", () => {
 		).toBeTruthy();
 	});
 
-	it("collapses reasoning by default and opens it from a keyboard-operable summary (Req 3.4)", () => {
+	it("collapses reasoning by default and opens it from a keyboard-operable summary", () => {
 		render(<MessageList messages={[assistant]} status="ready" />);
 
 		const summary = screen.getByText("推論を表示");
@@ -88,7 +88,7 @@ describe("MessageList", () => {
 		expect(screen.getByText("メッセージを送信すると会話が始まります。")).toBeTruthy();
 	});
 
-	it("shows the model name and tokens under assistant answers only (Req 3.7)", () => {
+	it("shows the model name and tokens under assistant answers only", () => {
 		const answered: ChatMessage = {
 			...assistant,
 			metadata: {

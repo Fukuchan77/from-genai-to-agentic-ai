@@ -10,7 +10,7 @@ const PHASE_FILE = /^phase-\d+\.md$/u;
 const TEST_MARKER = /<!--\s*test:\s*(.*?)\s*-->/gu;
 // Only declarations that run as a passing test: a `.skip` / `.only` / `.todo` test, a `.fails` test
 // (it passes only while the behaviour is broken), or a method call such as `PATTERN.test("…")` is
-// not something a checklist item may point at (Req 7.6). Commented-out tests and tests nested in a
+// not something a checklist item may point at. Commented-out tests and tests nested in a
 // `describe.skip` are not detected; the module doc review covers them.
 const TEST_CALL =
 	/(?<![.\w$])(?:describe|it|test|describeLocal|itLocal)(?:\.(?:concurrent|sequential))*\(\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1/gu;
@@ -21,7 +21,7 @@ const COMPARISON = "元教材との対照表";
 const PYTHON_COLUMN = "Python / Streamlit 経験者向けコラム";
 const GIVEN_UP_COLUMN = "移植で諦めたもの";
 
-/** Sections every module document carries (plan C22). The Python column is Phase 1 only (Req 7.10). */
+/** Sections every module document carries. The Python column is Phase 1 only. */
 const REQUIRED_SECTIONS = [
 	"学習目標",
 	"主要トピック",
@@ -34,7 +34,7 @@ const REQUIRED_SECTIONS = [
 ];
 
 /**
- * Required topic headings per module (Req 7.9 table; for 1-0 also the Req 7.8 contents). A heading
+ * Required topic headings per module (table; for 1-0 also the contents). A heading
  * at any level must contain the topic text, so a document cannot satisfy a topic by a passing
  * mention in prose.
  */
@@ -255,7 +255,7 @@ function listFiles(directory, pattern) {
 /**
  * Checks every module document under `docs/modules` and phase document under `docs/phases`.
  * Zero module documents or zero verified references is itself a problem, so an empty scan cannot
- * pass (Req 7.6).
+ * pass.
  */
 export function inspectDocs(root) {
 	const problems = [];

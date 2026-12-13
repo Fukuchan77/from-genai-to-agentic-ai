@@ -51,7 +51,7 @@ function openWithKeyboard(name: string) {
 }
 
 describe("ModelSelector", () => {
-	it("lists the available models and reports the chosen one (Req 3.2)", () => {
+	it("lists the available models and reports the chosen one", () => {
 		const onValueChange = vi.fn();
 		render(<ModelSelector models={MODELS} value="model-a" onValueChange={onValueChange} />);
 
@@ -78,7 +78,7 @@ describe("ModelSelector", () => {
 });
 
 describe("PersonaSelector", () => {
-	it("lists the personas and reports the chosen one (Req 3.10)", () => {
+	it("lists the personas and reports the chosen one", () => {
 		const onValueChange = vi.fn();
 		render(
 			<PersonaSelector
@@ -101,7 +101,7 @@ describe("PersonaSelector", () => {
 });
 
 describe("ImageAttachButton", () => {
-	it("is disabled with a visible reason when the model has no image input (Req 3.9)", () => {
+	it("is disabled with a visible reason when the model has no image input", () => {
 		render(
 			<ImageAttachButton
 				supported={false}
@@ -117,7 +117,7 @@ describe("ImageAttachButton", () => {
 		expect(screen.getByText("選択中のモデルは画像入力に対応していません。")).toBeTruthy();
 	});
 
-	it("reads a chosen image into a data URL and reports it (Req 3.9)", async () => {
+	it("reads a chosen image into a data URL and reports it", async () => {
 		const onAttach = vi.fn();
 		const { container } = render(
 			<ImageAttachButton supported attachment={undefined} onAttach={onAttach} onClear={() => {}} />,

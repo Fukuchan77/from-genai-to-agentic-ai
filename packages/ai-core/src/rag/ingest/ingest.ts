@@ -79,7 +79,7 @@ export async function listIngestableFiles(root: string): Promise<string[]> {
 }
 
 /**
- * Reads, splits, embeds and stores documents (plan C5). Every file name is checked and loaded
+ * Reads, splits, embeds and stores documents. Every file name is checked and loaded
  * and every embedding is computed before the first write, then all documents are written in one
  * transaction: a failure or an abort before that point changes nothing, and once the write has
  * started it runs to completion.

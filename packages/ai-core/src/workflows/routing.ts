@@ -9,13 +9,13 @@ export interface Classification {
 
 export interface RouteParams<C extends string> {
 	readonly input: unknown;
-	/** The predefined categories (Req 3.3). */
+	/** The predefined categories. */
 	readonly categories: readonly C[];
 	readonly classify: (input: unknown, signal: AbortSignal | undefined) => Promise<Classification>;
 	readonly handlers: Readonly<
 		Record<C, (input: unknown, signal: AbortSignal | undefined) => Promise<unknown>>
 	>;
-	/** Runs when the classification is none of `categories` (Req 3.4). */
+	/** Runs when the classification is none of `categories`. */
 	readonly fallback: (input: unknown, signal: AbortSignal | undefined) => Promise<unknown>;
 	readonly signal?: AbortSignal | undefined;
 }
@@ -29,8 +29,8 @@ export interface RouteResult {
 }
 
 /**
- * Sends the input to the one handler of its category (Req 3.3), or to the fallback when the
- * classification is not predefined (Req 3.4). The category is looked up as an own key of the
+ * Sends the input to the one handler of its category, or to the fallback when the
+ * classification is not predefined. The category is looked up as an own key of the
  * handlers, so a model answer such as `"constructor"` cannot reach an inherited property.
  */
 export async function route<C extends string>(params: RouteParams<C>): Promise<RouteResult> {

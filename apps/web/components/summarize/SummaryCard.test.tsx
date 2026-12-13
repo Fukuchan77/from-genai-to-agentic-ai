@@ -16,7 +16,7 @@ function skeletons(container: HTMLElement): Element[] {
 }
 
 describe("SummaryCard", () => {
-	it("shows skeletons for every field before anything is generated (Req 4.5)", () => {
+	it("shows skeletons for every field before anything is generated", () => {
 		const { container } = render(<SummaryCard summary={undefined} generating />);
 
 		expect(skeletons(container).length).toBeGreaterThanOrEqual(4);
@@ -76,7 +76,7 @@ describe("SummaryCard", () => {
 		expect(screen.queryByText("アクションアイテムはありません")).toBeNull();
 	});
 
-	it("renders chapters with MM:SS start times when the summary has them (Req 4.10)", () => {
+	it("renders chapters with MM:SS start times when the summary has them", () => {
 		render(
 			<SummaryCard
 				summary={{

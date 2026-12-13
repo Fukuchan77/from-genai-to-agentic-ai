@@ -23,7 +23,7 @@ export interface ChapterListProps {
 	readonly chapters: readonly PartialChapter[];
 }
 
-/** Timestamped table of contents of a video summary (Req 4.10). */
+/** Timestamped table of contents of a video summary. */
 export function ChapterList({ chapters }: ChapterListProps) {
 	if (chapters.length === 0) return null;
 	return (

@@ -69,7 +69,7 @@ describe("resolveCitations: in-range footnotes", () => {
 	});
 });
 
-describe("resolveCitations: out-of-range footnotes (Req 1.11)", () => {
+describe("resolveCitations: out-of-range footnotes", () => {
 	it("removes [7] from the answer and records it, keeping the valid footnotes", () => {
 		const result = resolveCitations("Alpha [1]. Beta [7]. Gamma [3].", THREE);
 

@@ -15,7 +15,7 @@ const base: ResponseMetadata = {
 };
 
 describe("MessageMeta", () => {
-	it("shows the model name and input / output token counts (Req 3.7)", () => {
+	it("shows the model name and input / output token counts", () => {
 		render(<MessageMeta metadata={{ ...base, usage: { inputTokens: 1234, outputTokens: 56 } }} />);
 
 		expect(screen.getByText("Deterministic Mock Model")).toBeTruthy();

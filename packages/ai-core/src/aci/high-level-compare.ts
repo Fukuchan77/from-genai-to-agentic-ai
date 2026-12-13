@@ -27,7 +27,7 @@ function assertMetrics(label: string, metrics: RunMetrics): void {
 
 /**
  * Compares measured runs of the same task done with one high-level tool and with a combination of
- * low-level tools (Req 1.12). It only calculates: running the task is the caller's job. A ratio
+ * low-level tools. It only calculates: running the task is the caller's job. A ratio
  * is computed only when both runs finished and the low-level run used tokens.
  */
 export function compareApproaches(runs: {

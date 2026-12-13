@@ -22,7 +22,7 @@ function assertRegistrable(tools: readonly AnyAciTool[]): void {
 				`ツール「${String(aciTool.name)}」は defineAciTool で定義されていません。ツールは defineAciTool で定義してください。`,
 			);
 		}
-		// Until the approval gate (004 Req 4) exists, only read-only tools may reach an agent.
+		// Until the approval gate (004) exists, only read-only tools may reach an agent.
 		if (aciTool.risk !== "read-only") {
 			throw new ConfigError(
 				`ツール「${aciTool.name}」のリスク区分は ${aciTool.risk} です。承認ゲートが実装されるまで、read-only 以外のツールは登録できません。`,
@@ -38,7 +38,7 @@ function assertRegistrable(tools: readonly AnyAciTool[]): void {
 // Module-level on purpose, so it is per module copy (unlike the defined-tool set, which is shared
 // through globalThis). It is safe only while `buildToolSet` and `createGuardedAgent` run in the
 // same copy, which holds today: both are called from one Route Handler. A tool set that crossed
-// bundles would make `fatalLatchOf` return `undefined` (no latch, so Req 1.3 is lost).
+// bundles would make `fatalLatchOf` return `undefined` (no latch, so is lost).
 const latchOfToolSet = new WeakMap<object, FatalLatch>();
 
 /**
@@ -77,7 +77,7 @@ function refuseAfterLatch(
 		...registered,
 		// Calls of one step start together, so a plain check would let a sibling run before the
 		// failing call has tripped the latch. Calls therefore run one after another (a run with a
-		// latch trades the step's parallelism for "nothing runs after a fatal error", Req 1.3).
+		// latch trades the step's parallelism for "nothing runs after a fatal error").
 		execute: (input, options) => {
 			const result = queue.tail.then(async () =>
 				latch.error === undefined ? await run(input, options) : refusal,
@@ -90,7 +90,7 @@ function refuseAfterLatch(
 
 /**
  * Converts ACI tools with `runtime` and returns the only kind of tool set an agent accepts.
- * Tools whose required feature is unavailable are left out and listed in `disabled` (Req 5.4).
+ * Tools whose required feature is unavailable are left out and listed in `disabled`.
  */
 export function buildToolSet(
 	tools: readonly AnyAciTool[],

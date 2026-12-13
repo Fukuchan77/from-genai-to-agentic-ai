@@ -1,10 +1,10 @@
 # Phase 3 現場実践編: ACI と MCP、ドメイン別エージェント
 
-Phase 3 はマイルストーン 3（M3）で提供します。要件は [spec 003](../../specs/003-domain-agents/spec.md)、学習設計は [curriculum の Phase 3](../../specs/curriculum/phase-3.md) にあります。
+Phase 3 はマイルストーン 3（M3）で提供します。要件は、学習設計は [curriculum の Phase 3](../../specs/curriculum/phase-3.md) にあります。
 
 ## 扱う成熟度の水準
 
-IBM の3段階成熟度モデル（Generative AI / AI Agents / Agentic AI）のうち、Phase 3 は次の水準を扱います（Req 7.7）。
+IBM の3段階成熟度モデル（Generative AI / AI Agents / Agentic AI）のうち、Phase 3 は次の水準を扱います。
 
 | 水準 | Phase 3 での扱い |
 |---|---|
@@ -28,7 +28,7 @@ IBM の3段階成熟度モデル（Generative AI / AI Agents / Agentic AI）の�
 ## 共通の約束
 
 - 品質ゲート（`mise run gate`）は `mock` で動き、API キー・Docker・ネットワークを必要としません。gate の緑が保証するのは、制御フロー・型・停止条件・SQL・配管の正しさです。**実モデルの品質は保証しません。**
-- 実モデルの観察は `*.local.test.ts`（`mise run test:local`、Ollama）が行い、Docker のサンドボックスの実機確認は `*.container.test.ts`（`mise run test:container`）が行います。どちらも環境が無ければ理由付きでスキップされ、**スキップは合格に数えません**。観察値は [research.md](../../specs/003-domain-agents/research.md) の「W8 の実測」に、使ったモデルとともに記録します。小さなローカルモデルでの少数回の観察であり、手法の優劣の根拠ではありません。
+- 実モデルの観察は `*.local.test.ts`（`mise run test:local`、Ollama）が行い、Docker のサンドボックスの実機確認は `*.container.test.ts`（`mise run test:container`）が行います。どちらも環境が無ければ理由付きでスキップされ、**スキップは合格に数えません**。観察値は research.md の「W8 の実測」に、使ったモデルとともに記録します。小さなローカルモデルでの少数回の観察であり、手法の優劣の根拠ではありません。
 - E2B（`E2B_API_KEY`）と GitHub の MCP（`GITHUB_TOKEN`）は任意で、手動のハンズオンで確かめます。外向き通信の既定や注釈の実際は未確認です（3-1、3-3 の「確認できていないこと」）。
 - LLM が生成したコードは、ホストでは実行しません。隔離環境（E2B または Docker）が無ければ、その機能は起動しません。
 - 各解説は「本番ではどう作るか」の節で、ハブの手法ページへのリンクを示します（文書は転載しません）。認証・認可、承認待ちの保持、複数インスタンスは対象外です。

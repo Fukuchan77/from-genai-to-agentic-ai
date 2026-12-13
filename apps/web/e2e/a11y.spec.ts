@@ -3,7 +3,7 @@ import { accessibilityViolations, applyColorScheme, type ColorScheme } from "./s
 import { fillUntilEnabled } from "./support/form";
 import { errorReply, jsonReply, mapEvents, mockApi, streamReply } from "./support/mock-api";
 
-// Req 1.19, NFR-09: axe (WCAG 2.2 AA) on every screen in both themes, both on the empty screen and
+// Axe (WCAG 2.2 AA) on every screen in both themes, both on the empty screen and
 // after a mocked response has rendered messages, tool cards, errors and summaries. The dark theme
 // is a `.dark` class on <html>, so it is checked explicitly rather than through
 // prefers-color-scheme.
@@ -88,7 +88,7 @@ const KNOWLEDGE_AFTER_INGEST = {
 	rerank: { available: true },
 };
 
-// Module 3 screens (plan C14, Req 1.7, 3.1): the helpers reach each screen's richest states, with
+// Module 3 screens: the helpers reach each screen's richest states, with
 // the same mocked streams the per-screen specs use.
 
 async function fillAndClick(

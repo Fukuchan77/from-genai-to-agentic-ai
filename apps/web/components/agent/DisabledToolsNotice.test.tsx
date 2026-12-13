@@ -7,7 +7,7 @@ import { DisabledToolsNotice } from "./DisabledToolsNotice";
 afterEach(cleanup);
 
 describe("DisabledToolsNotice", () => {
-	it("shows each disabled tool with the server's reason and required variables (Req 5.4)", () => {
+	it("shows each disabled tool with the server's reason and required variables", () => {
 		render(
 			<DisabledToolsNotice
 				tools={[
@@ -33,7 +33,7 @@ describe("DisabledToolsNotice", () => {
 		expect(container.innerHTML).toBe("");
 	});
 
-	it("does not hard-code any environment variable name (plan C16, client bundle check)", () => {
+	it("does not hard-code any environment variable name", () => {
 		const source = readFileSync(
 			resolve(process.cwd(), "components/agent/DisabledToolsNotice.tsx"),
 			"utf8",

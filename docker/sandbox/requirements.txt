@@ -1,4 +1,4 @@
-# Pinned Python dependencies of the analysis sandbox image (003 CL-20, research S-5).
+# Pinned Python dependencies of the analysis sandbox image.
 # The four direct packages are pandas, openpyxl, xlrd and matplotlib; the rest are what they pull
 # in, frozen from a clean `pip install` on python:3.13-slim (2026-10-18). Every version was
 # published at least 24 hours before it was pinned (constitution principle 7; the newest, pillow

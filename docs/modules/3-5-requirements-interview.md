@@ -1,7 +1,6 @@
 # 3-5 要件定義書生成エージェント
 
 - **フェーズ**: Phase 3。IBM 成熟度モデルの Level 2〜3 にあたる、ドメインに特化したエージェントの 1 つです。複数のペルソナと対話し、収集した情報が足りているかを判定しながら、固定の章立ての要件定義書を作ります（[phase-3.md](../phases/phase-3.md)）
-- **要件**: [spec 003](../../specs/003-domain-agents/spec.md) の Requirement 5（5.1〜5.7）。解説の必須事項として 001 の Requirement 7.2〜7.6
 - **実装**: `packages/ai-core/src/requirements/`、`apps/web/app/api/requirements/sessions/`、`apps/web/lib/server/sessions.ts`、`apps/web/components/requirements/`、`apps/web/app/requirements/`
 
 ## 学習目標
@@ -55,12 +54,12 @@ const sufficient = generated.value.sufficient && missing.length === 0; // the co
 return { sufficient, missing, forcedEnd: !sufficient && round >= maxRounds };
 ```
 
-- モデルが `sufficient: true` と言っても、`missing` が 1 件でもあれば **不十分**として扱います（Req 5.4）。宣言と中身が食い違うとき、中身（不足項目という具体的な証拠）を信じます。
+- モデルが `sufficient: true` と言っても、`missing` が 1 件でもあれば **不十分**として扱います。宣言と中身が食い違うとき、中身（不足項目という具体的な証拠）を信じます。
 - 逆に `sufficient: false` で `missing` が空でも不十分です。「足りない」と言う側を勝手に覆しません。
 - 空白だけの項目は捨て、前後の空白は削ります。不足項目の上限は 10 件で、超える出力は再生成されます。
 - 判定の出力が再生成しても不正なら、`output-invalid` で止めます。「不十分」と推測して進むと、失敗を隠したままラウンドを 1 つ消費するからです。状態は変わらないので、学習者はそのまま再送できます。
 
-不足項目は次のラウンドの質問に渡されます（Req 5.5）。`askRound` は `state.missing` が空でないとき、「これを埋める質問にしてください」と `<missing>` で伝えます。最初のラウンドには不足項目がないので、この節は付きません。
+不足項目は次のラウンドの質問に渡されます。`askRound` は `state.missing` が空でないとき、「これを埋める質問にしてください」と `<missing>` で伝えます。最初のラウンドには不足項目がないので、この節は付きません。
 
 ### ラウンド上限と強制終了
 
@@ -72,13 +71,13 @@ return { sufficient, missing, forcedEnd: !sufficient && round >= maxRounds };
 |---|---|
 | 十分と判定された | `completed: true`。最終ラウンドで十分でも `forcedEnd` にはならない |
 | 不十分で、上限未満 | 面接を続ける。ラウンド数が 1 増え、`missing` が最新の判定で置き換わる |
-| 不十分で、ラウンド数が上限に達した | `completed: true` かつ `forcedEnd: true`。最新の `missing` を残す（Req 5.6） |
+| 不十分で、ラウンド数が上限に達した | `completed: true` かつ `forcedEnd: true`。最新の `missing` を残す |
 
 完了した面接への回答の記録と、ラウンドを閉じる操作は、`invalid-request` で拒否されます（Route Handler は 409 にします）。`judgeSufficiency` の `forcedEnd` は、渡す `round` が「いま判定しているラウンドの番号」（`closeRound` の前の `state.round + 1`）であるときに、`closeRound` が作る状態の `forcedEnd` と一致します。
 
 ### 固定の章立ての要件定義書
 
-`renderRequirementDocument` は、`Requirements` を Markdown に変換する **純粋な関数**です（Req 5.6）。章立ては定数で、順序も固定です。
+`renderRequirementDocument` は、`Requirements` を Markdown に変換する **純粋な関数**です。章立ては定数で、順序も固定です。
 
 | 見出し | 内容 |
 |---|---|
@@ -94,7 +93,7 @@ return { sufficient, missing, forcedEnd: !sufficient && round >= maxRounds };
 - **学習者やモデルの文字列は、本文にしか入りません。** 改行と連続する空白を 1 つの空白にし、行頭が `#`、`>`、`-`、番号などのマーカーなら `\` で打ち消します。項目の中身に `## 5. 偽の章` と書かれても、章は増えません。
 - 同じ入力から常に同じ出力になり、出力は改行 1 つで終わります。
 
-ダウンロード（Req 5.7）は、同じセッションに保存された要件定義書をそのまま `requirements.md` として返します。ファイル名は固定で、セッション ID はヘッダーに入りません。面接が終わるまでは 409 です。
+ダウンロードは、同じセッションに保存された要件定義書をそのまま `requirements.md` として返します。ファイル名は固定で、セッション ID はヘッダーに入りません。面接が終わるまでは 409 です。
 
 ### 面接の状態をセッションに置く理由
 
@@ -106,7 +105,7 @@ return { sufficient, missing, forcedEnd: !sufficient && round >= maxRounds };
 | クライアント（ブラウザが状態を持って送り返す） | 学習者が状態を書き換えられる。ラウンド数を戻して上限を回避でき、要件定義書の出所も偽れる |
 | **サーバーのセッション（採用）** | 状態を書き換えるのはサーバーのコードだけで、上限と遷移の規則を破れない |
 
-採用した構成（plan CL-8、CL-11）は次のとおりです。
+採用した構成は次のとおりです。
 
 - `POST /api/requirements/sessions` が、ペルソナと最初の質問を作り、サーバーが発行した ID で `RequirementsSession` をレジストリに登録します。ID は推測できない値で、存在しない ID は 404 です。
 - `POST .../[id]/messages` が 1 ラウンドを進め、`GET .../[id]/document` が要件定義書を返します。
@@ -164,7 +163,7 @@ mise run dev          # AI_RUN_MODE は既定の local
 - [ ] 不足項目があるときは、質問を不足項目に焦点づける <!-- test: packages/ai-core/src/requirements/interview.test.ts#focuses the questions on the missing items when there are some -->
 - [ ] 要件に結び付かない回答は、要件を変えず、「未確認事項」に記録する <!-- test: packages/ai-core/src/requirements/interview.test.ts#keeps the requirements and records small talk as an unconfirmed item -->
 - [ ] モデルが渡した `personaId` は無視される <!-- test: packages/ai-core/src/requirements/interview.test.ts#ignores a persona id the model tries to supply -->
-- [ ] `sufficient: true` でも `missing` が空でなければ不十分になる <!-- test: packages/ai-core/src/requirements/interview.test.ts#is insufficient when sufficient is true but missing is not empty (Req 5.4) -->
+- [ ] `sufficient: true` でも `missing` が空でなければ不十分になる <!-- test: packages/ai-core/src/requirements/interview.test.ts#is insufficient when sufficient is true but missing is not empty -->
 - [ ] 判定の出力が不正なままなら、推測せずに `output-invalid` で止まる <!-- test: packages/ai-core/src/requirements/interview.test.ts#throws output-invalid when the verdict stays invalid, rather than guessing -->
 - [ ] ラウンド数が上限に達した不十分な判定は、強制終了になる <!-- test: packages/ai-core/src/requirements/interview.test.ts#forces the end when the round reaches the limit -->
 - [ ] 最終ラウンドで十分と判定されたときは、強制終了にならない <!-- test: packages/ai-core/src/requirements/interview.test.ts#does not force the end on the last round when the verdict is sufficient -->
@@ -215,7 +214,7 @@ mise run dev          # AI_RUN_MODE は既定の local
 
 - AE（エージェンティックエンジニアリング）: [`agentic-engineering.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/agentic-engineering.md)
 
-本リポジトリの面接は、プロセス内のメモリに置いたセッションで進みます。状態の永続化、複数のインスタンスをまたぐセッションの共有、認証と利用者ごとの分離、再開は扱いません（[005 Req 1.3](../../specs/005-hub-alignment/spec.md)）。これらが要る場合は、セッションの置き場所（外部のストア）と、セッションを利用者に結び付ける認証を、設計に加える必要があります。
+本リポジトリの面接は、プロセス内のメモリに置いたセッションで進みます。状態の永続化、複数のインスタンスをまたぐセッションの共有、認証と利用者ごとの分離、再開は扱いません（005）。これらが要る場合は、セッションの置き場所（外部のストア）と、セッションを利用者に結び付ける認証を、設計に加える必要があります。
 
 ## 確認できていないこと
 
@@ -238,13 +237,13 @@ mise run dev          # AI_RUN_MODE は既定の local
 
 ## 移植時の変更点
 
-[changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) に記録された変更のうち、このモジュールに関わるものと、実装時に確定したことです（Req 7.4）。採用したモデルはモデル ID ではなくカタログへの参照で示します（用途 `chat`。`local` なら `catalog: local.ollama.chat`）。
+[changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) に記録された変更のうち、このモジュールに関わるものと、実装時に確定したことです。採用したモデルはモデル ID ではなくカタログへの参照で示します（用途 `chat`。`local` なら `catalog: local.ollama.chat`）。
 
 - **面接はワークフローで、エージェントのループではありません**（ADR-9）。判断の中心は「十分か」で、ツール選択ではないためです。`ToolLoopAgent` を使わないことは `workflow-no-agent-loop` 規則が守ります。
-- **判定はモデルの宣言とコードの検査の合成です。** `sufficient: true` と空でない `missing` の矛盾は、コードが不十分に倒します（Req 5.4）。
-- **上限と状態遷移はコードが持ちます。** モデルは早く終わらせることしかできません（Req 5.5）。
-- **状態はセッションに置き、ラウンドの結果はまとめて書きます**（plan CL-8、CL-11）。失敗や切断のラウンドは、状態に痕跡を残しません。
-- **要件定義書は純粋な関数で出力します。** 章立ては定数で、項目は 1 行に潰され、行頭のマーカーは打ち消されます（Req 5.6）。
+- **判定はモデルの宣言とコードの検査の合成です。** `sufficient: true` と空でない `missing` の矛盾は、コードが不十分に倒します。
+- **上限と状態遷移はコードが持ちます。** モデルは早く終わらせることしかできません。
+- **状態はセッションに置き、ラウンドの結果はまとめて書きます**。失敗や切断のラウンドは、状態に痕跡を残しません。
+- **要件定義書は純粋な関数で出力します。** 章立ては定数で、項目は 1 行に潰され、行頭のマーカーは打ち消されます。
 - **画面は要件定義書の描画に生の HTML を使いません。** 要件のプレビューは、項目の文字列をマークアップとしてではなく、テキストとして描画します。
 
 ## 完成時点のタグ

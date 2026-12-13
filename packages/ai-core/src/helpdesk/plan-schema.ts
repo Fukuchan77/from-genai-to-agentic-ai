@@ -2,7 +2,7 @@ import { z } from "zod";
 import { DEFAULT_HELPDESK } from "../config";
 import { detectCredentialShapes } from "./credentials";
 
-/** One step of a help-desk plan. Ids are kept across a replan (CL-13). */
+/** One step of a help-desk plan. Ids are kept across a replan. */
 export const PlanTaskSchema = z.strictObject({
 	id: z.string().min(1).max(40).describe("タスクの ID（計画内で一意。例: t1）"),
 	description: z.string().min(1).max(300).describe("このタスクで何をするか（1〜2 文）"),
@@ -14,7 +14,7 @@ export const PlanTaskSchema = z.strictObject({
 /**
  * The shape of a plan. The count and the id uniqueness are not checked here: an empty list, a ninth
  * task and a repeated id are plan problems that `validatePlan` names, so they are fed back and
- * escalate like a cycle does (Req 2.10) instead of ending as `output-invalid`.
+ * escalate like a cycle does instead of ending as `output-invalid`.
  */
 export const PlanSchema = z.strictObject({
 	tasks: z
@@ -80,7 +80,7 @@ function findCycle(plan: Plan): readonly string[] | undefined {
 }
 
 /**
- * Checks what the schema cannot (Req 2.10): an empty plan, a dependency on a task that does not
+ * Checks what the schema cannot: an empty plan, a dependency on a task that does not
  * exist, and a dependency cycle (a self-dependency included). A pure function; an empty list means
  * the plan can run.
  */
@@ -150,7 +150,7 @@ function sameTask(a: PlanTask, b: PlanTask): boolean {
 }
 
 /**
- * The difference between two revisions of a plan (Req 2.3, CL-13): ids only in `after` are
+ * The difference between two revisions of a plan: ids only in `after` are
  * `added`, ids only in `before` are `removed`, and an id present in both whose description or
  * dependencies (compared as a set) differ is `changed`.
  */

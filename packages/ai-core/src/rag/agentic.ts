@@ -5,7 +5,7 @@ import { type ResolvedCitations, resolveCitations } from "./answer";
 import { type RetrievalDeps, type RetrievalMethods, runRetrieval } from "./retrieve";
 import type { ScoredChunk } from "./store";
 
-// Agentic RAG (plan C9): the knowledge-base search as an agent tool. This file defines the pieces
+// Agentic RAG: the knowledge-base search as an agent tool. This file defines the pieces
 // the tool needs; the route builds the agent with `createGuardedAgent`, so `rag/` never imports
 // `agents/` (a run summary is read through its structural `toolsCalled` field).
 

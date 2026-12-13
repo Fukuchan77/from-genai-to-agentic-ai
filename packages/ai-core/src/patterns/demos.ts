@@ -15,7 +15,7 @@ import { type CooperateByRoleParams, cooperateByRole, type Role } from "./role-b
 import { planSinglePath } from "./single-path-plan";
 
 // Fixed compositions of the six agent design patterns, one per name, for the HTTP API and the
-// screen (plan C12, C13). The role-based demo calls `cooperateByRole`, the one pattern that builds
+// screen. The role-based demo calls `cooperateByRole`, the one pattern that builds
 // agent loops; this file imports nothing from the agents area. Prompts carry `[段: <stage>]`
 // labels that the `mock` scenarios in `fixtures/scenarios/m2-4.ts` match on.
 
@@ -34,7 +34,7 @@ export type PatternDemoName = (typeof PATTERN_DEMO_NAMES)[number];
 export interface PatternDemoDeps {
 	readonly gateway: ModelGateway;
 	readonly clock: Clock;
-	/** Limits of each role's agent; `maxTotalTokens` is shared by all roles (CL-8). */
+	/** Limits of each role's agent; `maxTotalTokens` is shared by all roles. */
 	readonly agentLimits: CooperateByRoleParams["budget"];
 	readonly signal?: AbortSignal | undefined;
 }
@@ -88,7 +88,7 @@ function parseOptions<N extends PatternDemoName>(name: N, options: unknown): Opt
 }
 
 /**
- * The most model calls one run of the demo can make with these options (plan C13). It also checks
+ * The most model calls one run of the demo can make with these options. It also checks
  * the options against the limits, so an over-limit request is refused before any model is called.
  * Structured-output calls count every allowed regeneration; each step of a role's agent is a call.
  */
@@ -257,7 +257,7 @@ async function roleBasedCooperation(context: Context) {
 }
 
 /**
- * Runs one agent design pattern demo by name (Req 4.1). The options are checked against the limits
+ * Runs one agent design pattern demo by name. The options are checked against the limits
  * before any model is resolved, and the result reports the model calls and tokens the run used.
  */
 export async function runPatternDemo(

@@ -1,7 +1,6 @@
 # 3-1 ACI と MCP
 
 - **フェーズ**: Phase 3。IBM 成熟度モデルの Level 2〜3 に向けて、エージェントが使う道具（ツール）の設計と、MCP による標準的な接続を学びます（[phase-3.md](../../specs/curriculum/phase-3.md)）
-- **要件**: [spec 003](../../specs/003-domain-agents/spec.md) の Requirement 1（1.1、1.3、1.5、1.7、1.8、1.12、1.16、1.17）。解説の必須事項として 001 の Requirement 7.2〜7.6、7.9
 - **実装**: `packages/ai-core/src/aci/`、`packages/ai-core/src/mcp/`、`packages/ai-core/src/files/`、`apps/web/app/api/mcp/`、`apps/web/app/mcp/`
 
 ## 学習目標
@@ -43,11 +42,11 @@
 
 ### エージェント設計の3原則
 
-Anthropic のガイダンスにある3原則です。(1) **シンプルな設計を保つ**（Maintain Simplicity）。ツールは少なく、数は1エージェントにつき20個以下（Req 1.15）。(2) **思考と計画を可視化する**（Prioritize Transparency）。思考ツールや停止理由の表示がこれに当たります。(3) **ツール仕様を磨き込む**（Carefully Craft ACI）。以降の節の説明文の形式、修正ガイド、`concise` / `detailed` がこれに当たります。3つ目に最も時間を割く、というのが ACI 工学の主張です。
+Anthropic のガイダンスにある3原則です。(1) **シンプルな設計を保つ**（Maintain Simplicity）。ツールは少なく、数は1エージェントにつき20個以下。(2) **思考と計画を可視化する**（Prioritize Transparency）。思考ツールや停止理由の表示がこれに当たります。(3) **ツール仕様を磨き込む**（Carefully Craft ACI）。以降の節の説明文の形式、修正ガイド、`concise` / `detailed` がこれに当たります。3つ目に最も時間を割く、というのが ACI 工学の主張です。
 
 ### ツール説明文の形式
 
-ACI は、人間向けの UI に当たる「エージェント向けの画面」です。モデルはツールの名前、説明文、入力スキーマだけを頼りに、いつ・どう呼ぶかを決めます。元教材の LangChain の `Tool`（名前と短い説明）に当たる部分を、本リポジトリでは `defineAciTool`（`packages/ai-core/src/aci/define-tool.ts`）で定義し、説明文の形式をコードで検査します（Req 1.1、CL-18）。
+ACI は、人間向けの UI に当たる「エージェント向けの画面」です。モデルはツールの名前、説明文、入力スキーマだけを頼りに、いつ・どう呼ぶかを決めます。元教材の LangChain の `Tool`（名前と短い説明）に当たる部分を、本リポジトリでは `defineAciTool`（`packages/ai-core/src/aci/define-tool.ts`）で定義し、説明文の形式をコードで検査します。
 
 説明文は、先頭の「用途の1文」と、行頭の3つの見出しからなります。
 
@@ -67,29 +66,29 @@ ACI は、人間向けの UI に当たる「エージェント向けの画面」
 
 ### 入力の修正ガイド
 
-入力が Zod スキーマに違反したとき、`defineAciTool` はツール本体を実行しません（Req 1.2）。代わりに、`formatInputGuide`（`aci/input-guide.ts`）が作る修正ガイドを、モデルに返します。ガイドには、違反した項目名、期待する型、取りうる値、そして**スキーマから作った正しい入力例**が入ります。受け取った値は再掲せず、スタックトレースや Zod の JSON ダンプも含みません。
+入力が Zod スキーマに違反したとき、`defineAciTool` はツール本体を実行しません。代わりに、`formatInputGuide`（`aci/input-guide.ts`）が作る修正ガイドを、モデルに返します。ガイドには、違反した項目名、期待する型、取りうる値、そして**スキーマから作った正しい入力例**が入ります。受け取った値は再掲せず、スタックトレースや Zod の JSON ダンプも含みません。
 
-AI SDK は、入力の検証に失敗すると `tool-error` を返して続行します。既定の文言は Zod の違反一覧の JSON で、モデルには直し方が分かりにくいため、`inputSchema` を `jsonSchema(…, { validate })` で包み、失敗時に修正ガイドを返すようにしました（CL-2、spike の実測は research.md の「CL-2」）。AI SDK が付ける `Invalid input for tool …` の前置きは消せませんが、修正ガイドの全文はモデルに届きます。
+AI SDK は、入力の検証に失敗すると `tool-error` を返して続行します。既定の文言は Zod の違反一覧の JSON で、モデルには直し方が分かりにくいため、`inputSchema` を `jsonSchema(…, { validate })` で包み、失敗時に修正ガイドを返すようにしました。AI SDK が付ける `Invalid input for tool …` の前置きは消せませんが、修正ガイドの全文はモデルに届きます。
 
-実行中のエラーは、2種類に分けます（Req 1.3）。**回復可能**（入力の誤り、一時的な失敗、タイムアウト）は、エラーの要約と次に取る行動を結果として返し、run は続きます。**致命的**（認証失敗、設定不備、許可されない操作）は run を止めます（後述の「致命的エラーのラッチ」）。どちらでも、生のメッセージやスタックトレースはモデルに渡しません。
+実行中のエラーは、2種類に分けます。**回復可能**（入力の誤り、一時的な失敗、タイムアウト）は、エラーの要約と次に取る行動を結果として返し、run は続きます。**致命的**（認証失敗、設定不備、許可されない操作）は run を止めます（後述の「致命的エラーのラッチ」）。どちらでも、生のメッセージやスタックトレースはモデルに渡しません。
 
 ### `concise` と `detailed`
 
-出力が長いツールには、`response_format` に当たる引数 `format`（`concise` / `detailed`）を持たせます（Req 1.6）。`applyResponseFormat`（`aci/response-format.ts`）は、`concise` ならコードポイント単位で上限（既定 1,000 文字）に切り詰め、省略した文字数と、全文の取り方（「`format: detailed` でもう一度呼ぶ」）を末尾に付けます。サロゲートペアを途中で切りません。`detailed` は全文を返します。
+出力が長いツールには、`response_format` に当たる引数 `format`（`concise` / `detailed`）を持たせます。`applyResponseFormat`（`aci/response-format.ts`）は、`concise` ならコードポイント単位で上限（既定 1,000 文字）に切り詰め、省略した文字数と、全文の取り方（「`format: detailed` でもう一度呼ぶ」）を末尾に付けます。サロゲートペアを途中で切りません。`detailed` は全文を返します。
 
 要は、コンテキストを節約しつつ、**足りなければ自分で取りに行ける**ことです。切り詰めるだけで案内が無いと、モデルは情報が無いと思い込みます。
 
 ### 意味のある識別子
 
-ツールがモデルに見せる識別子は、UUID ではなく、名前または 0 始まりの短い番号にします（Req 1.13）。`ShortIdIndex`（`aci/short-id.ts`）は、項目に `{ index, label }` を割り当て、モデルが返した番号を実体に戻します。範囲外、負数、小数は `undefined` です。ファイルのツールでは、`listFiles` / `searchFiles` が返す `[0] README.md` の番号を `readFile` に渡せます。長い UUID はトークンを食い、モデルが写し間違える原因になります。
+ツールがモデルに見せる識別子は、UUID ではなく、名前または 0 始まりの短い番号にします。`ShortIdIndex`（`aci/short-id.ts`）は、項目に `{ index, label }` を割り当て、モデルが返した番号を実体に戻します。範囲外、負数、小数は `undefined` です。ファイルのツールでは、`listFiles` / `searchFiles` が返す `[0] README.md` の番号を `readFile` に渡せます。長い UUID はトークンを食い、モデルが写し間違える原因になります。
 
 ### 思考ツール
 
-`think`（`createThinkTool`、`aci/think-tool.ts`）は、何も取得せず、何も変更せず、受け取った考えを**保存も返却もしない**ツールです（Req 1.14）。ツールの結果を受けて方針を決め直す場面で、考えを書き出す場所をモデルに与えます。設定で無効にすると、ツール一覧から外れます。リスク区分は `read-only` です。
+`think`（`createThinkTool`、`aci/think-tool.ts`）は、何も取得せず、何も変更せず、受け取った考えを**保存も返却もしない**ツールです。ツールの結果を受けて方針を決め直す場面で、考えを書き出す場所をモデルに与えます。設定で無効にすると、ツール一覧から外れます。リスク区分は `read-only` です。
 
 ### 高水準ツール
 
-複数の低レベルの操作を要する業務操作は、1つの高水準ツールにまとめられます（Req 1.12）。ファイルのツールでは、`findAndReadFiles`（検索して、一致したファイルを読む）が、`searchFiles` と `readFile` を組み合わせた操作の代わりになります。読むファイルの数には上限（`maxFiles`）があり、読まなかった件数も伝えます。
+複数の低レベルの操作を要する業務操作は、1つの高水準ツールにまとめられます。ファイルのツールでは、`findAndReadFiles`（検索して、一致したファイルを読む）が、`searchFiles` と `readFile` を組み合わせた操作の代わりになります。読むファイルの数には上限（`maxFiles`）があり、読まなかった件数も伝えます。
 
 比較は `compareApproaches`（`aci/high-level-compare.ts`）が計算し、`/api/mcp/compare` と `/mcp` の画面で見られます。`mock` では手順数が固定値です。実モデルでの観察は、research.md の「W8 の実測」の 38.1 にあります。
 
@@ -102,28 +101,28 @@ AI SDK は、入力の検証に失敗すると `tool-error` を返して続行�
 
 ### 自作の MCP サーバー
 
-MCP（Model Context Protocol）は、ツールを標準的な形でモデルへ渡す規約です。元教材ではコラムでしたが、本カリキュラムは本編に昇格させました。ローカルのファイルシステムを扱うツール群を、公式の MCP SDK（`@modelcontextprotocol/server`）で自作し、stdio で接続します（Req 1.7）。
+MCP（Model Context Protocol）は、ツールを標準的な形でモデルへ渡す規約です。元教材ではコラムでしたが、本カリキュラムは本編に昇格させました。ローカルのファイルシステムを扱うツール群を、公式の MCP SDK（`@modelcontextprotocol/server`）で自作し、stdio で接続します。
 
 - サーバーは `packages/ai-core/src/files/server.ts` の `createFilesServer` です。`listFiles`、`readFile`、`searchFiles`、`findAndReadFiles`、`writeFile`、`deleteFile` の6ツールを `registerTool` で公開します。
-- `stdio.ts` が起動ファイルで、`filesServerConfig` が、現在の Node の型除去でこれを子プロセスとして起動します（CL-3、`tsx` 不要）。許可ルートは環境変数 `MCP_FS_ROOT` で渡し、存在しないディレクトリを作らずに終了します（打ち間違いを新しい場所に変えないため）。
-- パスは絶対パスだけを受け付けます（Req 1.4）。シンボリックリンクを解決した実パスが、許可ルートと同一かその配下でなければ拒否します。判定は**パス区切り単位**で、`/work/root-evil` のようにルートと接頭辞だけが同じ別ディレクトリも拒否します（Req 1.5、`files/path.ts`）。存在しないパスでも、ルートの外へ出るなら「ルート外」と答え、外側の存在を漏らしません。
-- 失敗は例外ではなく `isError: true` の結果で返し、`_meta["agentic-ai/error"]` に `{ kind, code }` を載せます（CL-24）。クライアントは、自分たちが書いたこのサーバーの `_meta` だけを信じます。
+- `stdio.ts` が起動ファイルで、`filesServerConfig` が、現在の Node の型除去でこれを子プロセスとして起動します（`tsx` 不要）。許可ルートは環境変数 `MCP_FS_ROOT` で渡し、存在しないディレクトリを作らずに終了します（打ち間違いを新しい場所に変えないため）。
+- パスは絶対パスだけを受け付けます。シンボリックリンクを解決した実パスが、許可ルートと同一かその配下でなければ拒否します。判定は**パス区切り単位**で、`/work/root-evil` のようにルートと接頭辞だけが同じ別ディレクトリも拒否します（、`files/path.ts`）。存在しないパスでも、ルートの外へ出るなら「ルート外」と答え、外側の存在を漏らしません。
+- 失敗は例外ではなく `isError: true` の結果で返し、`_meta["agentic-ai/error"]` に `{ kind, code }` を載せます。クライアントは、自分たちが書いたこのサーバーの `_meta` だけを信じます。
 
-クライアント側は AI SDK v7 の MCP クライアント（`@ai-sdk/mcp`）です。`connectMcpServers`（`mcp/connect.ts`）が、サーバーごとの接続、ツール一覧の取得、登録を担います。接続の失敗や切断は、サーバー名と原因（エラー名だけ）を添えて「利用不可」とし、他のサーバーは動かし続けます（Req 1.10）。1つのエージェントに登録できるツールは、MCP のものを含めて20個までで、超える構成は起動時に拒否します（Req 1.15）。
+クライアント側は AI SDK v7 の MCP クライアント（`@ai-sdk/mcp`）です。`connectMcpServers`（`mcp/connect.ts`）が、サーバーごとの接続、ツール一覧の取得、登録を担います。接続の失敗や切断は、サーバー名と原因（エラー名だけ）を添えて「利用不可」とし、他のサーバーは動かし続けます。1つのエージェントに登録できるツールは、MCP のものを含めて20個までで、超える構成は起動時に拒否します。
 
-GitHub の公式ホスト型 MCP サーバー（`githubServerConfig`）は、`GITHUB_TOKEN` があるときだけ接続します（Req 1.9）。トークンは `Authorization` ヘッダだけに載り、URL にも許可リストにもエラー文にも出ません。トークンが無ければ、そのサーバーは一覧に出ず、他に影響しません。
+GitHub の公式ホスト型 MCP サーバー（`githubServerConfig`）は、`GITHUB_TOKEN` があるときだけ接続します。トークンは `Authorization` ヘッダだけに載り、URL にも許可リストにもエラー文にも出ません。トークンが無ければ、そのサーバーは一覧に出ず、他に影響しません。
 
 ### 許可リスト
 
-サーバーが公開するツールのうち、エージェントが呼べるのは、そのエージェントの**許可リスト**に名前がある（完全一致）ものだけです（Req 1.8）。`buildAllowedSchemas`（`mcp/allow-list.ts`）が、許可された名前の入力スキーマだけを `client.tools({ schemas })` に渡すので、許可されないツールはクライアントがツールとして作ることすらしません。
+サーバーが公開するツールのうち、エージェントが呼べるのは、そのエージェントの**許可リスト**に名前がある（完全一致）ものだけです。`buildAllowedSchemas`（`mcp/allow-list.ts`）が、許可された名前の入力スキーマだけを `client.tools({ schemas })` に渡すので、許可されないツールはクライアントがツールとして作ることすらしません。
 
 - サーバーが公開しない名前が許可リストにあれば、黙って無視せず「公開されていない」と報告します（打ち間違いや、サーバーが消したツールに気づくため）。
 - `__proto__` のような名前も、ただのキーとして扱います（プロトタイプを触りません）。
-- ツールの説明文が CL-18 の形式を満たさなければ、そのツールは登録されず、理由が状態に出ます。外部サーバーの説明文は、設定の `descriptions` で上書きできます（CL-25。GitHub の既定の許可リストが使っています）。
+- ツールの説明文が ACI 説明文の形式を満たさなければ、そのツールは登録されず、理由が状態に出ます。外部サーバーの説明文は、設定の `descriptions` で上書きできます（GitHub の既定の許可リストが使っています）。
 
 ### 注釈とリスク区分
 
-すべてのツールに、リスク区分（`read-only` / `write` / `destructive`）を付けます（Req 1.16）。自作のツールは `defineAciTool` の必須の引数で宣言します。MCP のツールは、サーバーが付ける注釈から決めます（`riskFromAnnotations`、`mcp/risk.ts`、ADR-7）。
+すべてのツールに、リスク区分（`read-only` / `write` / `destructive`）を付けます。自作のツールは `defineAciTool` の必須の引数で宣言します。MCP のツールは、サーバーが付ける注釈から決めます（`riskFromAnnotations`、`mcp/risk.ts`、）。
 
 | 注釈の状態 | リスク区分 |
 |---|---|
@@ -135,7 +134,7 @@ GitHub の公式ホスト型 MCP サーバー（`githubServerConfig`）は、`GI
 
 ### 致命的エラーのラッチ
 
-AI SDK のツールループは、ツールの例外を `tool-error` に変えて**続行**します。認証失敗や許可されない操作のように、再試行しても直らないエラーで run を止めるには、例外では足りません（ADR-5、Req 1.3）。
+AI SDK のツールループは、ツールの例外を `tool-error` に変えて**続行**します。認証失敗や許可されない操作のように、再試行しても直らないエラーで run を止めるには、例外では足りません（、）。
 
 - `FatalToolError`（`aci/fatal.ts`）は、閉じた語彙の `code`（`auth-failed`、`config-missing`、`not-allowed`、`attempt-limit`、`sandbox-unavailable`）と、学習者向けの文言を持ちます。
 - `FatalLatch` は、1回の run が持つ「最初の致命的エラーを覚える」入れ物です。2件目以降は無視し、run ごとに1つ作ります。
@@ -148,7 +147,7 @@ MCP のツールの失敗は、`adaptMcpTool` が同じ形に変えます。自�
 
 ### 書き込み系ツールを登録しない理由
 
-自作サーバーは `writeFile` と `deleteFile` も**公開します**が、エージェントには登録しません（Req 1.17）。理由は、書き込みと破壊的な操作に対する承認ゲート（HITL）が、マイルストーン4（004 Req 4）で初めて実装されるからです。承認の無い状態で、モデルがファイルを書き換えたり消したりできる経路を作らない、という判断です。M3 のハンズオンとテストは、読み取り専用のツールだけで完結します。
+自作サーバーは `writeFile` と `deleteFile` も**公開します**が、エージェントには登録しません。理由は、書き込みと破壊的な操作に対する承認ゲート（HITL）が、マイルストーン4（004）で初めて実装されるからです。承認の無い状態で、モデルがファイルを書き換えたり消したりできる経路を作らない、という判断です。M3 のハンズオンとテストは、読み取り専用のツールだけで完結します。
 
 実装では、3つの層が重なります。
 
@@ -194,7 +193,7 @@ mise run dev          # /mcp の比較画面で、同じタスクを2つの方�
 - 実行モード: `live`（GitHub への接続のみ。モデルは `local` でも可）
 - 外部サービス: 環境変数 `GITHUB_TOKEN`（読み取り専用の権限のトークン。任意）。無ければこの手順は飛ばせます
 
-`.env.local` に `GITHUB_TOKEN` を設定して `mise run dev` を実行し、`/mcp` に `github` サーバーが現れること、**許可リストのツールのうち何件が登録されたか**を読みます。0 件でも不具合ではありません。GitHub のホスト型サーバーのツールに `readOnlyHint` が付いていなければ、ADR-7 により登録されないためです（次の「確認できていないこと」を参照）。トークンの値を、画面、ログ、コミットに載せないでください。
+`.env.local` に `GITHUB_TOKEN` を設定して `mise run dev` を実行し、`/mcp` に `github` サーバーが現れること、**許可リストのツールのうち何件が登録されたか**を読みます。0 件でも不具合ではありません。GitHub のホスト型サーバーのツールに `readOnlyHint` が付いていなければ、 により登録されないためです（次の「確認できていないこと」を参照）。トークンの値を、画面、ログ、コミットに載せないでください。
 
 ### 手順 5: サーバーの切断を観察する
 
@@ -235,7 +234,7 @@ mise run dev          # /mcp の比較画面で、同じタスクを2つの方�
 - [ ] 致命的エラーのステップの後で `generate()` が止まり、停止理由 `error` を返す <!-- test: packages/ai-core/src/agents/guarded-agent.test.ts#stops generate() after the step with the fatal error and reports stop reason error -->
 - [ ] MCP のツールを使う run が、許可ルート外を読んだ後、次のステップに進まず停止理由 `error` で止まる <!-- test: packages/eval-suite/tests/regression/mcp-fatal-stop.test.ts#stops with reason error after reading a path outside the allowed root, so the next step never runs -->
 - [ ] `GITHUB_TOKEN` が無い、空、空白のときは、GitHub の設定を作らない <!-- test: packages/ai-core/src/mcp/github.test.ts#returns token-missing when GITHUB_TOKEN is not set, empty or blank -->
-- [ ] GitHub の許可リストは読み取り専用のツールだけである <!-- test: packages/ai-core/src/mcp/github.test.ts#allows only read-only tools (Req 1.17) -->
+- [ ] GitHub の許可リストは読み取り専用のツールだけである <!-- test: packages/ai-core/src/mcp/github.test.ts#allows only read-only tools -->
 - [ ] ローカルモデルで、`findAndReadFiles` と `searchFiles` + `readFile` のステップ数とトークン数を観察できる（Ollama に接続できないときはスキップされる） <!-- test: packages/eval-suite/tests/capability/mcp-compare.local.test.ts#observes steps and tokens of findAndReadFiles versus searchFiles + readFile -->
 - [ ] 自分のツールの説明文を、「使うとき」「使わないとき」に代わりのツール名を入れて書ける（手で確かめる）
 - [ ] 高水準ツールが有利でない場面（例: 結果の大半を使わない）を挙げられる（手で確かめる）
@@ -263,13 +262,13 @@ mise run dev          # /mcp の比較画面で、同じタスクを2つの方�
 
 - MCP: [`mcp.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/mcp.md)
 
-本リポジトリの MCP 連携は、1つのプロセスの中で、読み取り専用のツールだけを、許可リストで絞って登録します。サーバーの認可、複数ユーザーの資格情報の分離、書き込み系のツールを使うときの承認と監査は、扱いません（[005 Req 1.3](../../specs/005-hub-alignment/spec.md)）。
+本リポジトリの MCP 連携は、1つのプロセスの中で、読み取り専用のツールだけを、許可リストで絞って登録します。サーバーの認可、複数ユーザーの資格情報の分離、書き込み系のツールを使うときの承認と監査は、扱いません（005）。
 
 ## 確認できていないこと
 
 `mise run gate` が通っても、次のことは保証されません。
 
-- **GitHub のホスト型 MCP サーバーの注釈（S-6）は、一度も測っていません。** 許可リストの5つのツール（`get_file_contents`、`issue_read`、`list_issues`、`pull_request_read`、`search_issues`）に `readOnlyHint: true` が付いているかは、GitHub の文書にも見つからず、`GITHUB_TOKEN` を使った `tools/list` の実測もありません。付いていなければ、ADR-7 によりどれも登録されず、「接続できるが何も登録されない」状態になります。ツール名、入力の名前、認証ヘッダの形式も、文書に基づく想定で、実機では確かめていません。
+- **GitHub のホスト型 MCP サーバーの注釈（S-6）は、一度も測っていません。** 許可リストの5つのツール（`get_file_contents`、`issue_read`、`list_issues`、`pull_request_read`、`search_issues`）に `readOnlyHint: true` が付いているかは、GitHub の文書にも見つからず、`GITHUB_TOKEN` を使った `tools/list` の実測もありません。付いていなければ、 によりどれも登録されず、「接続できるが何も登録されない」状態になります。ツール名、入力の名前、認証ヘッダの形式も、文書に基づく想定で、実機では確かめていません。
 - **GitHub への実接続は gate の外です。** `mock` は GitHub に接続しません。gate が確かめるのは、設定の形、許可リスト、トークンの扱い、説明文の上書きまでです。
 - **高水準と低レベルの比較は、小さなローカルモデル1種類、1つのタスク、各3回の観察です。** 他のモデル、他のタスク、分散は見ていません。`mock` の手順数は固定値で、比較になりません。
 - **`*.local.test.ts` は、Ollama に接続できない環境ではスキップされます。** gate が通っても、実モデルの挙動は確かめられていません。
@@ -290,14 +289,14 @@ mise run dev          # /mcp の比較画面で、同じタスクを2つの方�
 
 ## 移植時の変更点
 
-[changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) に記録された変更のうち、このモジュールに関わるものと、実装時に確定したことです（Req 7.4）。採用したモデルはモデル ID ではなくカタログへの参照で示します（`local` なら `catalog: local.ollama.chat`）。
+[changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) に記録された変更のうち、このモジュールに関わるものと、実装時に確定したことです。採用したモデルはモデル ID ではなくカタログへの参照で示します（`local` なら `catalog: local.ollama.chat`）。
 
-- **M1 の6ツールの説明文を書き直しました。** CL-18 の形式（用途、使うとき、使わないとき、例）に改め、入力項目の `.describe()` を足しました。**この書き直しは、ツールを含むリクエストのカセットのキーを変えます**（W1 のレビュー F-14）。「カセットのキーが変わらない」のは入力スキーマについてだけです。M1・M2 で記録した、ツール定義を含む `local` のカセットがあれば、**再記録が必要**です。現在 `fixtures/cassettes/llm/` は空で、既存のシナリオはキーではなく述語で照合するため、gate には影響しません。
+- **M1 の6ツールの説明文を書き直しました。** ACI 説明文の形式（用途、使うとき、使わないとき、例）に改め、入力項目の `.describe()` を足しました。**この書き直しは、ツールを含むリクエストのカセットのキーを変えます**（W1 のレビュー F-14）。「カセットのキーが変わらない」のは入力スキーマについてだけです。M1・M2 で記録した、ツール定義を含む `local` のカセットがあれば、**再記録が必要**です。現在 `fixtures/cassettes/llm/` は空で、既存のシナリオはキーではなく述語で照合するため、gate には影響しません。
 - **MCP は本編に昇格しました。** 元教材ではコラムでした。ファイルのサーバーは公式 SDK で自作し、GitHub はトークンがあるときだけ接続します。Claude Desktop や既製の複数サーバーとの接続は扱いません。
-- **入力の検証失敗の文言を差し替えました（CL-2）。** `inputSchema` を `jsonSchema(() => zodSchema(schema).jsonSchema, { validate })` で包みます。生の `z.toJSONSchema` は `io: "input"` などの補正が無く、モデルに送る JSON Schema とカセットのキーが変わるため、AI SDK 自身の変換を使います。
+- **入力の検証失敗の文言を差し替えました。** `inputSchema` を `jsonSchema(() => zodSchema(schema).jsonSchema, { validate })` で包みます。生の `z.toJSONSchema` は `io: "input"` などの補正が無く、モデルに送る JSON Schema とカセットのキーが変わるため、AI SDK 自身の変換を使います。
 - **致命的エラーは `stopWhen` で止めます（S-1）。** 内部の abort は採りません。`stream` と UI ストリームが `abort` で終わり、`finish` が来なくなるためです。
 - **ラッチのあるときだけ、ツールを1件ずつ実行します。** AI SDK のループは、同じステップの残りのツール呼び出しを止めません。
-- **注釈が無い MCP ツールは `destructive` として登録しません（ADR-7）。** 注釈はサーバーのヒントで、信頼の境界の外にあります。
+- **注釈が無い MCP ツールは `destructive` として登録しません。** 注釈はサーバーのヒントで、信頼の境界の外にあります。
 - **`serverExternalPackages` に足したパッケージはありません。** `@ai-sdk/mcp` と `@modelcontextprotocol/server` は Turbopack のバンドルのまま、ビルドと実行が通りました。一方、最初のビルドは、`new URL("../files/stdio.ts", import.meta.url)` が「ファイル資産の参照」と扱われて失敗し、`resolve(dirname(fileURLToPath(import.meta.url)), …)` の形に直しました。Vitest はバンドラーを通らないため、単体テストでは検出できず、実サーバーのビルドだけが見つけました。
 - **自作サーバーは `.ts` 拡張子付きの import を使います。** Node の型除去で起動するためです（`tsconfig.base.json` の `allowImportingTsExtensions`）。
 

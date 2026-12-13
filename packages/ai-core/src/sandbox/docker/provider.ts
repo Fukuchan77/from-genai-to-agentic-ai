@@ -125,7 +125,7 @@ function failureOfExit(exitCode: number, stderr: string): SandboxExecutionError 
 }
 
 /**
- * Runs generated code in a throwaway local container per run (Req 3.8): no network, a read-only
+ * Runs generated code in a throwaway local container per run: no network, a read-only
  * root, no capabilities, a non-root user and memory, CPU and process limits. The session keeps the
  * input files in memory and places them in each run's own container, which is always removed.
  */

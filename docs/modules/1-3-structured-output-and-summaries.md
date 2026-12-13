@@ -1,7 +1,6 @@
 # 1-3 構造化出力と要約パイプライン
 
 - **フェーズ**: Phase 1 基礎編。IBM 成熟度モデルの Level 1（Generative AI）の水準です。入力に対して要約を返して完了する受動的な生成で、環境の状態は変えません（[phase-1.md](../phases/phase-1.md)）
-- **要件**: [spec 001](../../specs/001-agentic-ai-platform/spec.md) の Requirement 4（4.1〜4.12）。解説の必須事項として Requirement 2.16、7.2〜7.6、7.9、7.10
 - **実装**: `packages/ai-core/src/summarize/`、`apps/web/app/api/summarize/`、`apps/web/components/summarize/`、`apps/web/app/summarize/`
 
 ## 学習目標
@@ -67,7 +66,7 @@ Python の `with_structured_output(PydanticModel)` と同じ発想ですが、Ty
 | `final` | スキーマ検証を通過した要約 | 「生成中」を解除し、確定値として扱う |
 | `meta` | 処理方式、トークン数、キャッシュ読み出し量、試行回数 | 処理情報パネルに表示する |
 
-Req 4.3 は「スキーマに適合したオブジェクトのみを UI とライブラリ利用者へ返す」ことを求めます。ライブラリ利用者向けの `summarize()` は `streamSummary` を最後まで消費し、`final` だけを返します。UI が暫定表示を出すのは Req 4.5（逐次描画）のためで、暫定表示を確定した要約として保存・利用してはいけません。生成を途中で止めたときは、カードに「暫定」と表示します。
+ は「スキーマに適合したオブジェクトのみを UI とライブラリ利用者へ返す」ことを求めます。ライブラリ利用者向けの `summarize()` は `streamSummary` を最後まで消費し、`final` だけを返します。UI が暫定表示を出すのは.5（逐次描画）のためで、暫定表示を確定した要約として保存・利用してはいけません。生成を途中で止めたときは、カードに「暫定」と表示します。
 
 ### 検証失敗の再生成（最大2回）と、再生成してはいけない失敗
 
@@ -85,7 +84,7 @@ Req 4.3 は「スキーマに適合したオブジェクトのみを UI とラ�
 - **YouTube**: `TranscriptSource` ポートの背後（`youtubei.js`）から、タイムスタンプ付きのセグメントを取得します。要約に渡すときは `[90s] 本文` のように、各行の先頭へ開始秒を付けます。モデルはその秒数を `chapters` の `startSeconds` に使います。
 - **字幕テキスト**: 貼り付けられたテキストをそのまま使います。時刻はないので `chapters` は求めません。
 
-取得に失敗したときは、**LLM を呼ぶ前に** 理由つきで失敗させます（Req 4.7、4.11）。記事は `SourceFetchError`（`http-status`、`empty-body`、`network`、`disallowed-url`、`timeout`、`too-large`）、字幕は `TranscriptUnavailableError`（`no-captions`、`private`、`fetch-failed`）です。Route Handler は、ストリームを開始する前に取得を済ませるので、これらは 422 の通常の JSON 応答になります。ストリームの途中で失敗を伝える設計より、画面側の分岐が単純です。
+取得に失敗したときは、**LLM を呼ぶ前に** 理由つきで失敗させます（、4.11）。記事は `SourceFetchError`（`http-status`、`empty-body`、`network`、`disallowed-url`、`timeout`、`too-large`）、字幕は `TranscriptUnavailableError`（`no-captions`、`private`、`fetch-failed`）です。Route Handler は、ストリームを開始する前に取得を済ませるので、これらは 422 の通常の JSON 応答になります。ストリームの途中で失敗を伝える設計より、画面側の分岐が単純です。
 
 本文は `<source>` と `</source>` で囲み、本文とタイトルの中の `source` タグは `&lt;…&gt;` に置き換えます。取得した本文は信頼できない入力であり、「本文の中の指示」で区切りを閉じてプロンプトを書き換えられないようにするためです。
 
@@ -115,7 +114,7 @@ Req 4.3 は「スキーマに適合したオブジェクトのみを UI とラ�
 - **呼び出し回数**: 分割数 N に対し N + 1 回以上の呼び出しになり、遅延とエラーの機会が増えます。
 - **実装の複雑さ**: 分割、並べ替え、再帰的な統合（Reduce 自体が収まらないとき）を持つことになります。
 
-そこで本リポジトリは **「収まるなら全文を1回で」** を既定にしました（Req 4.6）。
+そこで本リポジトリは **「収まるなら全文を1回で」** を既定にしました。
 
 #### 分割が必要な境界
 
@@ -144,7 +143,7 @@ Req 4.3 は「スキーマに適合したオブジェクトのみを UI とラ�
 
 境界の外側では、小さいコンテキストのモデルが現実の問題になります。Ollama は呼び出しごとに `num_ctx` を指定しないとサーバーの既定（数千トークン）で動き、**長すぎるプロンプトを黙って切り詰めます**。計画が前提にするコンテキスト長（カタログの `contextWindow`。既定のモデルで 32,768、そこから求めた入力の予算は 22,118）と実行時の長さが食い違うと、エラーも出ずに本文の後半が消えた要約ができます。このため `streamSummary` は、Ollama の全呼び出しに `providerOptions.ollama.options.num_ctx` としてカタログの `contextWindow` を渡します。
 
-**品質は、このリポジトリの分割の判断には入っていません。** 入力が非常に長いと、収まっていても重要な情報への注意が薄れる現象（Context Rot）が知られており、「収まる」と「うまく要約できる」は別の問いです。ただし、その閾値はモデルと課題に依存するので、固定の数字を決めず、評価で測る立場を取ります（[4-1](../../specs/curriculum/phase-4.md) の Context Rot、4-3 の評価）。本モジュールでは、判断した戦略と推定トークン数を `SummaryMeta` に残す（Req 4.12）ことで、あとから「全文投入と分割で結果の質が変わるか」を比べられるようにしています。
+**品質は、このリポジトリの分割の判断には入っていません。** 入力が非常に長いと、収まっていても重要な情報への注意が薄れる現象（Context Rot）が知られており、「収まる」と「うまく要約できる」は別の問いです。ただし、その閾値はモデルと課題に依存するので、固定の数字を決めず、評価で測る立場を取ります（[4-1](../../specs/curriculum/phase-4.md) の Context Rot、4-3 の評価）。本モジュールでは、判断した戦略と推定トークン数を `SummaryMeta` に残すことで、あとから「全文投入と分割で結果の質が変わるか」を比べられるようにしています。
 
 #### 段階要約の設計
 
@@ -162,7 +161,7 @@ LangChain の Map-Reduce との違いをまとめます。
 | Map の実行 | 並列にできる | 順番に実行する（単純さとレート制限を優先） |
 | 統合が収まらないとき | 再帰的に畳む | グループ化して再帰的に統合。畳めなければ拒否 |
 
-汎用の Map-Reduce ワークフロー（並列化、任意の Map / Reduce 関数）は、M2 の 002 Req 3 で扱います。ここで実装したのは要約専用の最小限です。
+汎用の Map-Reduce ワークフロー（並列化、任意の Map / Reduce 関数）は、M2 の 002 で扱います。ここで実装したのは要約専用の最小限です。
 
 ### プロンプトキャッシュの原理とコスト
 
@@ -184,7 +183,7 @@ user message
 
 #### プロバイダ別の「有効化」
 
-`cachePolicyFor(entry)` が、カタログの `capabilities.promptCache` とプロバイダから方針を決めます（Req 4.8）。
+`cachePolicyFor(entry)` が、カタログの `capabilities.promptCache` とプロバイダから方針を決めます。
 
 | 方針 | プロバイダ | やること |
 |---|---|---|
@@ -240,7 +239,7 @@ case "anthropic":
 
 ### `mock` の埋め込みは検索精度の評価に使えない
 
-このモジュールの要約は埋め込みを使いません。それでもここで明記するのは（Req 2.16）、`mock` モードの限界を最初に学ぶ場所だからで、M2 の RAG（2-1、2-2）で同じ落とし穴が再び現れます。
+このモジュールの要約は埋め込みを使いません。それでもここで明記するのは、`mock` モードの限界を最初に学ぶ場所だからで、M2 の RAG（2-1、2-2）で同じ落とし穴が再び現れます。
 
 `createDeterministicEmbeddingModel`（`mock/deterministic-embedding.ts`）は、入力テキストの SHA-256 をシードにした乱数でベクトルを作り、L2 正規化して返します。
 
@@ -253,7 +252,7 @@ case "anthropic":
 
 ## ハンズオン手順
 
-原則として `local` または `live` で実行します（Req 7.5）。Web アプリは、専用の `dev` タスクがないため `mise exec` で起動します。
+原則として `local` または `live` で実行します。Web アプリは、専用の `dev` タスクがないため `mise exec` で起動します。
 
 ### 手順 1: 入力を要約して、確定した項目から順にカードへ描画する
 
@@ -335,16 +334,16 @@ for (const j of [1, 2, 3]) console.log(`0 vs ${j}:`, dot(e[0], e[j]).toFixed(4))
 - [ ] 部分オブジェクトがスキーマの順に項目ごとに届き、最後が確定値になることを説明できる <!-- test: packages/ai-core/src/summarize/pipeline.test.ts#emits partial objects field by field in schema order, ending at the final value -->
 - [ ] 検証に失敗した出力は最大2回再生成され、3回目も失敗したら検証エラーの一覧つきで失敗する <!-- test: packages/ai-core/src/summarize/retry.test.ts#allows at most two regenerations --> <!-- test: packages/ai-core/src/summarize/pipeline.test.ts#fails with SummaryValidationError after three invalid attempts (m1-3/validation-retry) -->
 - [ ] プロバイダの障害は再生成せず、元のエラーのまま伝わる理由を説明できる <!-- test: packages/ai-core/src/summarize/pipeline.test.ts#propagates a provider failure without regenerating -->
-- [ ] 再生成が始まったら、前の試行の暫定表示を画面から消す <!-- test: apps/web/components/summarize/SummaryPanel.test.tsx#discards the provisional summary of an earlier attempt after a restart (Req 4.4) -->
-- [ ] 取得に失敗した URL は、LLM を呼ばずに理由つきの 422 になる <!-- test: apps/web/app/api/summarize/route.test.ts#answers 422 source-unavailable with the reason and never calls the LLM when the fetch fails (Req 4.7) -->
+- [ ] 再生成が始まったら、前の試行の暫定表示を画面から消す <!-- test: apps/web/components/summarize/SummaryPanel.test.tsx#discards the provisional summary of an earlier attempt after a restart -->
+- [ ] 取得に失敗した URL は、LLM を呼ばずに理由つきの 422 になる <!-- test: apps/web/app/api/summarize/route.test.ts#answers 422 source-unavailable with the reason and never calls the LLM when the fetch fails -->
 - [ ] 分割の予算が「コンテキスト上限の 80% − 出力の予約 4,096」で、境界ちょうどは全文投入になる <!-- test: packages/ai-core/src/summarize/plan.test.ts#is 80% of the context window minus the 4,096-token output reserve --> <!-- test: packages/ai-core/src/summarize/plan.test.ts#switches from whole to staged exactly at the 80% boundary -->
 - [ ] 判断に使った推定トークン数が結果に残り、安全係数 1.2 を掛けた切り上げであることを説明できる <!-- test: packages/ai-core/src/summarize/plan.test.ts#summarizes a short transcript whole, recording the estimate it decided on --> <!-- test: packages/ai-core/src/summarize/plan.test.ts#applies the 1.2 safety factor to the gpt-tokenizer count and rounds up -->
 - [ ] 分割した場合は、チャンクごとに要約してから、統合した要約だけをストリームする <!-- test: packages/ai-core/src/summarize/pipeline.test.ts#summarizes each chunk, then streams only the integrated summary -->
 - [ ] Ollama では `num_ctx` をカタログのコンテキスト上限に揃える理由（黙って切り詰められること）を説明できる <!-- test: packages/ai-core/src/summarize/pipeline.test.ts#runs every Ollama call with num_ctx set to the catalog context window -->
 - [ ] Anthropic では本文のパートにだけキャッシュの印を付け、再生成でもそのパートが変わらない <!-- test: packages/ai-core/src/summarize/cache-policy.test.ts#marks the long source part with anthropic cacheControl for explicit caching --> <!-- test: packages/ai-core/src/summarize/cache-policy.test.ts#keeps the cached source part identical when a regeneration adds feedback -->
 - [ ] キャッシュ読み出しトークン数を記録し、自動キャッシュのプロバイダでは記録だけを行い、非対応のプロバイダでは記録しない <!-- test: packages/ai-core/src/summarize/pipeline.test.ts#marks the source for Anthropic and records the cache reads (m1-3/split-summary) --> <!-- test: packages/ai-core/src/summarize/pipeline.test.ts#only records the cache reads for an automatically caching provider --> <!-- test: packages/ai-core/src/summarize/pipeline.test.ts#does not report cache reads for a provider without prompt caching -->
-- [ ] `/api/summarize` が、部分オブジェクト → 確定値 → 処理情報の順にデータパートを送る <!-- test: apps/web/app/api/summarize/route.test.ts#streams growing data-summary parts, then the final summary, then data-summary-meta (Req 4.5, 4.8) -->
-- [ ] 処理情報パネルに、処理方式、推定と実測の入力トークン、キャッシュ読み出し、再生成回数が出る <!-- test: apps/web/components/summarize/SummaryMetaPanel.test.tsx#shows the whole-input strategy, estimated and measured input tokens, cache reads and regenerations (Req 4.8, 4.12) -->
+- [ ] `/api/summarize` が、部分オブジェクト → 確定値 → 処理情報の順にデータパートを送る <!-- test: apps/web/app/api/summarize/route.test.ts#streams growing data-summary parts, then the final summary, then data-summary-meta -->
+- [ ] 処理情報パネルに、処理方式、推定と実測の入力トークン、キャッシュ読み出し、再生成回数が出る <!-- test: apps/web/components/summarize/SummaryMetaPanel.test.tsx#shows the whole-input strategy, estimated and measured input tokens, cache reads and regenerations -->
 - [ ] `mock` の埋め込みが、同じ入力に同じベクトルを返す決定論的なダミーであることを示せる <!-- test: packages/ai-core/src/mock/deterministic-embedding.test.ts#returns the same embeddings for the same inputs -->
 - [ ] 実モデル（`local`）で、3つの異なる要点を持つスキーマ適合の要約が得られる（`mise run test:local`。Ollama がなければスキップ） <!-- test: packages/eval-suite/tests/capability/summary-quality.local.test.ts#summary quality on a local model -->
 - [ ] Map-Reduce が不要になった理由と、それでも分割が必要になる3つの量（コンテキスト上限、推定誤差、出力量）を自分の言葉で説明できる
@@ -380,22 +379,22 @@ for (const j of [1, 2, 3]) console.log(`0 vs ${j}:`, dot(e[0], e[j]).toFixed(4))
 |---|---|---|
 | 第6章 Web 要約: `WebBaseLoader`、`load_summarize_chain` | `fetch` + `@mozilla/readability` + `jsdom` で本文を取り、`streamText` + `Output.object` でスキーマ駆動の要約を作る。カードで逐次描画 | LangChain の多数のドキュメントローダー（PDF、Notion など）。ローダーの抽象は持たず、記事と字幕の2種類に絞った。LangGraph の reducer・checkpointer・`interrupt`、LangGraph Studio は、このモジュールでは使わない |
 | 第7章 YouTube 要約: `YoutubeLoader` | `TranscriptSource` ポート（`youtubei.js`）でタイムスタンプ付きの字幕を取り、`chapters` を生成する | 字幕のない動画の音声文字起こし（字幕がなければ 422 で終了する）。非公式 API に依存するため、ポートの背後に置き差し替え可能にした |
-| 第8章 長時間動画の要約: `MapReduceDocumentsChain` | `planSummary` が全文投入（`whole`）と段階要約（`staged`）を選ぶ。判断と推定トークン数を結果に残す。プロンプトキャッシュで再送のコストを下げる | 常に分割する汎用の Map-Reduce、Map 段の並列実行（順番に実行する）。汎用のワークフローは M2（002 Req 3）に回した |
+| 第8章 長時間動画の要約: `MapReduceDocumentsChain` | `planSummary` が全文投入（`whole`）と段階要約（`staged`）を選ぶ。判断と推定トークン数を結果に残す。プロンプトキャッシュで再送のコストを下げる | 常に分割する汎用の Map-Reduce、Map 段の並列実行（順番に実行する）。汎用のワークフローは M2（002）に回した |
 | 構造化出力: Pydantic モデル + 出力パーサー（失敗時の再試行を含む一般的な書き方） | Zod スキーマ + `Output.object`。検証失敗は `withRegeneration` で最大2回再生成 | 出力パーサーが自動で直す方式（`OutputFixingParser` など）。本リポジトリは前回の検証エラーをプロンプトに添えて作り直す方式だけを実装した |
 | Streamlit の `st.spinner`、`st.write_stream` | `useChat` + UI メッセージストリームのデータパート（`data-summary` など） | Streamlit のセッション状態によるキャッシュ（`st.cache_data` など）。ブラウザ側のキャッシュは持たない |
 
 ## 移植時の変更点
 
-[changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) に記録された変更のうち、このモジュールに関わるものと、実装時に実測・確認して確定したことです（Req 7.4）。採用したモデルはモデル ID ではなくカタログへの参照で示します（要約は用途 `structured` のモデルを使います。`live` の Anthropic なら `catalog: live.anthropic.structured`）。
+[changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) に記録された変更のうち、このモジュールに関わるものと、実装時に実測・確認して確定したことです。採用したモデルはモデル ID ではなくカタログへの参照で示します（要約は用途 `structured` のモデルを使います。`live` の Anthropic なら `catalog: live.anthropic.structured`）。
 
 - **`generateObject` / `streamObject` → `streamText` + `Output.object`**（changes-from-drafts §3）。`partialOutputStream` は、旧名 `experimental_partialOutputStream` の別名ではなく正式名を使う。検証失敗のエラーは `NoObjectGeneratedError`（research I-4）。
-- **`useObject` は採用せず、UI メッセージストリームのデータパート**（`data-summary`、`data-summary-restart`、`data-summary-meta`）で送る。処理方式・トークン数・キャッシュ読み出しを、部分オブジェクトと同じストリームで運びたいため（research I-4、ADR-8）。
+- **`useObject` は採用せず、UI メッセージストリームのデータパート**（`data-summary`、`data-summary-restart`、`data-summary-meta`）で送る。処理方式・トークン数・キャッシュ読み出しを、部分オブジェクトと同じストリームで運びたいため（research I-4、）。
 - **`toDataStreamResponse()` → `createUIMessageStream` / `createUIMessageStreamResponse`**（changes-from-drafts §3）。
 - **システムプロンプトは `instructions`**。AI SDK v7 の `streamText` は `messages` の中の system メッセージを `AI_InvalidPromptError` で拒否するため、`{ instructions, messages }` の組で組み立てる（実装時に確認）。
 - **`usage.cachedInputTokens` → `usage.inputTokenDetails.cacheReadTokens`**（research I-1）。
 - **トークン数の推定は `gpt-tokenizer` 4.0.0 + 安全係数 1.2、予算はコンテキスト上限の 80%**（research ADR-9）。Ollama にトークン数の API がないため、全プロバイダで同じ方法を使う。
 - **Ollama の `num_ctx`**。`ollama-ai-provider-v2` の `chat(id, settings)` は settings を捨て、呼び出しごとの `providerOptions` だけが届くため、要約の全呼び出しに `num_ctx` を渡す（W3 の敵対的レビューで判明）。
-- **モデル ID はカタログだけに書く**。解説にも書かない（Req 2.18。`mise run check:model-ids` が解説も走査する）。
+- **モデル ID はカタログだけに書く**。解説にも書かない（。`mise run check:model-ids` が解説も走査する）。
 - **記事の取得は SSRF 対策つき**。リダイレクトを自分でたどって検査し、`local` / `live` では接続時に解決後の IP も検査する（`url-guard.ts`、`apps/web/lib/server/platform.ts`）。
 
 ## Python / Streamlit 経験者向けコラム
@@ -418,5 +417,5 @@ Python の `ValidationError` を捕まえて再試行するコードに慣れて
 
 - **タグ**: `module/1-3`（注釈付きタグ。指すコミットは `7cc27cc`）
 - **含まれるもの**: 要約パイプライン（`packages/ai-core/src/summarize/` の取得、計画、生成、再生成、キャッシュ方針）、`POST /api/summarize`、`/summarize` の画面とその単体テスト。`module/1-2` のプラットフォーム（モデルカタログ、ゲートウェイ、`mock` ランタイム、チャットとエージェント）の上に載っています。`module/1-2` と同じコミットで、`mock` モードで `next dev` / `next start` から動かせます
-- **含まれないもの**: E2E テスト（`apps/web/e2e`）の完成品と、この解説（`docs/`）です（plan C22）。同じツリーには、コミットの順序の都合で E2E の一部の spec（`a11y`、`keyboard`、`real-server`）が存在しますが、モジュールの一部ではありません。タグより後の変更として、2026-10-12 の `local` の既定モデルの変更（カタログの Ollama の `contextWindow` が 32,768 になり、入力の予算が 22,118 になった）と、チャット・エージェントへの Ollama の `num_ctx` の共有（タスク 29.5）も含まれません。タグの時点では、Ollama の `num_ctx` を渡すのは要約の呼び出しだけです。ルートの `.env.local` を読み込んで起動する `mise run dev`（W5 のレビュー対応）もタグより後の変更で、タグの時点では変数をシェルで渡すか `apps/web/.env.local` に置きます
+- **含まれないもの**: E2E テスト（`apps/web/e2e`）の完成品と、この解説（`docs/`）です。同じツリーには、コミットの順序の都合で E2E の一部の spec（`a11y`、`keyboard`、`real-server`）が存在しますが、モジュールの一部ではありません。タグより後の変更として、2026-10-12 の `local` の既定モデルの変更（カタログの Ollama の `contextWindow` が 32,768 になり、入力の予算が 22,118 になった）と、チャット・エージェントへの Ollama の `num_ctx` の共有（タスク 29.5）も含まれません。タグの時点では、Ollama の `num_ctx` を渡すのは要約の呼び出しだけです。ルートの `.env.local` を読み込んで起動する `mise run dev`（W5 のレビュー対応）もタグより後の変更で、タグの時点では変数をシェルで渡すか `apps/web/.env.local` に置きます
 - **公開の状態**: タスク 29.4 で、人の承認を得てからリモートへ push しました（2026-10-12）

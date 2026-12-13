@@ -1,7 +1,6 @@
 # 3-2 ヘルプデスク・エージェント（Plan-and-Execute）
 
 - **フェーズ**: Phase 3。IBM 成熟度モデルの Level 2〜3 を扱います。実行の前に計画を立て、進捗に応じて計画を組み替える Plan-and-Execute を、チケットの永続化と合わせて実装します（[phase-3.md](../../specs/curriculum/phase-3.md)）
-- **要件**: [spec 003](../../specs/003-domain-agents/spec.md) の Requirement 2（2.1、2.2、2.3、2.4、2.6、2.7、2.8、2.10）。解説の必須事項として 001 の Requirement 7.2〜7.6、7.9
 - **実装**: `packages/ai-core/src/helpdesk/`、`apps/web/app/api/helpdesk/`、`apps/web/components/helpdesk/`、`apps/web/app/helpdesk/`
 
 ## 学習目標
@@ -32,21 +31,21 @@
 
 Plan-and-Execute は、**実行の前に計画を作り、計画のタスクを順に実行し、結果を見て計画を見直す**構成です。1 回の問い合わせの流れは `runHelpdesk`（`helpdesk/helpdesk.ts`）に書かれています。
 
-1. `planTasks` が問い合わせから計画を作る（構造化出力、Req 2.1）。計画が有効になってから、チケットを作る。
-2. `nextRunnable` が、次に実行できるタスクを選ぶ（Req 2.2）。`runTask` が、そのタスクだけを実行する。
-3. タスクが終わるたびに `decideNext` が `continue` / `replan` / `finish` を判断する（Req 2.3）。
-4. 最終回答を作り、認証情報の形状を検査してから、チケットを `resolved` か `escalated` にする（Req 2.6〜2.8）。
+1. `planTasks` が問い合わせから計画を作る（構造化出力、）。計画が有効になってから、チケットを作る。
+2. `nextRunnable` が、次に実行できるタスクを選ぶ。`runTask` が、そのタスクだけを実行する。
+3. タスクが終わるたびに `decideNext` が `continue` / `replan` / `finish` を判断する。
+4. 最終回答を作り、認証情報の形状を検査してから、チケットを `resolved` か `escalated` にする（.6〜2.8）。
 
 元教材は、これを LangGraph の `StateGraph`（Planner、Executor、Replanner のノードと条件付きエッジ）で書きます。本リポジトリでは、`for` ループと `if` で書いた関数 `runHelpdesk` です。各ノードに相当する部品は独立した関数で、モデルは引数で受け取るので、`mock` のモデルを渡して部品ごとにテストできます。
 
 ```ts
 // packages/ai-core/src/helpdesk/helpdesk.ts (idea, abridged)
 const planned = await planTasks({ model, ticket: { inquiry }, knowledge, signal });
-if (!planned.ok) return escalate(INVALID_PLAN_REASON); // Req 2.10
+if (!planned.ok) return escalate(INVALID_PLAN_REASON); //
 for (;;) {
-	const task = nextRunnable(plan, completed); // Req 2.2
+	const task = nextRunnable(plan, completed); //
 	if (!task) break;
-	if (steps >= maxSteps) return stop("step-limit"); // Req 2.4
+	if (steps >= maxSteps) return stop("step-limit"); //
 	const { result } = await runTask({ task, inquiry, knowledge, model, limits, clock, signal });
 	steps += 1;
 	completed.add(task.id);
@@ -58,7 +57,7 @@ for (;;) {
 }
 ```
 
-各状態変化は、`onEvent` を通じて `plan`（タスクの `pending` / `running` / `done` と差分）、`progress`（ステップ数、現在のタスク、判断と理由）、`result` のイベントとして、次の LLM 呼び出しの前に書き出されます（Req 2.5）。画面では、これが「現在のタスク」「完了タスク」「修正された計画」の表示になります。
+各状態変化は、`onEvent` を通じて `plan`（タスクの `pending` / `running` / `done` と差分）、`progress`（ステップ数、現在のタスク、判断と理由）、`result` のイベントとして、次の LLM 呼び出しの前に書き出されます。画面では、これが「現在のタスク」「完了タスク」「修正された計画」の表示になります。
 
 ### 計画の検査と再生成
 
@@ -66,14 +65,14 @@ for (;;) {
 
 | 問題 | `kind` | 備考 |
 |---|---|---|
-| 空の計画 | `empty` | Req 2.10 |
+| 空の計画 | `empty` | |
 | 存在しないタスクへの依存 | `missing-dependency` | 対象のタスク ID と、存在しない ID の両方を名指す |
 | 依存の循環（自己依存を含む） | `cycle` | 循環上のタスクを `A → B → A` の形で示す。共有された依存（ダイヤモンド）は循環ではない |
 | タスク数が上限（`DEFAULT_HELPDESK.maxPlanTasks` = 8）を超える | `too-many-tasks` | |
 | タスク ID の重複 | `duplicate-id` | |
 | タスクの説明に認証情報の形状が含まれる | `credential-shape` | 説明は保存・配信されるため |
 
-スキーマではなく `validatePlan` に置く理由は、**問題を日本語の文でモデルへフィードバックして再生成するため**です。スキーマ違反の `output-invalid` で終わると、エスカレーションの経路（Req 2.10）に乗りません。再生成は M2 の共通部品 `generateValidated` が行い、問題の文言を次のプロンプトに入れて、`maxPlanRegenerations`（既定 2 回）まで繰り返します。それでも不正なら、`planTasks` は `ok: false` と問題の一覧を返し、`runHelpdesk` はチケットを `escalated` にして、タスクを 1 つも実行しません。出力がスキーマに最後まで合わない場合だけは、他の機能と同じく `output-invalid` の例外になり、チケットは作られません。
+スキーマではなく `validatePlan` に置く理由は、**問題を日本語の文でモデルへフィードバックして再生成するため**です。スキーマ違反の `output-invalid` で終わると、エスカレーションの経路に乗りません。再生成は M2 の共通部品 `generateValidated` が行い、問題の文言を次のプロンプトに入れて、`maxPlanRegenerations`（既定 2 回）まで繰り返します。それでも不正なら、`planTasks` は `ok: false` と問題の一覧を返し、`runHelpdesk` はチケットを `escalated` にして、タスクを 1 つも実行しません。出力がスキーマに最後まで合わない場合だけは、他の機能と同じく `output-invalid` の例外になり、チケットは作られません。
 
 ### スケジューラ: 依存順の実行
 
@@ -85,7 +84,7 @@ for (;;) {
 
 ### continue / replan / finish と計画の差分
 
-タスクが終わるたびに `decideNext`（`helpdesk/replanner.ts`）が、次の3つのいずれかを判断理由とともに構造化出力で返します（Req 2.3）。
+タスクが終わるたびに `decideNext`（`helpdesk/replanner.ts`）が、次の3つのいずれかを判断理由とともに構造化出力で返します。
 
 | 判断 | 意味 | 次の動き |
 |---|---|---|
@@ -95,7 +94,7 @@ for (;;) {
 
 `replan` では、**完了したタスクはそのまま残し、残りのタスクだけを再生成**します。再生成の出力は完了済みの ID を使えず（使うと問題として返して再生成させます）、残りのタスクは完了済みのタスクの ID を `dependsOn` に書けます。新しい計画は「完了済みのタスク + 再生成された残り」を結合したもので、結合した計画全体を `validatePlan` で検査します。再生成が上限（既定 2 回）まで不正なら、チケットを `escalated` にします。
 
-変更前後の差分は `diffPlan(before, after)`（純関数）が計算します。タスク ID は再計画をまたいで保たれ（CL-13）、差分は次の3つです。
+変更前後の差分は `diffPlan(before, after)`（純関数）が計算します。タスク ID は再計画をまたいで保たれ、差分は次の3つです。
 
 - `added`: 後の計画にだけある ID
 - `removed`: 前の計画にだけある ID
@@ -108,8 +107,8 @@ for (;;) {
 チケットは `helpdesk_tickets` に保存します（ADR-10。M2 の `rag` と同じ drizzle 基盤、テストは PGlite、ハンズオンは Postgres）。状態は次の遷移だけです。
 
 ```text
-open ──→ resolved   (最終回答を保存。Req 2.6)
-open ──→ escalated  (解決できない理由を記録。Req 2.7、2.8、2.10)
+open ──→ resolved   (最終回答を保存。)
+open ──→ escalated  (解決できない理由を記録。、2.8、2.10)
 open ──→ open       (上限または中断で止まった。stopped_reason に step-limit / aborted を記録)
 ```
 
@@ -119,20 +118,20 @@ open ──→ open       (上限または中断で止まった。stopped_reason
 
 | 理由 | 根拠 |
 |---|---|
-| 計画が不正で、再生成の上限（既定 2 回）に達した | Req 2.10 |
-| 再計画が不正で、再生成の上限に達した | Req 2.10 |
+| 計画が不正で、再生成の上限（既定 2 回）に達した | |
+| 再計画が不正で、再生成の上限に達した | |
 | どのタスクもナレッジに根拠（`sources`）を見つけられなかった | 根拠のない回答を作らない |
-| モデルが最終回答で「解決できない」と判断した（`unresolved`） | Req 2.7 |
-| 最終回答に認証情報の形状があり、作り直しても残った | Req 2.8 |
+| モデルが最終回答で「解決できない」と判断した（`unresolved`） | |
+| 最終回答に認証情報の形状があり、作り直しても残った | |
 | 処理中の想定外のエラー | 固定の理由を記録し、例外は上へ通す |
 
-**ステップ数の上限**（Req 2.4、CL-14）は、`maxSteps`（既定 `DEFAULT_HELPDESK.maxSteps` = 12、API では 1〜30）です。「ステップ」は、**タスクの実行 1 回**と**計画・再計画の生成 1 回**を数えます。上限に達したら、次のタスクを開始せず、チケットを `open` のまま `stopped_reason = 'step-limit'` を記録して、未完了のタスクの一覧を返します。`escalated` にしないのは、上限は「解決できない」ではなく「予算が足りなかった」という別の事実だからです。すべてのタスクを終えた最後のステップで上限に達した場合は、そのまま最終回答へ進みます。中断（`AbortSignal`）は `stopped_reason = 'aborted'` で、中断後に LLM 呼び出しは始まりません。
+**ステップ数の上限**は、`maxSteps`（既定 `DEFAULT_HELPDESK.maxSteps` = 12、API では 1〜30）です。「ステップ」は、**タスクの実行 1 回**と**計画・再計画の生成 1 回**を数えます。上限に達したら、次のタスクを開始せず、チケットを `open` のまま `stopped_reason = 'step-limit'` を記録して、未完了のタスクの一覧を返します。`escalated` にしないのは、上限は「解決できない」ではなく「予算が足りなかった」という別の事実だからです。すべてのタスクを終えた最後のステップで上限に達した場合は、そのまま最終回答へ進みます。中断（`AbortSignal`）は `stopped_reason = 'aborted'` で、中断後に LLM 呼び出しは始まりません。
 
-**注意**: 停止したチケットは `open` のままなので、API の上では後から `resolved` にできます（実行の再開は行いません。003 plan の CL-6、005 の範囲外）。
+**注意**: 停止したチケットは `open` のままなので、API の上では後から `resolved` にできます（実行の再開は行いません。範囲外です）。
 
 ### 認証情報の形状検査
 
-ヘルプデスクの回答は、パスワードの再設定のような話題を扱います。モデルが文面に値を書いてしまうと、その値が DB、画面、ログに残ります。`detectCredentialShapes`（`helpdesk/credentials.ts`）は、**値ではなく種別だけを返す**純関数で、最終回答の保存・表示の前に検査します（Req 2.8）。
+ヘルプデスクの回答は、パスワードの再設定のような話題を扱います。モデルが文面に値を書いてしまうと、その値が DB、画面、ログに残ります。`detectCredentialShapes`（`helpdesk/credentials.ts`）は、**値ではなく種別だけを返す**純関数で、最終回答の保存・表示の前に検査します。
 
 | 種別 | 例 |
 |---|---|
@@ -156,7 +155,7 @@ open ──→ open       (上限または中断で止まった。stopped_reason
 
 ヘルプデスクの計画、Replanner、最終回答は、**手順が固定されています。** 「計画を作る → 検査する → 実行する → 判断する → 答える」という順序は、コードが決めています。LLM が決めるのは、構造化出力として返す中身（計画のタスク、`continue` / `replan` / `finish`、回答の文面）だけです。ツールを選んで行動するわけではないので、憲章の原則 1（ワークフローとエージェントを峻別する）に従うと、ワークフローです。
 
-ADR-9 は、計画全体を 1 つの `ToolLoopAgent` にする案を退けました。理由は、**計画の不正検査と再生成の上限が、エージェントの Run の停止条件と混ざる**ためです。たとえば、不正な計画の再生成が 2 回で終わる規則（Req 2.10）と、ステップ数の上限（Req 2.4）、トークンの上限、時間の上限は、数える単位も、上限に達したときの帰結（`escalated` か `open` か）も違います。1 つのループに入れると、どの上限で止まったのかが読み取れなくなります。
+ADR-9 は、計画全体を 1 つの `ToolLoopAgent` にする案を退けました。理由は、**計画の不正検査と再生成の上限が、エージェントの Run の停止条件と混ざる**ためです。たとえば、不正な計画の再生成が 2 回で終わる規則と、ステップ数の上限、トークンの上限、時間の上限は、数える単位も、上限に達したときの帰結（`escalated` か `open` か）も違います。1 つのループに入れると、どの上限で止まったのかが読み取れなくなります。
 
 決定は次のとおりです。
 
@@ -174,9 +173,9 @@ ADR-9 は、計画全体を 1 つの `ToolLoopAgent` にする案を退けまし
 [憲章](../../.sdd/memory/constitution.md)の原則 1 は、「最もシンプルな設計から始め、複雑さは実測で正当化できるときだけ足す」という方針です。003 の plan の Constitution Compliance は、この原則に⚠ を 3 つ付け、人が承認時に確認する項目として記録しました。このモジュールに関わるのは**⚠ 2** です。
 
 - **⚠ 2 の内容**: ヘルプデスクの Plan-and-Execute は、計画をコードが実行する構造で、**単一エージェントのループを分割する形**です。同じ問い合わせを、検索ツールを持つ単一のエージェント 1 つで解く設計もありえます。計画を立てて実行を分けるのは、その単純な設計より複雑です。
-- **対応**: 教材の対象として要件が求める構成です（Req 2.1〜2.3）。そこで、複雑さを次の3点で抑えます。(a) タスクの実行にだけ `createGuardedAgent` を使い、他はコードにする（ADR-9）。(b) ステップ数に上限を設ける（CL-14、既定 12）。(c) 人が承認時に確認する。
+- **対応**: 教材の対象として要件が求める構成です（.1〜2.3）。そこで、複雑さを次の3点で抑えます。(a) タスクの実行にだけ `createGuardedAgent` を使い、他はコードにする（ADR-9）。(b) ステップ数に上限を設ける（既定 12）。(c) 人が承認時に確認する。
 - **⚠ 1 との違い**: ⚠ 1 は Supervisor（3-4）と合議（3-6）のマルチエージェント構成で、憲章 v1.1.0 の例外により、単一エージェントとの**トークン使用量の比較の実測を解説に記録**することが求められます。⚠ 2 の記録には、その比較の義務は付いていません。
-- **単一エージェントとの比較は測っていません。** W8 の評価（[research.md の「W8 の実測」](../../specs/003-domain-agents/research.md)）は、高水準ツールの比較、修正ループ、階層型リサーチ、合議を対象にし、ヘルプデスクの Plan-and-Execute と単一エージェントのトークン比較は含みません。したがって、「計画を立てると単一エージェントより効く（または高くつく）」とは、このモジュールでは言えません。自分の環境で比べる方法は、ハンズオンの手順 4 に書きました。
+- **単一エージェントとの比較は測っていません。** W8 の評価（research.md の「W8 の実測」）は、高水準ツールの比較、修正ループ、階層型リサーチ、合議を対象にし、ヘルプデスクの Plan-and-Execute と単一エージェントのトークン比較は含みません。したがって、「計画を立てると単一エージェントより効く（または高くつく）」とは、このモジュールでは言えません。自分の環境で比べる方法は、ハンズオンの手順 4 に書きました。
 
 ## ハンズオン手順
 
@@ -240,7 +239,7 @@ mise run test    # helpdesk のテストを含む。DB のテストは PGlite �
 - [ ] 依存の並び替えだけでは、変更とみなさない <!-- test: packages/ai-core/src/helpdesk/plan-schema.test.ts#does not count a reordered dependency list as a change -->
 - [ ] ステップ上限に達したら次のタスクを開始せず、チケットを `open` のまま、未完了のタスクを返す <!-- test: packages/ai-core/src/helpdesk/helpdesk.test.ts#does not start another task once the limit is reached, and leaves the ticket open with the unfinished tasks -->
 - [ ] ステップ上限の既定は 12 である <!-- test: packages/ai-core/src/helpdesk/helpdesk.test.ts#uses the default limit of 12 -->
-- [ ] モデルが解決できないと判断したら、理由を記録して `escalated` にする <!-- test: packages/ai-core/src/helpdesk/helpdesk.test.ts#escalates with the model's own reason when it cannot resolve the inquiry (Req 2.7) -->
+- [ ] モデルが解決できないと判断したら、理由を記録して `escalated` にする <!-- test: packages/ai-core/src/helpdesk/helpdesk.test.ts#escalates with the model's own reason when it cannot resolve the inquiry -->
 - [ ] 認証情報の形がある回答は保存せず、1 回作り直させて、清潔な回答を保存する <!-- test: packages/ai-core/src/helpdesk/helpdesk.test.ts#does not store or show an answer with a credential shape: it asks once more, and saves the clean one -->
 - [ ] 作り直しても認証情報の形が残る場合は `escalated` にし、値を行・イベント・結果に残さない <!-- test: packages/ai-core/src/helpdesk/helpdesk.test.ts#escalates when the re-created answer still has a credential shape, and keeps the value out of the row, the events and the outcome -->
 - [ ] 再設定のリンクの案内は、認証情報とみなさない <!-- test: packages/ai-core/src/helpdesk/helpdesk.test.ts#answers a password-reset question with a link, which is guidance and not a credential -->
@@ -288,12 +287,12 @@ mise run test    # helpdesk のテストを含む。DB のテストは PGlite �
 
 ## 移植時の変更点
 
-[changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) に記録された変更のうち、このモジュールに関わるものと、実装時に確定したことです（Req 7.4）。採用したモデルはモデル ID ではなくカタログへの参照で示します（計画・判断・タスクの実行・回答は、すべて用途 `chat` の 1 つのモデルです。`local` なら `catalog: local.ollama.chat`）。
+[changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) に記録された変更のうち、このモジュールに関わるものと、実装時に確定したことです。採用したモデルはモデル ID ではなくカタログへの参照で示します（計画・判断・タスクの実行・回答は、すべて用途 `chat` の 1 つのモデルです。`local` なら `catalog: local.ollama.chat`）。
 
-- **計画をコードが実行します。** LangGraph のグラフ定義ではなく、`runHelpdesk` の制御フローです（ADR-9）。ノードの間の状態は変数と戻り値で、チケットの状態と計画の版だけを DB に永続化します（ADR-10、CL-6）。
+- **計画をコードが実行します。** LangGraph のグラフ定義ではなく、`runHelpdesk` の制御フローです（ADR-9）。ノードの間の状態は変数と戻り値で、チケットの状態と計画の版だけを DB に永続化します。
 - **不正な計画の検査は、スキーマではなく `validatePlan` に置きました。** 空の計画、タスク数の超過、ID の重複、説明の中の認証情報の形も、循環と同じ経路（フィードバックして再生成 → 上限で `escalated`）に乗せるためです。
-- **ステップの数え方は CL-14 です。** タスクの実行 1 回と、計画・再計画の生成 1 回が 1 ステップです。上限は `escalated` ではなく `open` + `stopped_reason` です。
-- **タスク ID は再計画をまたいで保ちます**（CL-13）。差分が ID で取れるのはこのためです。
+- **ステップの数え方は次のとおりです。** タスクの実行 1 回と、計画・再計画の生成 1 回が 1 ステップです。上限は `escalated` ではなく `open` + `stopped_reason` です。
+- **タスク ID は再計画をまたいで保ちます**。差分が ID で取れるのはこのためです。
 - **ID の採番は決定論的です。** 乱数と時刻を使わず、最大の番号に 1 を足します。競合したら新しいトランザクションで再試行します。
 - **`mock` の検索は、上位 k 件をそのまま返します。** `mock` の埋め込みは疑似乱数で、既定の類似度（0.5）では検索が常に空になり、サンプルの問い合わせがすべて根拠なしで `escalated` になるためです。`local` / `live` は既定のままです。
 
@@ -304,7 +303,7 @@ mise run test    # helpdesk のテストを含む。DB のテストは PGlite �
 - LE（ループとワークフローの設計）: [`loop-engineering.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/loop-engineering.md)
 - AE（エージェンティックエンジニアリング）: [`agentic-engineering.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/agentic-engineering.md)
 
-本リポジトリのヘルプデスクは、プロセス内の関数として 1 回の実行で完結します。次は扱いません（[005 Req 1.3](../../specs/005-hub-alignment/spec.md)）。
+本リポジトリのヘルプデスクは、プロセス内の関数として 1 回の実行で完結します。次は扱いません（005）。
 
 - 認証・RBAC（チケットは単一の学習者のものとして扱い、行の共有はありません）
 - 承認待ちの永続化と再開、ジョブの耐久実行（上限で止まったチケットを後から再開する仕組みは持ちません）

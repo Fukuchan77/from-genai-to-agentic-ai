@@ -143,7 +143,7 @@ describe("createFilesServer over an in-memory transport", () => {
 		]);
 	});
 
-	it("carries the CL-18 description and the field descriptions to the client", async () => {
+	it("carries the ACI description and the field descriptions to the client", async () => {
 		const peer = await connect();
 		const listed = (await peer.request("tools/list")) as {
 			tools: {

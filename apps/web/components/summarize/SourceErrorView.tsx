@@ -29,7 +29,7 @@ const REASON_TEXT: Readonly<Record<string, { text: string; hint?: string }>> = {
 const FALLBACK_TEXT = "ソースを取得できませんでした。";
 
 /**
- * Why the article or captions could not be loaded (Req 4.7, 4.11). No summary was attempted, so
+ * Why the article or captions could not be loaded. No summary was attempted, so
  * the model was never called. The raw reason code is never shown.
  */
 export function SourceErrorView({ reason, status, message }: SourceErrorViewProps) {

@@ -33,7 +33,7 @@ export function sumUsage(...usages: readonly (StructuredUsage | undefined)[]): S
 
 /**
  * Resolves the light and capable chat models for the gateway's run mode and provider from
- * `MODEL_TIERS` (CL-10). The default chat model tells which mode and provider are active; when no
+ * `MODEL_TIERS`. The default chat model tells which mode and provider are active; when no
  * tiers are listed for them, both tiers are that model. This is the only workflow function that
  * calls the gateway.
  */
@@ -94,7 +94,7 @@ export interface RouteByDifficultyResult<T> {
 }
 
 /**
- * Classifies the input's difficulty and answers it with the light or the capable model (Req 3.12).
+ * Classifies the input's difficulty and answers it with the light or the capable model.
  * The result names the model that answered and sums the tokens of both calls.
  */
 export async function routeByDifficulty<T>(

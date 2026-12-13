@@ -16,7 +16,7 @@ import {
 	resolveKnowledgeEmbedding,
 } from "@/lib/server/platform";
 
-// POST /api/helpdesk (plan C13, Req 2.1-2.8, 2.10): guard -> resolve the model (tools and structured
+// POST /api/helpdesk: guard -> resolve the model (tools and structured
 // output) -> open the database -> stream the plan, progress and result parts while `runHelpdesk`
 // plans, runs the tasks and decides. Every rejection that needs no stream happens before any model
 // call; the model, the database and the embedding are all checked first.
@@ -41,7 +41,7 @@ export async function POST(request: Request): Promise<Response> {
 		const { body } = guarded;
 
 		// Planning and deciding need structured output, the tasks need tools: refuse a model that has
-		// neither before any LLM call (Req 2.1).
+		// neither before any LLM call.
 		const { model } = await platform.gateway.resolve({
 			purpose: "chat",
 			...(body.modelId ? { modelId: body.modelId } : {}),

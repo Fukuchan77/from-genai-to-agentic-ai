@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { fillUntilEnabled } from "./support/form";
 import { mapEvents, mockApi, streamReply } from "./support/mock-api";
 
-// Plan C14, C19, Req 4.9, 4.10: the /research screen end to end. The page is rendered by the real
+// Plan C14, C19: the /research screen end to end. The page is rendered by the real
 // server; every browser call goes through `mockApi` and gets a stream the Route Handler produced.
 
 const THEME = "階層型エージェントの最新動向";

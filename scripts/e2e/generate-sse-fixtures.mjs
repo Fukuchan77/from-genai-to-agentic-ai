@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Where the generated UI message streams live (plan C19). */
+/** Where the generated UI message streams live. */
 export const FIXTURE_DIRECTORY = path.resolve(
 	path.dirname(fileURLToPath(import.meta.url)),
 	"..",

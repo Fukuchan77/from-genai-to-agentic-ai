@@ -1,7 +1,7 @@
 import type { RagEvent } from "@platform/ai-core/rag";
 import { toStreamErrorText } from "./errors";
 
-// Maps the closed `RagEvent` union to UI message stream parts (plan C13, "ストリームのパート").
+// Maps the closed `RagEvent` union to UI message stream parts.
 // Route Handlers call `writeRagEvents` and nothing else with the events, so the part names, ids
 // and ordering rules live here and in one test file.
 

@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { fillUntilEnabled } from "./support/form";
 import { errorReply, loadFixture, mockApi, streamReply } from "./support/mock-api";
 
-// Req 1.17, 4.5, 4.7, 4.11, NFR-10: the summarize screen against the generated
+// The summarize screen against the generated
 // `summarize-article.sse` stream, served by `page.route`. The article scenario streams the summary
 // in small chunks, so the fixture holds the growing partial objects the card renders.
 

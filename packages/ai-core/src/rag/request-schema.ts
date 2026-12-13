@@ -75,7 +75,7 @@ const filterSchema = z.strictObject({
 	tags: z.array(tagSchema).max(QUERY_REQUEST_LIMITS.maxTags).optional(),
 });
 
-// Every retrieval method is off unless asked for: the default pipeline is the naive one (Req 2.7).
+// Every retrieval method is off unless asked for: the default pipeline is the naive one.
 const methodsSchema = z.strictObject({
 	hyde: z.boolean().default(false),
 	multiQuery: z.boolean().default(false),

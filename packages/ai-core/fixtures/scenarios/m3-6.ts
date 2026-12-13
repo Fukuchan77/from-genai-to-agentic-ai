@@ -19,10 +19,10 @@ import {
 //
 //   council/default               round 1: an objection remains; round 2: agreement.
 //   council/agreed-with-objections  round 1: the moderator says `agreed: true` but names an open
-//                                 objection (the code rules it out, CL-12); round 2: agreement.
+//                                 objection (the code rules it out); round 2: agreement.
 //   profile/default               two messages: interests and a budget, then a concern and a new budget.
 //   recommend/default             two messages; the first answer also names P-999, which the catalog
-//                                 does not have (CL-15), and a product above the budget.
+//                                 does not have, and a product above the budget.
 
 /** Drafts that the council scenarios answer; the UI offers them as input examples in `mock`. */
 export const M3_6_SAMPLE_DRAFTS = Object.freeze({

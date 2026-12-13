@@ -38,8 +38,7 @@ import {
 } from "./helpers/sandbox";
 
 /**
- * Contract of the Ollama connection and of the chat modules that a behavior test cannot show (spec 003,
- * 1.1, 1.7, 3.8, 7.1, 7.2, 7.3): the Ollama connection is defined in one file, its model ID comes from the
+ * Contract of the Ollama connection and of the chat modules that a behavior test cannot show: the Ollama connection is defined in one file, its model ID comes from the
  * allowlist and nowhere else, it reads no environment variable, and it carries the `server-only` mark;
  * `chat.ts` creates no provider and no model; `chat.ts` and `chat-request.ts` carry the `server-only`
  * mark; the chat route only hands the request and the model that `model.ts` selects to `handleChatRequest`;
@@ -160,7 +159,7 @@ function helloModelProblems(source: string): string[] {
   });
 }
 
-describe("the Ollama definition is in one file (7.2)", () => {
+describe("the Ollama definition is in one file", () => {
   it("keeps the address and the model factory out of every other file in src, scripts and tests", () => {
     const files = scannedFiles();
     const offenders = files
@@ -261,7 +260,7 @@ function modelIdProblems(source: string): string[] {
   });
 }
 
-describe("the model ID comes from the allowlist only (7.1, 7.2)", () => {
+describe("the model ID comes from the allowlist only", () => {
   it("initializes OLLAMA_MODEL_ID with MODEL_ALLOWLIST.ollama[0] and nothing else", () => {
     expect(modelIdProblems(readOllama())).toEqual([]);
   });
@@ -356,7 +355,7 @@ function environmentReads(source: string): string[] {
   });
 }
 
-describe("ollama.ts reads no environment variable (7.3)", () => {
+describe("ollama.ts reads no environment variable", () => {
   it("has no process, env, import.meta, globalThis, Deno, or Bun in its code", () => {
     expect(environmentReads(readOllama())).toEqual([]);
   });
@@ -382,7 +381,7 @@ describe("ollama.ts reads no environment variable (7.3)", () => {
   });
 });
 
-describe("server-only mark of ollama.ts (1.7)", { timeout: 120_000 }, () => {
+describe("server-only mark of ollama.ts", { timeout: 120_000 }, () => {
   it('has `import "server-only"` as a statement of its own', () => {
     const marked = withSourceFile(readOllama(), (file) =>
       file.statements.some(
@@ -472,7 +471,7 @@ function modelCreationImports(source: string): string[] {
   );
 }
 
-describe("chat.ts does not create the model (1.1)", () => {
+describe("chat.ts does not create the model", () => {
   it("imports no provider package and not ollama.ts", () => {
     expect(modelCreationImports(readSource(CHAT_PATH))).toEqual([]);
   });
@@ -515,7 +514,7 @@ describe("chat.ts does not create the model (1.1)", () => {
 describe.each([
   ["chat.ts", CHAT_PATH],
   ["chat-request.ts", CHAT_REQUEST_PATH],
-])("server-only mark of %s (1.7)", { timeout: 120_000 }, (_name, path) => {
+])("server-only mark of %s", { timeout: 120_000 }, (_name, path) => {
   it('has `import "server-only"` as a statement of its own', () => {
     const marked = withSourceFile(readSource(path), (file) =>
       file.statements.some(
@@ -838,11 +837,11 @@ describe("the chat route is only a hand-off (2.1, 4.4, 7.1, 7.3; 006: 4.1, 4.8, 
     expect(routeShapeProblems(readSource(ROUTE_PATH))).toEqual([]);
   });
 
-  it("has no model ID in a string (7.1)", () => {
+  it("has no model ID in a string", () => {
     expect(modelIdStrings(readSource(ROUTE_PATH))).toEqual([]);
   });
 
-  it("reads no environment variable (7.3)", () => {
+  it("reads no environment variable", () => {
     expect(environmentReads(readSource(ROUTE_PATH))).toEqual([]);
   });
 
@@ -1194,7 +1193,7 @@ function filesWithUseClientDirective(): string[] {
   );
 }
 
-describe('"use client" is only in the chat screen (3.8)', () => {
+describe('"use client" is only in the chat screen', () => {
   it("has no file under src/ with the directive except src/app/chat.tsx", () => {
     const files = scannedFiles().filter((file) => file.startsWith("src/"));
     // The scan must reach files that are always there, or the empty list below proves nothing.
@@ -1275,21 +1274,21 @@ function reachedFrom(
 }
 
 // Child processes run mise.
-describe("dev and e2e:all tasks (7.6, 7.7, 8.5, 8.6)", { timeout: 120_000 }, () => {
+describe("dev and e2e:all tasks", { timeout: 120_000 }, () => {
   it("starts the development server on the loopback address only, `pnpm exec next dev --hostname 127.0.0.1`", () => {
     expect(taskRun("dev")).toEqual(["pnpm exec next dev --hostname 127.0.0.1"]);
   });
 
-  it("runs every E2E spec with one command and no tag filter, `pnpm exec playwright test` (8.5)", () => {
+  it("runs every E2E spec with one command and no tag filter, `pnpm exec playwright test`", () => {
     expect(taskRun("e2e:all")).toEqual(["pnpm exec playwright test"]);
   });
 
-  it.each(["dev", "e2e:all"])("gives %s a description (7.6, 8.5)", (name) => {
+  it.each(["dev", "e2e:all"])("gives %s a description", (name) => {
     expect(descriptionOf(name).trim()).not.toBe("");
   });
 
   it.each(["verify", "security"])(
-    "does not reach dev or e2e:all from the %s task (7.7, 8.6)",
+    "does not reach dev or e2e:all from the %s task",
     (name) => {
       // Both tasks must exist first: a missing task is also unreachable, which would pass for the wrong reason.
       const devCommand = taskRun("dev")[0];
@@ -1304,7 +1303,7 @@ describe("dev and e2e:all tasks (7.6, 7.7, 8.5, 8.6)", { timeout: 120_000 }, () 
     },
   );
 
-  it("is not called from lefthook.yml, so no git hook starts the server or the full E2E run (7.7, 8.6)", () => {
+  it("is not called from lefthook.yml, so no git hook starts the server or the full E2E run", () => {
     taskRun("dev");
     taskRun("e2e:all");
     const text = readText("lefthook.yml");
@@ -1313,7 +1312,7 @@ describe("dev and e2e:all tasks (7.6, 7.7, 8.5, 8.6)", { timeout: 120_000 }, () 
     expect(text).not.toContain("e2e:all");
   });
 
-  it("is not started by any workflow: CI never runs the development server (7.7)", () => {
+  it("is not started by any workflow: CI never runs the development server", () => {
     taskRun("dev");
     const files = workflowFiles();
     expect(

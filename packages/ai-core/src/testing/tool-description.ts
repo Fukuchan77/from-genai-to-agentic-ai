@@ -1,5 +1,5 @@
 /**
- * A description that satisfies the CL-18 format, for tests that define throw-away tools:
+ * A description that satisfies the ACI description format, for tests that define throw-away tools:
  * `defineAciTool` rejects any description without the three heading lines.
  */
 export function describeTool(summary: string): string {

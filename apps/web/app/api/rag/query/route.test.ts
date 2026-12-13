@@ -500,7 +500,7 @@ describe("POST /api/rag/query: the stream", () => {
 });
 
 describe("POST /api/rag/query: generated SSE fixtures used by the E2E specs", () => {
-	it("matches the generated SSE fixture of an answer with stages, trace and citations (Req 1.17)", async () => {
+	it("matches the generated SSE fixture of an answer with stages, trace and citations", async () => {
 		await ingestCorpus();
 		await installPlatform();
 
@@ -516,7 +516,7 @@ describe("POST /api/rag/query: generated SSE fixtures used by the E2E specs", ()
 		verifyOrWriteFixture("rag-query.sse", await response.text());
 	});
 
-	it("matches the generated SSE fixture of a no-evidence answer from an empty knowledge base (Req 1.17)", async () => {
+	it("matches the generated SSE fixture of a no-evidence answer from an empty knowledge base", async () => {
 		await installPlatform();
 
 		const response = await POST(post(query("存在しない話題について教えてください。")));

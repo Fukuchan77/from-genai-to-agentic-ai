@@ -30,7 +30,7 @@ import { type GuardPolicy, guardRequest, rateLimitRejection } from "@/lib/server
 import { getPlatform } from "@/lib/server/platform";
 import { getSessionRegistry } from "@/lib/server/sessions";
 
-// POST /api/requirements/sessions/[id]/messages (plan C13, Req 5.2-5.6): advances an interview by
+// POST /api/requirements/sessions/[id]/messages: advances an interview by
 // one round, a fixed sequence of workflow steps (ADR-9, no agent loop). Checks run cheapest first and
 // none of them calls a model: 404 session (looked up before the body is read, like the other [id]
 // routes) -> 413 -> 400 body -> 400 question that does not exist -> 409 interview completed -> 400

@@ -43,7 +43,7 @@ const summaryBaseSchema = z.object({
 
 const chaptersSchema = z.array(chapterSchema).max(SUMMARY_LIMITS.chaptersMax);
 
-/** The summary object returned to the UI and library users (Req 4.1, 4.3). */
+/** The summary object returned to the UI and library users. */
 export const summarySchema = summaryBaseSchema.extend({ chapters: chaptersSchema.optional() });
 
 const summaryWithChaptersSchema = summaryBaseSchema.extend({
@@ -54,7 +54,7 @@ export type Summary = z.infer<typeof summarySchema>;
 export type Chapter = z.infer<typeof chapterSchema>;
 
 /**
- * The schema the model must satisfy. Timestamped sources require chapters (Req 4.10); other
+ * The schema the model must satisfy. Timestamped sources require chapters; other
  * sources use the schema without chapters, so the model is never asked for an optional field.
  */
 export function summarySchemaFor(options: { readonly withChapters: boolean }): z.ZodType<Summary> {

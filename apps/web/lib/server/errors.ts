@@ -1,11 +1,11 @@
 import { PlatformError, type PlatformErrorCode } from "@platform/ai-core/errors";
 
-// Conversion of errors into what the browser may see (plan C14, "HTTP API", Error Handling).
+// Conversion of errors into what the browser may see.
 // Only `code`, a Japanese `message`, and (for source-unavailable) a closed `reason` / `status` leave
 // the server: stack traces, error names and `PlatformError.details` never do (constitution
 // principle 7). No `server-only` import here: the pure `parseStreamErrorText` is meant for the UI.
 
-/** Rejections raised by the RequestGuard before any LLM call (Req 3.11). */
+/** Rejections raised by the RequestGuard before any LLM call. */
 export const GUARD_ERROR_CODES = [
 	"limit-exceeded",
 	"payload-too-large",
@@ -125,7 +125,7 @@ const MAX_GUIDANCE_CHARACTERS = 500;
 
 /**
  * A `provider-unavailable` error may carry `guidance`: the fixed sentence that tells the learner
- * what to set up (Req 3.8). It is built by the platform from names of settings and tasks, never from
+ * what to set up. It is built by the platform from names of settings and tasks, never from
  * an error's own text.
  */
 function unavailableDetails(

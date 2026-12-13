@@ -4,7 +4,7 @@ import { PlatformError } from "../../errors";
 import { generateValidated } from "../../structured";
 import type { KnowledgeChunk } from "../store";
 
-// A minimal LLM-as-a-Judge for RAG answers (plan C10, Req 2.10). Each axis has its own rubric and
+// A minimal LLM-as-a-Judge for RAG answers. Each axis has its own rubric and
 // its own model call, so one axis's rubric never colours the other. Sharing, calibrating and
 // reporting judges is milestone 4's job (ADR-10) and deliberately not done here.
 

@@ -1,4 +1,4 @@
-// Regression (plan C16, Req 2.1, 2.6, 2.7): the plumbing of the help-desk agent, inquiry → plan →
+// Regression: the plumbing of the help-desk agent, inquiry → plan →
 // execute → judge → ticket saved, for both outcomes. The model is a `mock` scenario model and the
 // ticket tables live in a throwaway in-memory PGlite. Every assertion is on the end state of the
 // whole run (the outcome, the stored ticket row, the stored plan revisions, the events the

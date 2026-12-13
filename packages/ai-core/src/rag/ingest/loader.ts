@@ -126,7 +126,7 @@ async function loadPdf(file: string, bytes: Uint8Array): Promise<LoadedDocument 
 }
 
 /**
- * Loads one document from `root` (plan C5). `name` must be a single path segment without a leading
+ * Loads one document from `root`. `name` must be a single path segment without a leading
  * dot, a separator or NUL, and its real path must stay inside `root`; violations throw
  * `invalid-request` before any content is read. Expected problems come back as a `SkippedFile`.
  */

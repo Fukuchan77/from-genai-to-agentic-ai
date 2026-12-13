@@ -40,7 +40,7 @@ function pngSource(figure: Figure, maxBytes: number): string | undefined {
 }
 
 /**
- * A figure the sandbox code produced (Req 3.5). Only a PNG with a non-empty alt is drawn; SVG,
+ * A figure the sandbox code produced. Only a PNG with a non-empty alt is drawn; SVG,
  * HTML and every other type render nothing, so the page never executes learner-supplied markup.
  */
 export function FigureView({ figure, maxBytes }: FigureViewProps) {

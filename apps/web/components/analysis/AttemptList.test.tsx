@@ -21,7 +21,7 @@ describe("AttemptList", () => {
 		expect(container.innerHTML).toBe("");
 	});
 
-	it("shows each run's code, standard output and error output in order (Req 3.6)", () => {
+	it("shows each run's code, standard output and error output in order", () => {
 		render(<AttemptList attempts={[FAILED(1), { ...OK, index: 2 }]} />);
 
 		const items = within(screen.getByRole("list", { name: "試行の履歴" })).getAllByRole("listitem");
@@ -85,7 +85,7 @@ describe("AttemptList", () => {
 		);
 	});
 
-	it("on attempt-limit, says the run stopped and highlights the last code and error (Req 3.4)", () => {
+	it("on attempt-limit, says the run stopped and highlights the last code and error", () => {
 		render(
 			<AttemptList
 				attempts={[FAILED(1), FAILED(2), FAILED(3), FAILED(4)]}

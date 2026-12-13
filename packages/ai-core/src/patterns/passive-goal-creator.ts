@@ -20,7 +20,7 @@ const goalSchema = z.object({
 	clarifyingQuestions: z.array(z.string().min(1)),
 });
 
-/** The model decides whether something is missing; the code makes the two lists agree (Req 4.2). */
+/** The model decides whether something is missing; the code makes the two lists agree. */
 function checkGapsAreAsked(goal: z.infer<typeof goalSchema>): string[] {
 	const missing = goal.missingInformation.length > 0;
 	const asked = goal.clarifyingQuestions.length > 0;
@@ -49,7 +49,7 @@ const INSTRUCTIONS = [
 ].join("\n");
 
 /**
- * Turns an instruction into a goal specification (Req 4.2). When the instruction leaves gaps, the
+ * Turns an instruction into a goal specification. When the instruction leaves gaps, the
  * result lists them with clarifying questions instead of guessing; an output that lists gaps
  * without questions (or questions without gaps) is regenerated.
  */

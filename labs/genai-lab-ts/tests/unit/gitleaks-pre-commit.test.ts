@@ -13,8 +13,7 @@ import {
 } from "./helpers/sandbox";
 
 /**
- * A commit that contains a secret is refused by the pre-commit `secrets` job (spec 001, requirements 8.1
- * to 8.8, the stage 1 acceptance condition). The arguments come from `lefthook.yml` through
+ * A commit that contains a secret is refused by the pre-commit `secrets` job. The arguments come from `lefthook.yml` through
  * `lefthook dump`, so a changed job is tested as changed.
  *
  * The fake key is built at run time from random bytes, and its recognisable prefix is joined from two
@@ -91,7 +90,7 @@ function leaks(output: string, key: string): boolean {
 
 // Real gitleaks, lefthook and git run in child processes.
 describe("secret commit refusal", { timeout: 120_000 }, () => {
-  it("defines the secrets job as a plain gitleaks command without shell syntax (8.3)", () => {
+  it("defines the secrets job as a plain gitleaks command without shell syntax", () => {
     const argv = secretsArgv();
     expect(argv[0]).toBe("gitleaks");
     for (const token of argv) {
@@ -99,13 +98,13 @@ describe("secret commit refusal", { timeout: 120_000 }, () => {
     }
   });
 
-  it("makes gitleaks exit non-zero for a staged secret (8.1)", () => {
+  it("makes gitleaks exit non-zero for a staged secret", () => {
     const dir = createTempGitRepo();
     stage(dir, "config.txt", `token = "${fakeToken()}"\n`);
     expectGateFailure(runCommand(gitleaksCommand(), { cwd: dir }), { output: /RuleID/ });
   });
 
-  it("does not print the secret value (8.6)", () => {
+  it("does not print the secret value", () => {
     const dir = createTempGitRepo();
     const key = fakeToken();
     stage(dir, "config.txt", `token = "${key}"\n`);
@@ -115,19 +114,19 @@ describe("secret commit refusal", { timeout: 120_000 }, () => {
     expect(leaks(output, key), `the output leaked a secret of length ${key.length}`).toBe(false);
   });
 
-  it("makes gitleaks exit 0 when only files without secrets are staged (8.2)", () => {
+  it("makes gitleaks exit 0 when only files without secrets are staged", () => {
     const dir = createTempGitRepo();
     stage(dir, "notes.txt", "nothing secret here\n");
     expectGateSuccess(runCommand(gitleaksCommand(), { cwd: dir }));
   });
 
-  it("is not switched off by a gitleaks:allow comment (8.5)", () => {
+  it("is not switched off by a gitleaks:allow comment", () => {
     const dir = createTempGitRepo();
     stage(dir, "config.txt", `token = "${fakeToken()}" # gitleaks:allow\n`);
     expectGateFailure(runCommand(gitleaksCommand(), { cwd: dir }), { output: /RuleID/ });
   });
 
-  it("keeps gitleaks on its default rules: no config or ignore file at the root (8.5)", () => {
+  it("keeps gitleaks on its default rules: no config or ignore file at the root", () => {
     for (const file of [".gitleaks.toml", ".gitleaksignore"]) {
       expect(
         existsSync(join(REPO_ROOT, file)),
@@ -136,7 +135,7 @@ describe("secret commit refusal", { timeout: 120_000 }, () => {
     }
   });
 
-  describe("through the real git hook (7.3)", () => {
+  describe("through the real git hook", () => {
     /** A repository whose only hook is the real secrets job, installed with lefthook. */
     function repoWithSecretsHook(): string {
       const dir = createTempGitRepo();
@@ -176,7 +175,7 @@ describe("secret commit refusal", { timeout: 120_000 }, () => {
 
   // `check:secrets` is the scan of the commit history that `verify` runs. It uses the same
   // fake key, but commits it first, because it reads history and not the index.
-  describe("check:secrets over the commit history (3.12)", () => {
+  describe("check:secrets over the commit history", () => {
     function commitWithoutHook(dir: string, message: string) {
       // The temporary repository has no hook installed, so a plain commit goes through.
       expectGateSuccess(git(dir, "commit", "-m", message));
@@ -201,7 +200,7 @@ describe("secret commit refusal", { timeout: 120_000 }, () => {
       expectGateSuccess(runCommand(checkSecretsCommand(), { cwd: dir }));
     });
 
-    it("scans only what HEAD reaches, not other branches (3.7)", () => {
+    it("scans only what HEAD reaches, not other branches", () => {
       const dir = createTempGitRepo();
       stage(dir, "notes.txt", "nothing secret here\n");
       commitWithoutHook(dir, "chore: add notes");

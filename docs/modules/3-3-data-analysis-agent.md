@@ -1,7 +1,6 @@
 # 3-3 データ分析エージェント
 
 - **フェーズ**: Phase 3 現場実践編。IBM 成熟度モデルの Level 2（AI Agents）の水準で、LLM が書いたコードを隔離環境で実行し、失敗を自分で直して図表を返すエージェントを作ります
-- **要件**: [spec 003](../../specs/003-domain-agents/spec.md) の Requirement 3（3.1〜3.5、3.7〜3.9）。解説の必須事項として 001 の Requirement 7.2〜7.6、7.9
 - **実装**: `packages/ai-core/src/sandbox/`、`packages/ai-core/src/analysis/`、`docker/sandbox/`、`apps/web/app/api/analysis/`、`apps/web/components/analysis/`、`apps/web/app/analysis/`
 
 ## 学習目標
@@ -27,7 +26,7 @@
 
 ### サンドボックスの選択順（E2B、Docker、無効）
 
-分析エージェントは、モデルが書いた Python を `runPython` ツールで実行します。このコードは Web アプリのサーバープロセスや学習者のファイルシステムでは**実行しません**（Req 3.2、憲章の「LLM が生成したコードはサンドボックスでのみ実行する」）。実行先は `SandboxProvider`（`ports/sandbox`）の3つの実装のうち1つです。
+分析エージェントは、モデルが書いた Python を `runPython` ツールで実行します。このコードは Web アプリのサーバープロセスや学習者のファイルシステムでは**実行しません**（、憲章の「LLM が生成したコードはサンドボックスでのみ実行する」）。実行先は `SandboxProvider`（`ports/sandbox`）の3つの実装のうち1つです。
 
 | 実装 | 使う条件 | 実行の単位 |
 |---|---|---|
@@ -35,9 +34,9 @@
 | Docker（`sandbox/docker/`） | キーが無く、Docker Engine に接続でき、画像（既定 `agentic-ai-sandbox:local`）がある | 実行ごとに作って消す使い捨てのコンテナ |
 | 無効 | どちらも使えない | 分析エージェントを無効として表示し、設定の手順を案内する |
 
-選択は純関数 `selectSandboxProvider` が1か所で行います（ADR-6、Req 3.8）。**E2B のキーを先に見る**ので、キーがあれば Docker が使える環境でも E2B が選ばれます。キーが空白だけのときは未設定として扱います。Docker に接続できても画像が無ければ、無効の理由に画像名と `mise run sandbox:build` を出します。選択の結果にキーの値は含まれません。`mock` モードでは疑似サンドボックス（`sandbox/mock.ts`）が使われ、定義済みの標準出力・エラー出力・図表の目印の行を返します（Req 3.10）。
+選択は純関数 `selectSandboxProvider` が1か所で行います（、）。**E2B のキーを先に見る**ので、キーがあれば Docker が使える環境でも E2B が選ばれます。キーが空白だけのときは未設定として扱います。Docker に接続できても画像が無ければ、無効の理由に画像名と `mise run sandbox:build` を出します。選択の結果にキーの値は含まれません。`mock` モードでは疑似サンドボックス（`sandbox/mock.ts`）が使われ、定義済みの標準出力・エラー出力・図表の目印の行を返します。
 
-ホストのコードは `child_process` を import せず、Docker は Docker Engine API を `node:http` の `socketPath` で直接呼びます（ADR-4）。`dockerode` は採用していません。
+ホストのコードは `child_process` を import せず、Docker は Docker Engine API を `node:http` の `socketPath` で直接呼びます。`dockerode` は採用していません。
 
 ### 隔離の制限
 
@@ -57,27 +56,27 @@ W4 の実測（Rancher Desktop の Docker Engine 29.5.3）で、ネットワー�
 
 ### アップロードの検査
 
-`checkUpload`（`analysis/upload-check.ts`）は、**サンドボックスを起動する前に**、ファイルが CSV か Excel かを純関数で判定します（Req 3.9）。拒否理由は `extension`、`size`、`empty`、`magic`、`encoding` の閉じた集合です。
+`checkUpload`（`analysis/upload-check.ts`）は、**サンドボックスを起動する前に**、ファイルが CSV か Excel かを純関数で判定します。拒否理由は `extension`、`size`、`empty`、`magic`、`encoding` の閉じた集合です。
 
 - 拡張子は `.csv`、`.xlsx`、`.xls`（大文字小文字は区別しない。語幹の無い `.csv` は拒否）。拡張子を最初に調べます。
 - サイズ上限は 20 MiB（既定）。実際のバイト数と、クライアントが申告した `Content-Length` の**大きいほう**で判定します。ぴったり上限は受け入れ、1 バイト超えると拒否します。
 - 内容が拡張子と合っているかを、先頭バイトで調べます。`.xlsx` は zip の署名を持ち、中央ディレクトリを**展開せずに一覧だけ読んで** `xl/workbook.xml` があること。`.xls` は OLE2 の署名を持ち、"Workbook" か "Book" のストリーム名があること。`.csv` は PNG・JPEG・GIF・PDF・zip・OLE2 の署名で始まらず、NUL バイトを含まず、UTF-8 として正しいこと（Shift_JIS や UTF-16 は拒否）。
 
-ホストはファイルを**解析しません**（ADR-1）。zip と XML の展開攻撃、ReDoS、prototype pollution を長寿命のサーバーに持ち込まないため、生のバイトをそのままサンドボックスへ渡し、pandas / openpyxl（`.xls` は xlrd）による解析もサンドボックスの中で行います。ファイル名はモデルへ渡さず、種類から決めた固定名（`data.csv`、`data.xlsx` など）でサンドボックスに置きます。
+ホストはファイルを**解析しません**。zip と XML の展開攻撃、ReDoS、prototype pollution を長寿命のサーバーに持ち込まないため、生のバイトをそのままサンドボックスへ渡し、pandas / openpyxl（`.xls` は xlrd）による解析もサンドボックスの中で行います。ファイル名はモデルへ渡さず、種類から決めた固定名（`data.csv`、`data.xlsx` など）でサンドボックスに置きます。
 
 ### 修正ループ（最大 3 回の修正）
 
-`runPython` が失敗すると、エラー出力（標準エラーの末尾 8,000 文字まで）がツール結果としてモデルへ戻り、モデルが直したコードで再実行します（Req 3.3）。**修正の数え方は CL-26 で確定しています**（2026-10-19 に人が確認）。
+`runPython` が失敗すると、エラー出力（標準エラーの末尾 8,000 文字まで）がツール結果としてモデルへ戻り、モデルが直したコードで再実行します。**修正の数え方は 確定しています**（2026-10-19 に人が確認）。
 
 - 「修正」は、失敗した実行の**次の実行**です。
 - 1 回の失敗に対する修正は `maxFixAttempts`（既定 3）回までです。したがって**初回の実行 + 修正 3 回 = 最大 4 回の実行**です。通算 4 回目（3 回目の修正）が失敗した時点で `attempt-limit` として止め、5 回目の実行は求めません。
 - 数えるのは**失敗ごと**です。成功した実行で失敗は終わり、その後の新しい失敗には改めて 3 回の修正があります。分析全体の長さは、エージェントのステップ上限（既定 12）が抑えます。
 
-上限に達すると実行を止め、**最後のコード、エラー内容、すべての試行の履歴**を画面に出します（Req 3.4）。試行ごとのコード・標準出力・エラー出力・その時点の修正回数は、成功したときも見られます（Req 3.6）。タイムアウトは「コードの誤り」として扱い、モデルが速いコードに直せるようにします。一方、サンドボックス自体が使えなくなったとき（`provider-unavailable`）は修正できないので、致命的エラーとして1回のモデル呼び出しのうちに止め、`sandbox-unavailable` を返します。結果の `status` は、最後の実行が成功したときだけ `succeeded` です。失敗の後で修正せずに答えただけなら `incomplete` になり、成功とは数えません。
+上限に達すると実行を止め、**最後のコード、エラー内容、すべての試行の履歴**を画面に出します。試行ごとのコード・標準出力・エラー出力・その時点の修正回数は、成功したときも見られます。タイムアウトは「コードの誤り」として扱い、モデルが速いコードに直せるようにします。一方、サンドボックス自体が使えなくなったとき（`provider-unavailable`）は修正できないので、致命的エラーとして1回のモデル呼び出しのうちに止め、`sandbox-unavailable` を返します。結果の `status` は、最後の実行が成功したときだけ `succeeded` です。失敗の後で修正せずに答えただけなら `incomplete` になり、成功とは数えません。
 
 ### 図表の受け渡し（目印の行）
 
-サンドボックスの中のコードは、事前に置かれた補助関数 `show_figure(alt)` と `show_table(df, caption)` を呼びます（`analysis/prelude.ts`、CL-19）。この2つは標準出力へ**目印付きの1行**を書くだけです。
+サンドボックスの中のコードは、事前に置かれた補助関数 `show_figure(alt)` と `show_table(df, caption)` を呼びます（`analysis/prelude.ts`）。この2つは標準出力へ**目印付きの1行**を書くだけです。
 
 ```text
 __PNG__:{"alt":"月別売上の折れ線","base64":"iVBORw0..."}
@@ -86,7 +85,7 @@ __TABLE__:{"caption":"月別の合計","columns":["month","total"],"rows":[["202
 
 ホストは `parseSandboxOutput`（`analysis/output-parser.ts`）で、行の先頭が目印の行だけを取り出し、画面に出す標準出力から除きます。サンドボックスは信頼できないので、目印の行は人が打ち込んだものとして検査します。
 
-- 図は PNG のマジックバイトを持つこと、デコード後 1 MiB 以下、`alt`（代替テキスト）が 1〜200 文字であること。SVG と HTML は描画せず、普通のテキストとして残します（ADR-2）。
+- 図は PNG のマジックバイトを持つこと、デコード後 1 MiB 以下、`alt`（代替テキスト）が 1〜200 文字であること。SVG と HTML は描画せず、普通のテキストとして残します。
 - 表は列数・行数（200 行まで）・セルの長さに上限があり、超えた行は落として実際の行数（`totalRows`）を保ちます。NaN と無限大は `null` にします。
 - 1 回の実行で保つ図と表は、それぞれ 10 個までです。
 
@@ -94,7 +93,7 @@ E2B の `results[].png` は使いません。E2B と Docker で経路を分け�
 
 ### アイドル破棄
 
-サンドボックスは**分析セッションごと**に1つ作り、`SandboxRegistry`（`sandbox/lifecycle.ts`）が寿命を管理します（Req 3.7）。
+サンドボックスは**分析セッションごと**に1つ作り、`SandboxRegistry`（`sandbox/lifecycle.ts`）が寿命を管理します。
 
 - 同じセッションの要求は直列に処理し、同時の要求が2つのサンドボックスを作る競合を防ぎます。
 - アイドル判定は `Clock` を使います（テストでは偽の時計）。最後の操作から 10 分（既定。ちょうど 10 分は残し、1 ミリ秒超えると破棄）続いたセッションを `sweep` が閉じます。**実行中（lease が開いている）のセッションは、どれだけ長くても閉じません。**
@@ -134,7 +133,7 @@ Rancher Desktop の Docker は、ソケットが `~/.rd/docker.sock` にあり�
 - 実行モード: `live` または `local`（モデルは自由。サンドボックスだけ E2B）
 - 外部サービス: `E2B_API_KEY`（任意。キーが無ければ手順 2 の Docker に落ちる）
 
-`.env.local` に `E2B_API_KEY` を設定して `mise run dev` を再起動すると、状態表示が「E2B のクラウドサンドボックス」になります。**この手順は、本リポジトリでまだ一度も実機で実行していません**（キーが無い）。実行したら、外向き通信が通るか（例: 外部の URL へ `urllib` で接続するコードを実行する）も確かめ、結果を `research.md` の S-4 に追記してください。
+`.env.local` に `E2B_API_KEY` を設定して `mise run dev` を再起動すると、状態表示が「E2B のクラウドサンドボックス」になります。**この手順は、本リポジトリでまだ一度も実機で実行していません**（キーが無い）。実行したら、外向き通信が通るか（例: 外部の URL へ `urllib` で接続するコードを実行する）も確かめ、結果を の S-4 に追記してください。
 
 ### 手順 4: コンテナのテストと `local` の評価を実行する
 
@@ -204,7 +203,7 @@ mise run test:local       # analysis-fix.local.test.ts を含むが、現状は�
 - AE（エージェンティックエンジニアリング）: [`agentic-engineering.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/agentic-engineering.md)
 - HE（ハーネスエンジニアリング）: [`harness-engineering.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/harness-engineering.md)
 
-本リポジトリのサンドボックスは、学習者のコンテナ内で完結し、承認待ちの保持、再開、本番の監査ログ保管を扱いません（[005 Req 1.3](../../specs/005-hub-alignment/spec.md)）。サンドボックスの外向き通信の制限とリスク区分の承認ゲートは、004 で再検討します（下の「確認できていないこと」）。
+本リポジトリのサンドボックスは、学習者のコンテナ内で完結し、承認待ちの保持、再開、本番の監査ログ保管を扱いません（005）。サンドボックスの外向き通信の制限とリスク区分の承認ゲートは、004 で再検討します（下の「確認できていないこと」）。
 
 ## 確認できていないこと
 
@@ -214,12 +213,12 @@ mise run test:local       # analysis-fix.local.test.ts を含むが、現状は�
 
 E2B の文書は「すべてのサンドボックスは、既定でインターネットへの外向き通信が可能」と述べています。`Sandbox.create({ allowInternetAccess: false })` で無効にできます（`e2b` パッケージの型に `allowInternetAccess` が存在することは、型定義を読んで確かめました）。**ただし `E2B_API_KEY` が無く、実機では一度も測っていません。** 文書の記述のまま、既定は許可だと読んでいます。リポジトリの E2B の提供者は、設定したときだけ `allowInternetAccess` を渡し、既定を変えません（テストで固定）。
 
-これは `runPython` の設計に関わります。`runPython` は `risk: "read-only"` です（作用はサンドボックスの中だけ、という理由。CL-21）。しかし E2B の外向き通信が許可されていると、サンドボックスの中のコードが、アップロードされた学習者のデータを外部へ送れます。Docker は `NetworkMode: none` なので該当しません。
+これは `runPython` の設計に関わります。`runPython` は `risk: "read-only"` です（作用はサンドボックスの中だけ、という理由）。しかし E2B の外向き通信が許可されていると、サンドボックスの中のコードが、アップロードされた学習者のデータを外部へ送れます。Docker は `NetworkMode: none` なので該当しません。
 
-### 004 への引き継ぎ事項（CL-21）
+### 004 への引き継ぎ事項
 
-- 004 Req 4（承認ゲート）で、**`runPython` のリスク区分（現在 `read-only`）と、サンドボックスのネットワーク制限を再検討する**。`allowInternetAccess: false` を既定にできるか、その場合に `pip install` などが使えなくなる影響も含めて決める。
-- 外部コンテンツの汚染状態（CL-10）は、M3 では取り込みの記録口だけを置く。判定と遮断は 004 Req 4.8。
+- 承認ゲートの実装時に、**`runPython` のリスク区分（現在 `read-only`）と、サンドボックスのネットワーク制限を再検討する**。`allowInternetAccess: false` を既定にできるか、その場合に `pip install` などが使えなくなる影響も含めて決める。
+- 外部コンテンツの汚染状態は、M3 では取り込みの記録口だけを置く。判定と遮断は 004。
 
 ### Docker の隔離の限界
 
@@ -236,7 +235,7 @@ E2B の文書は「すべてのサンドボックスは、既定でインター�
 
 ### 実測した結果（小さな観察）
 
-2026-10-29 に `research.md` の「W8 の実測」へ記録した結果です。**小さなローカルモデルでの少数回の観察で、手法の優劣や一般的な修正能力の根拠ではありません。**
+2026-10-29 に の「W8 の実測」へ記録した結果です。**小さなローカルモデルでの少数回の観察で、手法の優劣や一般的な修正能力の根拠ではありません。**
 
 - 実行環境: `catalog: local.ollama.chat` の既定モデル（モデル名は research.md の「W8 の実測」に記録）、Docker のサンドボックス（Rancher Desktop）、`local`。
 - 修正ループ（38.2）: この表は、一時的にネットワーク制限を上書きして一度だけ取ったもので、その上書きはリポジトリにありません。このためリポジトリからは再現できません（Ollama と Docker の両方を許すレーンは、今は足さず M4 で扱います）。3 回とも `succeeded`（完走 3/3）で、修正は 1 回ずつ（上限 3）、表が 1 つ。1 回の所要は約 43〜55 秒。誤りは「存在しない `revenue` 列を読む」固定の1種類だけです。
@@ -253,14 +252,14 @@ E2B の文書は「すべてのサンドボックスは、既定でインター�
 
 ## 移植時の変更点
 
-[changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) に記録された変更のうち、このモジュールに関わるものと、実装時に実測で確定したことです（Req 7.4）。採用したモデルはモデル ID ではなくカタログへの参照で示します（`local` なら `catalog: local.ollama.chat`）。
+[changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) に記録された変更のうち、このモジュールに関わるものと、実装時に実測で確定したことです。採用したモデルはモデル ID ではなくカタログへの参照で示します（`local` なら `catalog: local.ollama.chat`）。
 
-- **Docker は `dockerode` ではなく Engine API を直接**: `node:http` の `socketPath` で叩き、依存と監査面を増やさず、`child_process` の import 規則に例外を作らない（ADR-4）。
+- **Docker は `dockerode` ではなく Engine API を直接**: `node:http` の `socketPath` で叩き、依存と監査面を増やさず、`child_process` の import 規則に例外を作らない。
 - **入力は匿名ボリューム**: 読み取り専用ルートのコンテナの `/work` を tmpfs にすると、起動前後のどちらの archive でも入力が見えませんでした（W4 の実測）。`/work` は匿名ボリューム、`/tmp` は tmpfs で、入力は起動前に archive で置きます。
-- **修正回数の数え方**: 初回 + 修正 3 回 = 最大 4 回の実行で、失敗ごとに数える（CL-26、2026-10-19 確定）。累積で数えると、失敗と成功が交互のときに、修正を受けていない失敗で止まってしまいます（W4 のレビュー F-3）。
-- **図表は目印の行**: E2B の `results[].png` を使わず、両提供者で同じ経路にする（CL-19）。
+- **修正回数の数え方**: 初回 + 修正 3 回 = 最大 4 回の実行で、失敗ごとに数える。累積で数えると、失敗と成功が交互のときに、修正を受けていない失敗で止まってしまいます（W4 のレビュー F-3）。
+- **図表は目印の行**: E2B の `results[].png` を使わず、両提供者で同じ経路にする。
 - **API の版**: Docker Engine API は `v1.44` に固定（Docker 25〜29 が対応する最古の版）。画像は `python:3.13-slim` をダイジェストで固定し、Python パッケージの解決結果を全件固定しています。
-- **ホストで解析しない**: `exceljs`・`xlsx` などはホストに入れず、pandas / openpyxl をサンドボックス側で使います（ADR-1）。
+- **ホストで解析しない**: `exceljs`・`xlsx` などはホストに入れず、pandas / openpyxl をサンドボックス側で使います。
 
 ## Python / Streamlit 経験者向けコラム
 
@@ -270,4 +269,4 @@ Phase 3 の解説では必須ではありません。Phase 1 のコラムを参�
 
 - **タグ**: `module/3-3`
 - **含まれるもの**: サンドボックスの3実装と選択、アイドル破棄、アップロードの検査、修正ループ、図表の目印の行、`/analysis` 画面と `/api/analysis`、`mock` のシナリオ、コンテナのテストと `local` の評価（ただし `analysis-fix.local.test.ts` は現状スキップされます）、E2E テスト（`apps/web/e2e/analysis.spec.ts`、3 エンジン）、この解説
-- **含まれないもの**: E2B の実機での実行と外向き通信の確認、Docker Desktop・Linux のネイティブでの確認、`runPython` のリスク区分とネットワーク制限の再検討（004 Req 4）、`analysis-fix.local.test.ts` を実行できるレーン
+- **含まれないもの**: E2B の実機での実行と外向き通信の確認、Docker Desktop・Linux のネイティブでの確認、`runPython` のリスク区分とネットワーク制限の再検討（004）、`analysis-fix.local.test.ts` を実行できるレーン

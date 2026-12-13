@@ -48,7 +48,7 @@ export function uploadKindOf(name: string): UploadKind | undefined {
 
 /**
  * The file names inside a zip, read from its central directory without inflating anything. The
- * archive is only listed, never extracted (ADR-1: the host does not parse the workbook itself).
+ * archive is only listed, never extracted (: the host does not parse the workbook itself).
  * Undefined when the directory is missing, truncated, or points outside the file.
  */
 function listZipEntries(bytes: Uint8Array): string[] | undefined {
@@ -97,7 +97,7 @@ function isValidUtf8(bytes: Uint8Array): boolean {
 }
 
 /**
- * Decides, before any sandbox starts, whether an upload is a CSV or an Excel workbook (Req 3.9). A
+ * Decides, before any sandbox starts, whether an upload is a CSV or an Excel workbook. A
  * pure function of its inputs: extension first, then size (the larger of the real and declared
  * length), then emptiness, then whether the content is what the extension claims.
  */

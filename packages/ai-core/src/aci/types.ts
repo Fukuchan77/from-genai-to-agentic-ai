@@ -9,7 +9,7 @@ import type { FatalLatch } from "./fatal";
 export const TOOL_RISKS = ["read-only", "write", "destructive"] as const;
 export type ToolRisk = (typeof TOOL_RISKS)[number];
 
-/** Failure classes shared with 003 Req 1.3. M1 produces only `recoverable` and `timeout`. */
+/** Failure classes shared with 003. M1 produces only `recoverable` and `timeout`. */
 export type ToolFailureKind = "recoverable" | "fatal" | "timeout";
 
 export interface ToolFailure {
@@ -19,12 +19,12 @@ export interface ToolFailure {
 	readonly nextAction?: string | undefined;
 }
 
-/** The value a converted tool returns to the model (Req 5.8). */
+/** The value a converted tool returns to the model. */
 export type ToolOutcome<T> =
 	| { readonly ok: true; readonly data: T }
 	| { readonly ok: false; readonly failure: ToolFailure };
 
-/** Per-run settings every converted tool receives (Req 6.4). */
+/** Per-run settings every converted tool receives. */
 export interface ToolRuntime {
 	readonly clock: Clock;
 	/** Upper bound for one tool execution, from `AGENT_TOOL_TIMEOUT_MS`. */
@@ -48,8 +48,8 @@ export interface AciToolDefinition<INPUT, OUTPUT> {
 	readonly description: string;
 	readonly inputSchema: z.ZodType<INPUT>;
 	/**
-	 * Set for a tool whose input is described by a JSON Schema from outside, such as an MCP server's
-	 * (003 CL-25). The model receives this schema as it is, the description check reads it with
+	 * Set for a tool whose input is described by a JSON Schema from outside, such as an MCP server's.
+	 *The model receives this schema as it is, the description check reads it with
 	 * `checkJsonSchemaDescription`, and `inputSchema` only validates the input before the call (the
 	 * server validates it again).
 	 */

@@ -20,7 +20,7 @@ export interface PlanTaskView {
 	readonly state: TaskState;
 }
 
-/** What the dashboard is told, written as soon as the state changes (Req 2.5). */
+/** What the dashboard is told, written as soon as the state changes. */
 export type HelpdeskEvent =
 	| {
 			readonly type: "plan";
@@ -44,7 +44,7 @@ export type HelpdeskEvent =
 			readonly reason?: string;
 			/** Ids of the tasks that did not finish (a step limit or an abort). */
 			readonly remaining?: readonly string[];
-			/** Kinds only, never values (Req 2.8). */
+			/** Kinds only, never values. */
 			readonly credentialKinds?: readonly CredentialKind[];
 	  };
 
@@ -57,7 +57,7 @@ export interface RunHelpdeskParams {
 	readonly limits: RunTaskParams["limits"];
 	readonly clock: RunTaskParams["clock"];
 	readonly signal: AbortSignal;
-	/** Steps allowed for the run (CL-14); defaults to `DEFAULT_HELPDESK.maxSteps`. */
+	/** Steps allowed for the run; defaults to `DEFAULT_HELPDESK.maxSteps`. */
 	readonly maxSteps?: number;
 	readonly maxPlanRegenerations?: number;
 	readonly observer?: RunTaskParams["observer"];
@@ -82,7 +82,7 @@ export type HelpdeskOutcome =
 			readonly credentialKinds?: readonly CredentialKind[];
 	  }
 	| {
-			/** The run stopped before an outcome; the ticket is not finished (CL-14). */
+			/** The run stopped before an outcome; the ticket is not finished. */
 			readonly status: "open";
 			readonly ticketId: string;
 			readonly stoppedReason: StoppedReason;
@@ -143,10 +143,10 @@ function safeReason(reason: string): string {
 /**
  * Runs one help-desk inquiry: plan → run each task in dependency order → after each task decide
  * `continue` / `replan` / `finish` → write a final answer, check it for credential shapes, and
- * keep the ticket's state (plan Req 2.1-2.10). The control flow is plain code: planning, deciding
+ * keep the ticket's state (plan). The control flow is plain code: planning, deciding
  * and the answer are structured-output calls, and `runTask` is the only agent loop (ADR-9).
  *
- * Steps follow CL-14: one for each task run and one for each plan or replan generation. When the
+ * Steps are counted as: one for each task run and one for each plan or replan generation. When the
  * limit is reached the ticket stays `open` with `stopped_reason = 'step-limit'`; an abort leaves it
  * `open` with `'aborted'`, and no LLM call starts after it. An abort before the plan exists throws,
  * because there is no ticket yet.

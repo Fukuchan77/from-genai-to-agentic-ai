@@ -1,4 +1,4 @@
-// Public API of `@platform/ai-core/agents` (plan C8). Server-only: `createGuardedAgent` pulls in the
+// Public API of `@platform/ai-core/agents`. Server-only: `createGuardedAgent` pulls in the
 // AI SDK agent runtime. Client components may import the types (e.g. `AgentRunSummary`,
 // `StopReason`) with `import type`.
 export {

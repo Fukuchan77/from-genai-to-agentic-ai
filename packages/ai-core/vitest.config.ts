@@ -4,7 +4,7 @@ const suites = {
 	gate: { suffix: "test", exclude: ["**/*.pg.test.*", "**/*.container.test.*"] },
 	local: { suffix: "local.test", exclude: [] },
 	pg: { suffix: "pg.test", exclude: [] },
-	// Needs a Docker Engine socket; `mise run test:container` only (003 CL-9).
+	// Needs a Docker Engine socket; `mise run test:container` only.
 	container: { suffix: "container.test", exclude: [] },
 } as const;
 

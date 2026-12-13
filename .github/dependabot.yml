@@ -41,11 +41,11 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
-    # Apply the same 24-hour minimum release age as npm (NFR-11).
+    # Apply the same 24-hour minimum release age as npm.
     cooldown:
       default-days: 1
 
-  # labs/genai-lab-ts keeps its own pnpm workspace file, lockfile and pnpm settings (spec 017 C1), so it
+  # labs/genai-lab-ts keeps its own pnpm workspace file, lockfile and pnpm settings (C1), so it
   # has its own npm entry. The repository's github-actions entry above covers the lab's workflows,
   # which live in .github/workflows/lab-*.yml.
   - package-ecosystem: "npm"
@@ -69,7 +69,7 @@ updates:
       - dependency-name: "typescript"
         versions: [">= 7.1.0-dev, < 7.1.0-rc"]
 
-  # security/ (spec 017 C2) keeps the 3-day cooldown of its own pnpm `minimumReleaseAge` (4320) and uv
+  # security/ (C2) keeps the 3-day cooldown of its own pnpm `minimumReleaseAge` (4320) and uv
   # `exclude-newer = "3 days"`; keep the three equal, or Dependabot opens PRs that pnpm / uv refuse to resolve.
   # The repository's github-actions entry above covers the security-*.yml workflows.
   - package-ecosystem: "uv"

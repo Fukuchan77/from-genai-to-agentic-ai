@@ -20,7 +20,7 @@ export interface PersonaSelectorProps {
 	readonly disabled?: boolean;
 }
 
-/** Persona picker (Req 3.10). The persona's system prompt lives on the server. */
+/** Persona picker. The persona's system prompt lives on the server. */
 export function PersonaSelector({
 	personas,
 	value,

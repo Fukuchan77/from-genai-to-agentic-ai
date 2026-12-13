@@ -541,7 +541,7 @@ describe("runCouncil", () => {
 			[1, "c", false],
 		]);
 		expect(result.improvedDraft).toBe("D3");
-		// The moderator agreed, but b did not speak, so the agreement is not accepted (CL-12).
+		// The moderator agreed, but b did not speak, so the agreement is not accepted.
 		expect(result.endReason).toBe("max-rounds");
 		expect(result.rounds[0]?.verdict?.agreed).toBe(false);
 	});

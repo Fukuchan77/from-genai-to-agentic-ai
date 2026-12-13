@@ -20,14 +20,14 @@ export interface JudgeAgreementParams {
 	/**
 	 * A token ceiling for this judgement. The first attempt always runs; a regeneration starts only
 	 * when the tokens spent so far plus one more attempt of the size of the last still fit, so a
-	 * broken verdict cannot spend past the council's shared budget (CL-17). Without it, the usual
+	 * broken verdict cannot spend past the council's shared budget. Without it, the usual
 	 * three attempts apply.
 	 */
 	readonly tokenLimit?: number | undefined;
 }
 
 export interface AgreementVerdict {
-	/** True only when the judge said so AND no objection remains (CL-12). */
+	/** True only when the judge said so AND no objection remains. */
 	readonly agreed: boolean;
 	readonly reason: string;
 	/** Trimmed, non-blank objections that are still open. */
@@ -103,10 +103,10 @@ function addUsage(left: StructuredUsage, right: StructuredUsage): StructuredUsag
 }
 
 /**
- * Decides after a council round whether the personas agree (Req 6.2, C12). The model answers with
+ * Decides after a council round whether the personas agree (C12). The model answers with
  * a structured verdict that is regenerated when broken (up to three attempts, then `output-invalid`; `tokenLimit` can stop the retries early);
  * the code, not the model, has the last word: `agreed: true` with an open objection is not an
- * agreement (CL-12). A workflow step, not an agent loop (ADR-9).
+ * agreement. A workflow step, not an agent loop (ADR-9).
  */
 export async function judgeAgreement(params: JudgeAgreementParams): Promise<AgreementVerdict> {
 	if (params.turns.length === 0) {

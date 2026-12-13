@@ -9,7 +9,7 @@ export interface StructuredUsage {
 
 /**
  * Every attempt of `generateValidated` produced output that broke the schema or the extra
- * validation (plan C3). `issuesByAttempt` holds each attempt's problems; they describe schema paths
+ * validation. `issuesByAttempt` holds each attempt's problems; they describe schema paths
  * and constraints only, never the generated text. `usage` is the sum over all attempts.
  */
 export class StructuredOutputError extends PlatformError {

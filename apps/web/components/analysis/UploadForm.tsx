@@ -20,7 +20,7 @@ export interface UploadSubmission {
 export interface UploadFormProps {
 	readonly upload: UploadLimits;
 	readonly onSubmit: (submission: UploadSubmission) => void;
-	/** True when the sandbox is disabled (Req 3.8): every input is locked. */
+	/** True when the sandbox is disabled: every input is locked. */
 	readonly disabled?: boolean | undefined;
 	/** True while an analysis is running: every input is locked. */
 	readonly pending?: boolean | undefined;
@@ -37,7 +37,7 @@ const INPUT_CLASS =
 	"block w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground file:mr-3 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-1 file:text-sm file:font-medium file:text-secondary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60";
 
 /**
- * The upload form of the analysis screen (plan C14, Req 3.8, 3.9): pick a file, type the
+ * The upload form of the analysis screen: pick a file, type the
  * instruction, submit. It shows what the server accepts but checks neither the file's type nor its
  * size: the server rejects a bad file before any sandbox starts and the screen shows its reason.
  */

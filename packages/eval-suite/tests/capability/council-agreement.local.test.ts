@@ -1,4 +1,4 @@
-// Capability observation (plan C16, Req 6.2, constitution principle 1): with a real local model, how
+// Capability observation: with a real local model, how
 // often does the marketing council reach agreement within the round limit, and what does it cost in
 // tokens compared with a SINGLE agent improving the same copy in one call chain? The test prints a
 // comparison table for research.md and asserts only invariants, never a pass rate: a small local

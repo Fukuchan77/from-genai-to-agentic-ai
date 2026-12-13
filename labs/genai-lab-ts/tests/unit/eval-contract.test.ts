@@ -21,8 +21,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
  * Contract of the three eval modules that a behavior test cannot show:
- * `eval-run.ts` carries the `server-only` mark, the case set and the scoring import only what plan C1 and
- * C2 allow (so no clock, environment, file, network or model module), none of the three reads a clock, and
+ * `eval-run.ts` carries the `server-only` mark, the case set and the scoring import only what the design
+ * allows (so no clock, environment, file, network or model module), none of the three reads a clock, and
  * `extractTask` is called in one place of them. The scans guard against ordinary regressions, not against a
  * rewrite that sets out to evade them.
  *
@@ -219,7 +219,7 @@ function extractTaskCalls(source: string): number {
   });
 }
 
-describe("server-only mark of eval-run.ts (plan C3)", { timeout: 1000 }, () => {
+describe("server-only mark of eval-run.ts", { timeout: 1000 }, () => {
   it('has `import "server-only"` as a statement of its own', () => {
     expect(hasServerOnlyMark(readSource(RUN_PATH))).toBe(true);
   });
@@ -234,7 +234,7 @@ describe("server-only mark of eval-run.ts (plan C3)", { timeout: 1000 }, () => {
   });
 });
 
-describe("the case set and the scoring import only what the plan allows (1.8)", {
+describe("the case set and the scoring import only what the plan allows", {
   timeout: 1000,
 }, () => {
   it.each([
@@ -283,7 +283,7 @@ describe("the case set and the scoring import only what the plan allows (1.8)", 
   });
 });
 
-describe("the three eval modules read no clock (1.8, 3.6)", { timeout: 1000 }, () => {
+describe("the three eval modules read no clock", { timeout: 1000 }, () => {
   it.each(EVAL_PATHS)("finds no clock read in %s", (path) => {
     expect(clockReads(readSource(path)), `${path}: reads of a clock`).toEqual([]);
   });
@@ -354,7 +354,7 @@ describe("the three eval modules read no clock (1.8, 3.6)", { timeout: 1000 }, (
   });
 });
 
-describe("extractTask is called in one place of the eval modules (plan C3)", {
+describe("extractTask is called in one place of the eval modules", {
   timeout: 1000,
 }, () => {
   // The call of stage 4 in scripts/extract-task.ts is not one of the three files.

@@ -90,7 +90,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("ChatPanel", () => {
-	it("sends the typed text with the selected model and persona, then clears the field (Req 3.1)", () => {
+	it("sends the typed text with the selected model and persona, then clears the field", () => {
 		renderPanel();
 		const input = screen.getByLabelText("メッセージ") as HTMLTextAreaElement;
 
@@ -113,7 +113,7 @@ describe("ChatPanel", () => {
 		expect(chat.sendMessage).not.toHaveBeenCalled();
 	});
 
-	it("shows a stop button only while generating and calls stop() (Req 3.5)", () => {
+	it("shows a stop button only while generating and calls stop()", () => {
 		const { rerender } = renderPanel();
 		expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
 
@@ -134,7 +134,7 @@ describe("ChatPanel", () => {
 		expect((screen.getByRole("button", { name: "送信" }) as HTMLButtonElement).disabled).toBe(true);
 	});
 
-	it("sends an attached image with the message and clears the attachment (Req 3.9)", async () => {
+	it("sends an attached image with the message and clears the attachment", async () => {
 		const { container } = renderPanel();
 		await attachImage(container);
 
@@ -158,7 +158,7 @@ describe("ChatPanel", () => {
 		expect(screen.queryByText("cat.png")).toBeNull();
 	});
 
-	it("sends the newly selected model and drops an image the new model cannot take (Req 3.2, 3.9)", async () => {
+	it("sends the newly selected model and drops an image the new model cannot take", async () => {
 		const { container } = renderPanel();
 		await attachImage(container);
 
@@ -177,7 +177,7 @@ describe("ChatPanel", () => {
 		);
 	});
 
-	it("shows the error with a retry that regenerates without losing messages (Req 3.6)", () => {
+	it("shows the error with a retry that regenerates without losing messages", () => {
 		chat.state.error = new Error(
 			JSON.stringify({ code: "provider-unavailable", message: "モデルに接続できません。" }),
 		);

@@ -1,4 +1,4 @@
-// Regression (plan C16, Req 6.1 to 6.3, CL-12, CL-17): the marketing council run end to end in `mock`
+// Regression: the marketing council run end to end in `mock`
 // mode, through the public `@platform/ai-core/marketing` and `@platform/ai-core/mock` subpaths.
 // The unit tests inside `@platform/ai-core` pin the loop with a hand-rolled model; this file pins
 // two things they only reach indirectly:
@@ -95,7 +95,7 @@ function council(
 
 const STEADY = { personaTokens: 100, moderatorTokens: 100, moderator: "disagree" } as const;
 
-describe("the council's default round count (Req 6.2)", () => {
+describe("the council's default round count", () => {
 	it("runs exactly three rounds when nobody ever agrees, and ends with max-rounds", async () => {
 		const { model, result } = council(STEADY);
 		const outcome = await result;
@@ -145,7 +145,7 @@ function spentBy(
 	}, 0);
 }
 
-describe("the council's shared token budget with a moderator larger than the personas (CL-17)", () => {
+describe("the council's shared token budget with a moderator larger than the personas", () => {
 	// [maxTotalTokens, tokens of one persona statement]
 	const BUDGETS = [
 		[20, 5],
@@ -187,7 +187,7 @@ describe("the council's shared token budget with a moderator larger than the per
 						expect(spent, label).toBeLessThanOrEqual(max);
 					} else {
 						// The first moderator attempt cannot be sized beforehand and may overshoot,
-						// by at most that one attempt (plan CL-17, C12).
+						// by at most that one attempt.
 						largeModerator += 1;
 						expect(spent, label).toBeLessThanOrEqual(max + options.moderatorTokens);
 					}

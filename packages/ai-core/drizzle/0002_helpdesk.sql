@@ -1,4 +1,4 @@
--- Help-desk tickets and plan revisions (003 plan C10 / Data Model). Timestamps come from the
+-- Help-desk tickets and plan revisions. Timestamps come from the
 -- application's Clock, so no column has a default and no statement calls now(). No extension is
 -- created here; the statements are separated by the statement-breakpoint marker like 0001.
 CREATE TABLE helpdesk_tickets (

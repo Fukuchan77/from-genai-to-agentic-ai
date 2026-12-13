@@ -4,7 +4,7 @@ import { OllamaUnavailableError } from "./errors";
 import { ollamaServerUrl } from "./providers";
 import type { ModelId } from "./types";
 
-/** How long a successful `/api/tags` listing is reused (plan C6: "短時間キャッシュ"). */
+/** How long a successful `/api/tags` listing is reused. */
 export const OLLAMA_PREFLIGHT_CACHE_TTL_MS = 5_000;
 /** Upper bound for one `/api/tags` request, so an unresponsive server fails fast. */
 export const OLLAMA_PREFLIGHT_TIMEOUT_MS = 2_000;
@@ -58,7 +58,7 @@ function parseTags(body: string): readonly string[] | undefined {
 }
 
 /**
- * Checks that Ollama answers `GET {baseUrl}/api/tags` and has pulled the model (Req 2.3, 2.7).
+ * Checks that Ollama answers `GET {baseUrl}/api/tags` and has pulled the model.
  * Successful listings are cached for {@link OLLAMA_PREFLIGHT_CACHE_TTL_MS}; failures are not
  * cached, so a server started after an error is seen on the next request.
  */

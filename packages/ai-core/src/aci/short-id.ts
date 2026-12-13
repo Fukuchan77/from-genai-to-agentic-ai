@@ -4,7 +4,7 @@ export interface ShortIdEntry {
 }
 
 /**
- * Gives the model small, readable handles for items whose real IDs are UUIDs (Req 1.13). The model
+ * Gives the model small, readable handles for items whose real IDs are UUIDs. The model
  * sees `{ index, label }` and passes the index back; `resolve` turns it into the item. One index
  * per tool run: each `assign` replaces the previous assignment.
  */

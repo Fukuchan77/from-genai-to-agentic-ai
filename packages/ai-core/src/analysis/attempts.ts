@@ -4,7 +4,7 @@ import type { SandboxExecutionError } from "../ports/sandbox";
 export const MAX_ATTEMPT_CODE_CHARACTERS = 8000;
 export const MAX_ERROR_SUMMARY_CHARACTERS = 300;
 
-/** One run of generated code, as the learner reviews it (Req 3.6). */
+/** One run of generated code, as the learner reviews it. */
 export interface AnalysisAttempt {
 	/** 1 for the first run. */
 	readonly index: number;
@@ -51,12 +51,12 @@ export interface AttemptLog {
 	fixes(): number;
 	/** False once the allowed fixes are used up for the failure the last run is part of. */
 	canRun(): boolean;
-	/** True when the last run failed and its failure has no fix left (Req 3.4). */
+	/** True when the last run failed and its failure has no fix left. */
 	exhausted(): boolean;
 }
 
 /**
- * The record of one analysis's runs, and the count of fixes (Req 3.3). A fix is a run that follows
+ * The record of one analysis's runs, and the count of fixes. A fix is a run that follows
  * a failed run; the first run and a run after a success are not fixes. The allowance is per
  * failure: a success ends the failure, and a later failure starts with its full `maxFixAttempts`
  * (the analysis as a whole is bounded by the agent's step limit). With `maxFixAttempts` 3 one

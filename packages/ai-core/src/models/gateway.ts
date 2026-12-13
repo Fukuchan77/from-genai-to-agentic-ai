@@ -99,7 +99,7 @@ export interface ResolvedEmbeddingModel {
 	readonly mode: RunMode;
 }
 
-/** A selectable model for the UI (Req 3.2). Plain data only, so it can cross to the client. */
+/** A selectable model for the UI. Plain data only, so it can cross to the client. */
 export interface ModelOption {
 	readonly id: ModelId;
 	readonly displayName: string;
@@ -149,9 +149,9 @@ function credentialSecrets(credentials: PlatformConfig["credentials"]) {
 }
 
 /**
- * Resolves a purpose (and optional model ID) to a model for the current run mode (plan C6).
- * Checks run in this order, all before any model call: catalog and run mode (D9), capability
- * (Req 2.9), provider credentials (Req 2.6), then the Ollama preflight in `local` (Req 2.7).
+ * Resolves a purpose (and optional model ID) to a model for the current run mode.
+ * Checks run in this order, all before any model call: catalog and run mode (D9), capability,
+ *provider credentials, then the Ollama preflight in `local`.
  */
 export function createModelGateway(deps: GatewayDeps): ModelGateway {
 	const { config } = deps;

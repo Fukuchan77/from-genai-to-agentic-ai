@@ -13,7 +13,7 @@ import {
 	runRetrieval,
 } from "./retrieve";
 
-// The query use case (plan C8): retrieval, then a grounded answer, as one ordered event stream.
+// The query use case: retrieval, then a grounded answer, as one ordered event stream.
 // The Route Handler maps these events to UI message parts and does nothing else with them.
 
 /** The stages shown while a query runs: the retrieval stages plus the answer generation. */

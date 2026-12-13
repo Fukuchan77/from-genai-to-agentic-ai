@@ -1,6 +1,6 @@
 import { configDefaults, defineConfig } from "vitest/config";
 
-// AI_TEST_SUITE selects which test files this unit runs (plan C18):
+// AI_TEST_SUITE selects which test files this unit runs:
 // - gate (default): every test except `*.pg.test.*`; `*.local.test.*` files are collected and
 //   skip themselves with a reason unless local mode is available.
 // - local: only `*.local.test.*` (`mise run test:local`).

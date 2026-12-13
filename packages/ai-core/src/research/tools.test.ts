@@ -88,7 +88,7 @@ describe("createResearchTools", () => {
 			expect(GET_PAPER_ABSTRACT_TOOL_NAME).toBe("getPaperAbstract");
 		});
 
-		it("declares both read-only (Req 1.16)", () => {
+		it("declares both read-only", () => {
 			expect(searchArxiv.risk).toBe("read-only");
 			expect(getPaperAbstract.risk).toBe("read-only");
 		});
@@ -96,10 +96,13 @@ describe("createResearchTools", () => {
 		it.each([
 			["searchArxiv", () => createResearchTools({ client: fakeClient([]) }).searchArxiv],
 			["getPaperAbstract", () => createResearchTools({ client: fakeClient([]) }).getPaperAbstract],
-		])("gives %s a description in the CL-18 format with every input described", (_name, build) => {
-			const definition = build();
-			expect(checkDescription(definition.description, definition.inputSchema)).toEqual([]);
-		});
+		])(
+			"gives %s a description in the ACI description format with every input described",
+			(_name, build) => {
+				const definition = build();
+				expect(checkDescription(definition.description, definition.inputSchema)).toEqual([]);
+			},
+		);
 
 		it("tells the model when to use each tool and when not to", () => {
 			expect(searchArxiv.description).toContain("使うとき:");

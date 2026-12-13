@@ -27,7 +27,7 @@ describe("formatTimestamp", () => {
 });
 
 describe("ChapterList", () => {
-	it("lists each chapter's start time and heading in order (Req 4.10)", () => {
+	it("lists each chapter's start time and heading in order", () => {
 		render(
 			<ChapterList
 				chapters={[

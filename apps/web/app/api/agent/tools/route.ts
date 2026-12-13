@@ -21,7 +21,7 @@ import { GuardError, toErrorResponse, toStreamErrorText } from "@/lib/server/err
 import { createConversationPolicy, guardRequest, isImageMediaType } from "@/lib/server/guard";
 import { getPlatform } from "@/lib/server/platform";
 
-// POST /api/agent/tools (plan C16, Req 5.1, 5.4-5.6, 6.2-6.4): guard -> resolve a tool-capable
+// POST /api/agent/tools: guard -> resolve a tool-capable
 // model -> build the guarded tool set -> one GuardedAgent for this request -> UI message stream.
 
 export const dynamic = "force-dynamic";
@@ -80,7 +80,7 @@ export async function POST(request: Request): Promise<Response> {
 			platform.toolRuntime,
 		);
 
-		// ADR-6: one GuardedAgent per request. It owns the start time, the stop record and the totals.
+		// One GuardedAgent per request. It owns the start time, the stop record and the totals.
 		const agent = createGuardedAgent({
 			model,
 			instructions: persona.render({
@@ -91,7 +91,7 @@ export async function POST(request: Request): Promise<Response> {
 			limits: platform.config.agent,
 			clock: platform.clock,
 			signal: request.signal,
-			// Same `num_ctx` as chat and summaries, so Ollama never reloads the model (plan C8).
+			// Same `num_ctx` as chat and summaries, so Ollama never reloads the model.
 			...ollamaRuntimeOptions(entry),
 		});
 

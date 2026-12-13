@@ -15,7 +15,7 @@ describe("SourceErrorView", () => {
 		["no-captions", "この動画には利用できる字幕がありません。"],
 		["private", "非公開の動画のため字幕を取得できません。"],
 		["fetch-failed", "動画の字幕を取得できませんでした。"],
-	])("explains the reason %s in Japanese (Req 4.7, 4.11)", (reason, text) => {
+	])("explains the reason %s in Japanese", (reason, text) => {
 		render(<SourceErrorView reason={reason} />);
 
 		const alert = screen.getByRole("alert");

@@ -31,7 +31,7 @@ const SUBJECT: Readonly<
 };
 
 /**
- * Prompt/Response Optimizer (Req 4.3): rewrites a prompt or a response toward a goal and says why
+ * Prompt/Response Optimizer: rewrites a prompt or a response toward a goal and says why
  * each change was made. `original` comes from the caller, so the model cannot rewrite history.
  */
 export async function optimizePromptOrResponse(params: {

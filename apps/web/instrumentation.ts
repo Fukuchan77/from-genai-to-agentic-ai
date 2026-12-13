@@ -1,13 +1,13 @@
 import { ConfigError, type FeatureId, loadPlatformConfig } from "@platform/ai-core/config";
 
-// Startup validation (plan C13, Req 1.9). Next.js calls `register` once when the server starts.
+// Startup validation. Next.js calls `register` once when the server starts.
 // The platform itself is assembled lazily by `lib/server/platform.ts`; this file only makes a bad
 // configuration fail at startup, with every missing variable named, instead of at the first request.
 
 /**
  * Features whose variables must be set at startup, besides the live provider's own (added by
  * `loadPlatformConfig` in `live` mode). Web search is optional: without a Tavily key the tool is
- * listed as disabled (Req 5.4).
+ * listed as disabled.
  */
 const REQUIRED_FEATURES: readonly FeatureId[] = [];
 

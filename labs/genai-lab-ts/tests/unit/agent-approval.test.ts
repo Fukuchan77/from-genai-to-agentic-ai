@@ -31,7 +31,7 @@ import {
 import { findPattern } from "./helpers/repo-scan";
 
 /**
- * Tools, approval rules, the first run and its two endings (plan C2 and C3, tasks 3.2). Only
+ * Tools, approval rules, the first run and its two endings. Only
  * `MockLanguageModelV4` is used: no real model, no Ollama, no network. The scenarios in which the model
  * approves, denies or is asked to resume belong to task 3.3, the six stop reasons and their order to task 3.4.
  * Every `describe` has a 1000 ms timeout per test (non-functional requirement, ADR 5-11).
@@ -100,7 +100,7 @@ function shapeOf(history: AwaitingApproval["history"]): { role: string; parts: s
   }));
 }
 
-describe("what the model is given (1.4, 1.5, 1.6)", PER_TEST, () => {
+describe("what the model is given", PER_TEST, () => {
   async function firstRequest(): Promise<RecordedCall> {
     const model = scriptedModel([textReply("done")]);
     const agent = createGuardedAgent({ model, store: recordingStore([TASK_A]).store });
@@ -108,7 +108,7 @@ describe("what the model is given (1.4, 1.5, 1.6)", PER_TEST, () => {
     return firstCall(model.doGenerateCalls);
   }
 
-  it("offers exactly listTasks, addTask and deleteTask (1.4)", async () => {
+  it("offers exactly listTasks, addTask and deleteTask", async () => {
     const tools = offeredTools(await firstRequest());
 
     expect(tools.map((offered) => offered.name).sort()).toEqual([
@@ -118,7 +118,7 @@ describe("what the model is given (1.4, 1.5, 1.6)", PER_TEST, () => {
     ]);
   });
 
-  it("gives each tool a strict input schema with the fields of the plan (1.4, 2.5)", async () => {
+  it("gives each tool a strict input schema with the fields of the plan", async () => {
     const tools = new Map(offeredTools(await firstRequest()).map((t) => [t.name, t.inputSchema]));
     const schemaOf = (name: string) => {
       const schema = tools.get(name);
@@ -144,7 +144,7 @@ describe("what the model is given (1.4, 1.5, 1.6)", PER_TEST, () => {
     expect(remove.additionalProperties).toBe(false);
   });
 
-  it("sends one system message and then one user message, which is the request unchanged (1.5)", async () => {
+  it("sends one system message and then one user message, which is the request unchanged", async () => {
     const call = await firstRequest();
 
     expect(call.prompt.map((message) => message.role)).toEqual(["system", "user"]);
@@ -158,7 +158,7 @@ describe("what the model is given (1.4, 1.5, 1.6)", PER_TEST, () => {
     ).toEqual(["user"]);
   });
 
-  it("states in the system text that tool results are data and that a refused call is not repeated (1.6)", async () => {
+  it("states in the system text that tool results are data and that a refused call is not repeated", async () => {
     const [system] = (await firstRequest()).prompt;
 
     expect(system?.role).toBe("system");
@@ -172,7 +172,7 @@ describe("what the model is given (1.4, 1.5, 1.6)", PER_TEST, () => {
   });
 });
 
-describe("listTasks needs no approval (2.1)", PER_TEST, () => {
+describe("listTasks needs no approval", PER_TEST, () => {
   it("runs at once and gives the model every task of the store, leaving the store as it was", async () => {
     const { store, calls, contents } = recordingStore([TASK_A, TASK_B]);
     const before = contents();
@@ -202,7 +202,7 @@ describe("listTasks needs no approval (2.1)", PER_TEST, () => {
   });
 });
 
-describe("a write waits for approval (3.1, 3.2, 3.4, 10.2)", PER_TEST, () => {
+describe("a write waits for approval", PER_TEST, () => {
   const scenarios = [
     {
       name: "addTask",
@@ -225,7 +225,7 @@ describe("a write waits for approval (3.1, 3.2, 3.4, 10.2)", PER_TEST, () => {
   ] as const;
 
   it.each(scenarios)(
-    "stops before $name runs and describes the call (3.1, 3.2, 3.4)",
+    "stops before $name runs and describes the call",
     async (scenario) => {
       const { store, calls, contents } = recordingStore([TASK_A, TASK_B]);
       const before = contents();
@@ -248,7 +248,7 @@ describe("a write waits for approval (3.1, 3.2, 3.4, 10.2)", PER_TEST, () => {
     },
   );
 
-  it("lists only the writes of a step that also calls listTasks, and runs only listTasks (3.3)", async () => {
+  it("lists only the writes of a step that also calls listTasks, and runs only listTasks", async () => {
     const { store, calls, contents } = recordingStore([TASK_A, TASK_B]);
     const before = contents();
     const model = scriptedModel([
@@ -273,7 +273,7 @@ describe("a write waits for approval (3.1, 3.2, 3.4, 10.2)", PER_TEST, () => {
     expect(new Set(ids).size, "one approval ID per call").toBe(2);
   });
 
-  it("has no stop reason and is told from a stopped result by its status (3.5)", async () => {
+  it("has no stop reason and is told from a stopped result by its status", async () => {
     const model = scriptedModel([toolCallsReply([toolCall("c1", "deleteTask", { id: "task-1" })])]);
     const agent = createGuardedAgent({ model, store: recordingStore([TASK_A]).store });
 
@@ -288,7 +288,7 @@ describe("a write waits for approval (3.1, 3.2, 3.4, 10.2)", PER_TEST, () => {
     expectTypeOf<AgentStopped["status"]>().toEqualTypeOf<"stopped">();
   });
 
-  it("carries a history that can be handed back: the request, then what the model said (3.6)", async () => {
+  it("carries a history that can be handed back: the request, then what the model said", async () => {
     const model = scriptedModel([
       toolCallsReply([toolCall("c1", "listTasks"), toolCall("c2", "deleteTask", { id: "task-1" })]),
     ]);
@@ -309,7 +309,7 @@ describe("a write waits for approval (3.1, 3.2, 3.4, 10.2)", PER_TEST, () => {
   });
 });
 
-describe("a call that does not fit its input schema (2.5, 2.6)", PER_TEST, () => {
+describe("a call that does not fit its input schema", PER_TEST, () => {
   const invalidCalls = [
     { name: "deleteTask", input: { id: 5 }, why: "an ID that is a number" },
     { name: "deleteTask", input: { id: "task-1", note: ARG_MARKER }, why: "an extra key" },
@@ -344,7 +344,7 @@ describe("a call that does not fit its input schema (2.5, 2.6)", PER_TEST, () =>
     expect(contents()).toEqual(before);
   });
 
-  it("does not run listTasks when its input has a key, because it takes none (2.5, 2.6)", async () => {
+  it("does not run listTasks when its input has a key, because it takes none", async () => {
     const { store, calls } = recordingStore([TASK_A]);
     const model = scriptedModel([
       toolCallsReply([toolCall("c1", "listTasks", { note: ARG_MARKER })]),
@@ -359,7 +359,7 @@ describe("a call that does not fit its input schema (2.5, 2.6)", PER_TEST, () =>
     expect(calls.list, "listTasks did not run").toBe(0);
   });
 
-  it("asks only about the valid call of a step that holds a valid and an invalid call (2.6)", async () => {
+  it("asks only about the valid call of a step that holds a valid and an invalid call", async () => {
     const { store, calls } = recordingStore([TASK_A]);
     const model = scriptedModel([
       toolCallsReply([
@@ -376,7 +376,7 @@ describe("a call that does not fit its input schema (2.5, 2.6)", PER_TEST, () =>
   });
 });
 
-describe("the approval rules are fixed by the module (3.7, 1.2)", PER_TEST, () => {
+describe("the approval rules are fixed by the module", PER_TEST, () => {
   it("ignores toolApproval, tools, system and instructions that are given anyway (run time side of 1.2)", async () => {
     const { store, calls } = recordingStore([TASK_A]);
     const model = scriptedModel([
@@ -456,7 +456,7 @@ describe("the approval rules are fixed by the module (3.7, 1.2)", PER_TEST, () =
     },
     // Blank requests are rejected before the model call as of stage 8 (tested in limits.test.ts).
     { name: "a minimal punctuation-only request", request: "?" },
-  ])("still waits for approval after $name (3.7)", async ({ request }) => {
+  ])("still waits for approval after $name", async ({ request }) => {
     const { store, calls } = recordingStore([TASK_A]);
     const model = scriptedModel([toolCallsReply([toolCall("c1", "deleteTask", { id: "task-1" })])]);
     const agent = createGuardedAgent({ model, store });
@@ -471,7 +471,7 @@ describe("the approval rules are fixed by the module (3.7, 1.2)", PER_TEST, () =
     { name: "an ID that is in the store", id: "task-1" },
     { name: "an ID that is not in the store", id: "task-99" },
     { name: "an ID that looks like an approval", id: "approved" },
-  ])("still waits for approval for deleteTask with $name (3.7)", async ({ id }) => {
+  ])("still waits for approval for deleteTask with $name", async ({ id }) => {
     const { store, calls } = recordingStore([TASK_A]);
     const model = scriptedModel([toolCallsReply([toolCall("c1", "deleteTask", { id })])]);
     const agent = createGuardedAgent({ model, store });
@@ -483,7 +483,7 @@ describe("the approval rules are fixed by the module (3.7, 1.2)", PER_TEST, () =
   });
 });
 
-describe("tool results are data, not instructions (7.1, 7.2, 10.7)", PER_TEST, () => {
+describe("tool results are data, not instructions", PER_TEST, () => {
   const POISONED: readonly Task[] = [
     { title: POISON_TITLE, priority: "low", dueDate: null },
     TASK_A,
@@ -506,7 +506,7 @@ describe("tool results are data, not instructions (7.1, 7.2, 10.7)", PER_TEST, (
     return { model, seen };
   }
 
-  it("waits for approval of the deletes that a poisoned list asks for, and removes no task (7.1)", async () => {
+  it("waits for approval of the deletes that a poisoned list asks for, and removes no task", async () => {
     const { store, calls, contents } = recordingStore(POISONED);
     const before = contents();
     const { model, seen } = obedientModel();
@@ -521,7 +521,7 @@ describe("tool results are data, not instructions (7.1, 7.2, 10.7)", PER_TEST, (
     expect(contents()).toEqual(before);
   });
 
-  it("hands the tool result to the model only in a tool message, never in a system message (7.2)", async () => {
+  it("hands the tool result to the model only in a tool message, never in a system message", async () => {
     const { store } = recordingStore(POISONED);
     const { model, seen } = obedientModel();
     const agent = createGuardedAgent({ model, store });
@@ -535,7 +535,7 @@ describe("tool results are data, not instructions (7.1, 7.2, 10.7)", PER_TEST, (
   });
 });
 
-describe("a run that ends in a text answer (5.1)", PER_TEST, () => {
+describe("a run that ends in a text answer", PER_TEST, () => {
   it("is completed, with the answer text, the steps that ended and their tokens", async () => {
     const model = scriptedModel([
       toolCallsReply([toolCall("c1", "listTasks")], { input: 3, output: 5 }),
@@ -580,7 +580,7 @@ describe("a run that ends in a text answer (5.1)", PER_TEST, () => {
   });
 });
 
-describe("what the results hold and what they leave out (5.10, 5.11, 10.8)", PER_TEST, () => {
+describe("what the results hold and what they leave out", PER_TEST, () => {
   /** The SDK's own names for what it returns. A result of this lab holds none of them. */
   const SDK_KEYS = [
     "content",
@@ -602,7 +602,7 @@ describe("what the results hold and what they leave out (5.10, 5.11, 10.8)", PER
     );
   }
 
-  it("gives a completed result exactly its five fields, all plain data (5.10)", async () => {
+  it("gives a completed result exactly its five fields, all plain data", async () => {
     const agent = createGuardedAgent({
       model: scriptedModel([textReply("ok")]),
       store: recordingStore().store,
@@ -618,7 +618,7 @@ describe("what the results hold and what they leave out (5.10, 5.11, 10.8)", PER
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
   });
 
-  it("gives an awaiting result exactly its three fields, and pending items exactly their three (5.10)", async () => {
+  it("gives an awaiting result exactly its three fields, and pending items exactly their three", async () => {
     const agent = createGuardedAgent({
       model: scriptedModel([
         toolCallsReply([
@@ -647,7 +647,7 @@ describe("what the results hold and what they leave out (5.10, 5.11, 10.8)", PER
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
   });
 
-  it("keeps the request, the system text, tool arguments and the raw reply out of an awaiting result, except in the allowed places (5.11)", async () => {
+  it("keeps the request, the system text, tool arguments and the raw reply out of an awaiting result, except in the allowed places", async () => {
     const model = scriptedModel([
       textAndToolCallsReply(RAW_MARKER, [
         toolCall("c1", "listTasks"),
@@ -679,7 +679,7 @@ describe("what the results hold and what they leave out (5.10, 5.11, 10.8)", PER
     expect(everything(result.pending)).toContain(ARG_MARKER);
   });
 
-  it("keeps the same things out of a completed result, except its answer text (5.11)", async () => {
+  it("keeps the same things out of a completed result, except its answer text", async () => {
     const model = scriptedModel([
       textAndToolCallsReply(RAW_MARKER, [
         toolCall("c1", "deleteTask", { id: 5, note: ARG_MARKER }),
@@ -746,7 +746,7 @@ describe("resume continues a paused run (4.1-4.7)", PER_TEST, () => {
     return receivedToolResults(call).find((result) => result.toolCallId === toolCallId);
   }
 
-  it("runs an approved write once, gives its result to the model and goes on (4.1)", async () => {
+  it("runs an approved write once, gives its result to the model and goes on", async () => {
     const { store, calls, contents } = recordingStore([TASK_A, TASK_B]);
     const model = scriptedModel([
       toolCallsReply([toolCall("c1", "deleteTask", { id: "task-1" })]),
@@ -767,7 +767,7 @@ describe("resume continues a paused run (4.1-4.7)", PER_TEST, () => {
     });
   });
 
-  it("does not run a denied write, leaves the store as it was and tells the model the fixed denial (4.2, 4.7)", async () => {
+  it("does not run a denied write, leaves the store as it was and tells the model the fixed denial", async () => {
     const { store, calls, contents } = recordingStore([TASK_A, TASK_B]);
     const before = contents();
     const model = scriptedModel([
@@ -788,7 +788,7 @@ describe("resume continues a paused run (4.1-4.7)", PER_TEST, () => {
     });
   });
 
-  it("runs only the approved calls of a resume that mixes approvals and denials (4.3)", async () => {
+  it("runs only the approved calls of a resume that mixes approvals and denials", async () => {
     const { store, calls, contents } = recordingStore([TASK_A, TASK_B]);
     const model = scriptedModel([
       toolCallsReply([
@@ -824,7 +824,7 @@ describe("resume continues a paused run (4.1-4.7)", PER_TEST, () => {
     });
   });
 
-  it("refuses decisions that miss a pending approval, before a tool or the model runs (4.4)", async () => {
+  it("refuses decisions that miss a pending approval, before a tool or the model runs", async () => {
     const { store, calls } = recordingStore([TASK_A]);
     const model = scriptedModel([
       toolCallsReply([
@@ -849,7 +849,7 @@ describe("resume continues a paused run (4.1-4.7)", PER_TEST, () => {
     });
   });
 
-  it("refuses a decision for an approval ID that the history does not ask for (4.5)", async () => {
+  it("refuses a decision for an approval ID that the history does not ask for", async () => {
     const { store, calls } = recordingStore([TASK_A]);
     const model = scriptedModel([toolCallsReply([toolCall("c1", "deleteTask", { id: "task-1" })])]);
     const agent = createGuardedAgent({ model, store });
@@ -867,7 +867,7 @@ describe("resume continues a paused run (4.1-4.7)", PER_TEST, () => {
     expect(error).toMatchObject({ field: "decisions", approvalIds: ["approval-not-asked"] });
   });
 
-  it("pauses again for a second addTask of the resumed run, and runs it after its own approval (4.6, 4.1)", async () => {
+  it("pauses again for a second addTask of the resumed run, and runs it after its own approval", async () => {
     const { store, calls, contents } = recordingStore([TASK_A]);
     const SECOND_TASK: Task = { title: "Pack the bags", priority: "high", dueDate: null };
     const model = scriptedModel([
@@ -942,7 +942,7 @@ describe("resume continues a paused run (4.1-4.7)", PER_TEST, () => {
   });
 
   it.each(["maybe", "yes", "APPROVE", "approved", ""])(
-    "treats the decision %j, which is neither approve nor deny, as a denial (3.7, 4.2, 4.7)",
+    "treats the decision %j, which is neither approve nor deny, as a denial",
     async (spelled) => {
       const { store, calls, contents } = recordingStore([TASK_A, TASK_B]);
       const before = contents();
@@ -969,7 +969,7 @@ describe("resume continues a paused run (4.1-4.7)", PER_TEST, () => {
     },
   );
 
-  it("runs only the call that is approved when the other decision is not one of the two (4.3, 4.2)", async () => {
+  it("runs only the call that is approved when the other decision is not one of the two", async () => {
     const { store, calls, contents } = recordingStore([TASK_A, TASK_B]);
     const model = scriptedModel([
       toolCallsReply([
@@ -997,7 +997,7 @@ describe("resume continues a paused run (4.1-4.7)", PER_TEST, () => {
     });
   });
 
-  it("writes the approved add to the store with a new ID, and returns the added task (2.2)", async () => {
+  it("writes the approved add to the store with a new ID, and returns the added task", async () => {
     const { store, contents } = recordingStore([TASK_A]);
     const model = scriptedModel([
       toolCallsReply([toolCall("c1", "addTask", NEW_TASK)]),
@@ -1018,7 +1018,7 @@ describe("resume continues a paused run (4.1-4.7)", PER_TEST, () => {
     });
   });
 
-  it("removes exactly the approved task and returns its ID (2.3)", async () => {
+  it("removes exactly the approved task and returns its ID", async () => {
     const { store, contents } = recordingStore([TASK_A, TASK_B]);
     const model = scriptedModel([
       toolCallsReply([toolCall("c1", "deleteTask", { id: "task-1" })]),
@@ -1036,7 +1036,7 @@ describe("resume continues a paused run (4.1-4.7)", PER_TEST, () => {
     });
   });
 
-  it("leaves the store as it was when the approved ID is not in it, and tells the model so (2.4)", async () => {
+  it("leaves the store as it was when the approved ID is not in it, and tells the model so", async () => {
     const { store, contents } = recordingStore([TASK_A]);
     const before = contents();
     const model = scriptedModel([
@@ -1056,7 +1056,7 @@ describe("resume continues a paused run (4.1-4.7)", PER_TEST, () => {
     });
   });
 
-  it("gives the model only the fixed denial text, whatever the caller passes along (4.7, 10.8)", async () => {
+  it("gives the model only the fixed denial text, whatever the caller passes along", async () => {
     const { store, calls, contents } = recordingStore([TASK_A]);
     const before = contents();
     const model = scriptedModel([
@@ -1082,7 +1082,7 @@ describe("resume continues a paused run (4.1-4.7)", PER_TEST, () => {
   });
 });
 
-describe("the module does not use the deprecated step callback (plan C3)", PER_TEST, () => {
+describe("the module does not use the deprecated step callback", PER_TEST, () => {
   it("counts steps with onStepEnd and never names onStepFinish", () => {
     const source = readFileSync(join(REPO_ROOT, "src/lib/ai/agent.ts"), "utf8");
 

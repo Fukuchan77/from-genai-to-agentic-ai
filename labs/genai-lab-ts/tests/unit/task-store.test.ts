@@ -18,7 +18,7 @@ describe("createTaskStore: listing", { timeout: 1000 }, () => {
     expect(createTaskStore().list()).toEqual([]);
   });
 
-  it("gives the initial tasks sequential IDs in the order they were passed (2.7)", () => {
+  it("gives the initial tasks sequential IDs in the order they were passed", () => {
     const store = createTaskStore([WRITE_REPORT, BUY_MILK]);
 
     expect(store.list()).toEqual([
@@ -27,7 +27,7 @@ describe("createTaskStore: listing", { timeout: 1000 }, () => {
     ]);
   });
 
-  it("returns a copy: changing the returned array does not change the store (2.1)", () => {
+  it("returns a copy: changing the returned array does not change the store", () => {
     const store = createTaskStore([WRITE_REPORT]);
 
     // The type says readonly. This test changes the array at run time on purpose, to prove the store does not
@@ -39,7 +39,7 @@ describe("createTaskStore: listing", { timeout: 1000 }, () => {
     expect(store.list()).toEqual([{ id: "task-1", ...WRITE_REPORT }]);
   });
 
-  it("returns copies of the tasks too: changing a task in the copy does not change the store (2.1)", () => {
+  it("returns copies of the tasks too: changing a task in the copy does not change the store", () => {
     const store = createTaskStore([WRITE_REPORT]);
 
     const [copied] = store.list();
@@ -75,7 +75,7 @@ describe("createTaskStore: add", { timeout: 1000 }, () => {
     expect(store.list()).toEqual([{ id: "task-1", ...WRITE_REPORT }]);
   });
 
-  it("gives the next number after the initial tasks and returns the stored task (2.2)", () => {
+  it("gives the next number after the initial tasks and returns the stored task", () => {
     const store = createTaskStore([WRITE_REPORT, BUY_MILK]);
 
     const added = store.add(CALL_DENTIST);
@@ -88,7 +88,7 @@ describe("createTaskStore: add", { timeout: 1000 }, () => {
     ]);
   });
 
-  it("returns a copy: changing the returned task does not change the store, as with list (2.1, 2.2)", () => {
+  it("returns a copy: changing the returned task does not change the store, as with list", () => {
     const store = createTaskStore();
 
     const added = store.add(WRITE_REPORT);
@@ -98,7 +98,7 @@ describe("createTaskStore: add", { timeout: 1000 }, () => {
     expect(store.list()).toEqual([{ id: "task-1", ...WRITE_REPORT }]);
   });
 
-  it("keeps the title, the priority and the due date as given, including a null due date (2.2)", () => {
+  it("keeps the title, the priority and the due date as given, including a null due date", () => {
     const store = createTaskStore();
 
     expect(store.add(BUY_MILK)).toEqual({
@@ -109,7 +109,7 @@ describe("createTaskStore: add", { timeout: 1000 }, () => {
     });
   });
 
-  it("adds exactly one task per call (2.2)", () => {
+  it("adds exactly one task per call", () => {
     const store = createTaskStore([WRITE_REPORT]);
 
     store.add(BUY_MILK);
@@ -119,7 +119,7 @@ describe("createTaskStore: add", { timeout: 1000 }, () => {
 
   // A variable is not an object literal, so the compiler does not reject the extra keys: only the store's own
   // copying keeps them out. The agent path is guarded by a strict schema; this is the store's own guard.
-  it("takes the ID from its own counter and keeps only the four fields, whatever else the given object holds (2.2, 2.7)", () => {
+  it("takes the ID from its own counter and keeps only the four fields, whatever else the given object holds", () => {
     const smuggled = { ...BUY_MILK, id: "evil", extra: 1 };
     // The ID that the store will give next: a store that trusts the given ID would hand out a duplicate.
     const duplicating = { ...BUY_MILK, id: "task-1", extra: 2 };
@@ -144,7 +144,7 @@ describe("createTaskStore: add", { timeout: 1000 }, () => {
     ]);
   });
 
-  it("gives the initial tasks the same treatment: its own IDs and the four fields only (2.2, 2.7)", () => {
+  it("gives the initial tasks the same treatment: its own IDs and the four fields only", () => {
     const smuggled = { ...WRITE_REPORT, id: "evil", extra: 1 };
 
     const store = createTaskStore([smuggled]);
@@ -162,7 +162,7 @@ describe("createTaskStore: add", { timeout: 1000 }, () => {
 });
 
 describe("createTaskStore: remove", { timeout: 1000 }, () => {
-  it("removes exactly the task with the ID and returns it (2.3)", () => {
+  it("removes exactly the task with the ID and returns it", () => {
     const store = createTaskStore([WRITE_REPORT, BUY_MILK, CALL_DENTIST]);
 
     const removed = store.remove("task-2");
@@ -174,7 +174,7 @@ describe("createTaskStore: remove", { timeout: 1000 }, () => {
     ]);
   });
 
-  it("returns undefined for an unknown ID and leaves the store unchanged (2.4)", () => {
+  it("returns undefined for an unknown ID and leaves the store unchanged", () => {
     const store = createTaskStore([WRITE_REPORT, BUY_MILK]);
     const before = store.list();
 
@@ -182,7 +182,7 @@ describe("createTaskStore: remove", { timeout: 1000 }, () => {
     expect(store.list()).toEqual(before);
   });
 
-  it("returns undefined for an empty ID and for an ID that only looks like one (2.4)", () => {
+  it("returns undefined for an empty ID and for an ID that only looks like one", () => {
     const store = createTaskStore([WRITE_REPORT]);
 
     expect(store.remove("")).toBeUndefined();
@@ -192,7 +192,7 @@ describe("createTaskStore: remove", { timeout: 1000 }, () => {
     expect(store.list()).toEqual([{ id: "task-1", ...WRITE_REPORT }]);
   });
 
-  it("removes a task only once: a second remove of the same ID finds nothing (2.3, 2.4)", () => {
+  it("removes a task only once: a second remove of the same ID finds nothing", () => {
     const store = createTaskStore([WRITE_REPORT, BUY_MILK]);
 
     expect(store.remove("task-1")).toEqual({ id: "task-1", ...WRITE_REPORT });
@@ -202,7 +202,7 @@ describe("createTaskStore: remove", { timeout: 1000 }, () => {
 });
 
 describe("createTaskStore: sequential IDs", { timeout: 1000 }, () => {
-  it("does not reuse the ID of the last task that was removed (2.7)", () => {
+  it("does not reuse the ID of the last task that was removed", () => {
     const store = createTaskStore([WRITE_REPORT, BUY_MILK]);
 
     store.remove("task-2");
@@ -212,7 +212,7 @@ describe("createTaskStore: sequential IDs", { timeout: 1000 }, () => {
     expect(store.list().map((task) => task.id)).toEqual(["task-1", "task-3"]);
   });
 
-  it("does not reuse the ID of a task that was removed from the middle (2.7)", () => {
+  it("does not reuse the ID of a task that was removed from the middle", () => {
     const store = createTaskStore([WRITE_REPORT, BUY_MILK, CALL_DENTIST]);
 
     store.remove("task-2");
@@ -222,7 +222,7 @@ describe("createTaskStore: sequential IDs", { timeout: 1000 }, () => {
     expect(store.list().map((task) => task.id)).toEqual(["task-1", "task-3", "task-4"]);
   });
 
-  it("does not reuse an ID after the store has been emptied (2.7)", () => {
+  it("does not reuse an ID after the store has been emptied", () => {
     const store = createTaskStore();
 
     store.add(WRITE_REPORT);
@@ -231,7 +231,7 @@ describe("createTaskStore: sequential IDs", { timeout: 1000 }, () => {
     expect(store.add(BUY_MILK).id).toBe("task-2");
   });
 
-  it("does not use up a number for a remove that found nothing (2.4, 2.7)", () => {
+  it("does not use up a number for a remove that found nothing", () => {
     const store = createTaskStore([WRITE_REPORT]);
 
     store.remove("task-99");
@@ -239,7 +239,7 @@ describe("createTaskStore: sequential IDs", { timeout: 1000 }, () => {
     expect(store.add(BUY_MILK).id).toBe("task-2");
   });
 
-  it("gives the same IDs to the same tasks when the same operations run in the same order (2.7)", () => {
+  it("gives the same IDs to the same tasks when the same operations run in the same order", () => {
     function run(): readonly { id: string; title: string }[] {
       const store = createTaskStore([WRITE_REPORT]);
       store.add(BUY_MILK);

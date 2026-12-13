@@ -17,7 +17,7 @@ import {
 //                    report also cites 2412.99999, which no search returned, so the citation check
 //                    has something to remove.
 //   partial-failure  search, reading, market, then the report. The reading sub-agent ends with an
-//                    empty answer, so the report names the gap (Req 4.6).
+//                    empty answer, so the report names the gap.
 
 /** Themes that the scenarios below answer; the UI offers them as input examples in `mock`. */
 export const M3_4_SAMPLE_THEMES = Object.freeze({

@@ -13,7 +13,7 @@ import {
 import { ConfigError } from "../config/load";
 import type { McpClientTool } from "./allow-list";
 
-/** The key under `_meta` of a failed tool result that carries `{ kind, code }` (CL-24). */
+/** The key under `_meta` of a failed tool result that carries `{ kind, code }`. */
 export const MCP_ERROR_META_KEY = "agentic-ai/error";
 
 /** The most characters of one tool result the model receives. */
@@ -80,7 +80,7 @@ function recoverableMeta(result: Record<string, unknown>): boolean {
 }
 
 /**
- * Decides what a tool result means (CL-24). Only a server the platform trusts can end the run, and
+ * Decides what a tool result means. Only a server the platform trusts can end the run, and
  * only with a code from the closed vocabulary; the learner's message comes from the client's own
  * configuration. Nothing of an untrusted server's text reaches a message.
  */
@@ -124,7 +124,7 @@ export function classifyMcpToolResult(
 export interface AdaptMcpToolOptions {
 	readonly serverId: string;
 	readonly risk: ToolRisk;
-	/** The effective description: the configured override, or else the server's own (CL-25). */
+	/** The effective description: the configured override, or else the server's own. */
 	readonly description: string;
 	readonly trustErrorMeta: boolean;
 	readonly learnerMessageFor?: LearnerMessageFor | undefined;
@@ -148,8 +148,8 @@ function httpStatus(error: unknown): number | undefined {
 
 /**
  * Turns an MCP client tool into the same kind of tool `defineAciTool` makes, so `buildToolSet` and
- * the fatal latch treat it like any other (Req 1.1, 1.11, 1.16). A tool whose effective description
- * does not satisfy the CL-18 form is not adapted; `reason` says why (CL-25).
+ * the fatal latch treat it like any other. A tool whose effective description
+ * does not satisfy the ACI description form is not adapted; `reason` says why.
  */
 export function adaptMcpTool(
 	name: string,

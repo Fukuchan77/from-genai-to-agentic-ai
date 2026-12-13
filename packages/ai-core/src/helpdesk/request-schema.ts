@@ -22,8 +22,8 @@ const inquirySchema = z
 	.refine((inquiry) => inquiry.trim() !== "", { error: "問い合わせを入力してください。" });
 
 /**
- * The body of `POST /api/helpdesk` (plan "HTTP API"). `maxSteps` is the step limit of the run
- * (CL-14); without it the run uses `DEFAULT_HELPDESK.maxSteps`.
+ * The body of `POST /api/helpdesk` (plan "HTTP API"). `maxSteps` is the step limit of the run;
+ *without it the run uses `DEFAULT_HELPDESK.maxSteps`.
  */
 export const helpdeskRequestSchema = z.strictObject({
 	inquiry: inquirySchema,

@@ -18,7 +18,7 @@ export interface Recommendation {
 
 export interface RecommendResult {
 	readonly items: readonly Recommendation[];
-	/** Ids the model returned that the catalog does not have (CL-15). Repeats count once. */
+	/** Ids the model returned that the catalog does not have. Repeats count once. */
 	readonly dropped: number;
 	/** The model's overall comment, or a fixed explanation when `items` is empty. */
 	readonly reason?: string;
@@ -42,7 +42,7 @@ export const NO_VALID_RECOMMENDATION_REASON =
 	"カタログに存在する商品を選べなかったため、おすすめはありません。";
 export const NO_MATCH_REASON = "ご希望に合う商品がカタログに見つかりませんでした。";
 
-/** The fixed sentence the code appends to the reason of a product above the budget (Req 6.5). */
+/** The fixed sentence the code appends to the reason of a product above the budget. */
 export function overBudgetNote(budgetYen: number): string {
 	return `予算（${budgetYen}円）を超えます`;
 }
@@ -103,7 +103,7 @@ function promptOf(params: RecommendParams, products: readonly Product[]): string
 }
 
 /**
- * Recommends products from the catalog only (Req 6.4, 6.5, CL-15). The model sees the catalog and
+ * Recommends products from the catalog only. The model sees the catalog and
  * returns ids with reasons; each id is then verified with `catalog.has` before anything is shown.
  * An id the catalog does not have (or cannot describe) is removed and counted in `dropped`; a
  * repeated id is collapsed. Name and price are read from the catalog, and a product above the

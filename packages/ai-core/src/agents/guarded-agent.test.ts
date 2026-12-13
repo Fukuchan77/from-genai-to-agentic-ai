@@ -882,7 +882,7 @@ describe("createGuardedAgent: provider options", () => {
 		});
 	}
 
-	it("passes providerOptions to the LLM call of every step (plan C8)", async () => {
+	it("passes providerOptions to the LLM call of every step", async () => {
 		const clock = createFakeClock();
 		const model = recordingChatModel();
 		const providerOptions = { ollama: { options: { num_ctx: 32_768 } } };

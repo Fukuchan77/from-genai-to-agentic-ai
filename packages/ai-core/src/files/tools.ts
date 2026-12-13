@@ -46,10 +46,10 @@ function toAciTool(operation: FileOperation): AnyAciTool {
 }
 
 /**
- * The file tools of module 3-1 as ACI tools (Req 1.4–1.6, 1.12, 1.13). A relative path or a missing
+ * The file tools of module 3-1 as ACI tools. A relative path or a missing
  * file is a recoverable error with a fix guide; a path that leaves the allowed root is fatal and trips
- * the run's latch (CL-1, C2). `writeFile` (`write`) and `deleteFile` (`destructive`) are defined for the
- * MCP server to expose; `buildToolSet` refuses them for an agent until the approval gate exists (Req 1.17).
+ * the run's latch. `writeFile` (`write`) and `deleteFile` (`destructive`) are defined for the
+ * MCP server to expose; `buildToolSet` refuses them for an agent until the approval gate exists.
  */
 export function createFileTools(options: CreateFileToolsOptions): readonly AnyAciTool[] {
 	return createFileOperations({

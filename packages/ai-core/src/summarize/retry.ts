@@ -1,6 +1,6 @@
 import { SummaryValidationError } from "./errors";
 
-/** Regenerations allowed after the first attempt fails schema validation (Req 4.4). */
+/** Regenerations allowed after the first attempt fails schema validation. */
 export const MAX_REGENERATIONS = 2;
 
 export type AttemptOutcome<T> =

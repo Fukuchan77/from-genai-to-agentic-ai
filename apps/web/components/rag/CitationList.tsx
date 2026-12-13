@@ -21,7 +21,7 @@ function describeLocator(locator: CitationLocator): string {
 }
 
 /**
- * The citation cards (plan C14). The server decided which chunks were cited and which footnotes
+ * The citation cards. The server decided which chunks were cited and which footnotes
  * had to go; this only shows that outcome. Each card is a focus target (`tabindex="-1"`) so a
  * footnote link can move the keyboard focus onto it.
  */

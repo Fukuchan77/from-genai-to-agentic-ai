@@ -322,7 +322,7 @@ class Registry implements McpRegistry {
 			state.status = { ...state.status, tools: statuses };
 			configured += statuses.filter((tool) => tool.registered).length;
 		}
-		// Req 1.15: a configuration over the limit is refused when it is built, not per request.
+		// A configuration over the limit is refused when it is built, not per request.
 		if (configured > this.#maxTools) {
 			throw new ConfigError(
 				`設定された MCP ツールが ${this.#maxTools} 個を超えます（${configured} 個）。サーバーの許可リストを絞ってください。`,
@@ -372,7 +372,7 @@ class Registry implements McpRegistry {
 		return tools;
 	}
 
-	/** A call that failed because the connection is gone: the server leaves the registry (Req 1.10). */
+	/** A call that failed because the connection is gone: the server leaves the registry. */
 	#onCallError(state: ServerState): (error: unknown) => unknown {
 		return (error) => {
 			if (!isDisconnectError(error)) return undefined;
@@ -413,7 +413,7 @@ class Registry implements McpRegistry {
 
 /**
  * Connects to every configured server at once. A server that cannot be reached is recorded as
- * `unavailable` with a reason and does not affect the others (Req 1.10); only an abort by the caller
+ * `unavailable` with a reason and does not affect the others; only an abort by the caller
  * rejects, after the clients opened so far are closed.
  */
 export async function connectMcpServers(

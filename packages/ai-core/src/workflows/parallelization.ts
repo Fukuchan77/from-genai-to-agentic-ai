@@ -44,9 +44,9 @@ export interface ParallelSectionsParams<S extends NamedSection, R> {
 }
 
 /**
- * Sectioning (Req 3.5): runs every section in parallel and returns all results in section order.
+ * Sectioning: runs every section in parallel and returns all results in section order.
  * One failing section aborts the rest and fails with a `WorkflowStepError` naming it. The section
- * count is capped by `maxSections` (CL-3).
+ * count is capped by `maxSections`.
  */
 export async function parallelSections<S extends NamedSection, R>(
 	params: ParallelSectionsParams<S, R>,
@@ -94,7 +94,7 @@ export interface ParallelVoteParams<T> {
 }
 
 /**
- * Voting (Req 3.6): runs the same task `votes` times in parallel and counts the normalized
+ * Voting: runs the same task `votes` times in parallel and counts the normalized
  * ballots. The conclusion is the label with strictly the most votes. When the top count is shared
  * the result is a `tie` with no conclusion; no label is picked.
  */

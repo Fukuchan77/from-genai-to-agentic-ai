@@ -1,10 +1,10 @@
 # Phase 2 発展編: モダン RAG と決定論的ワークフローパターン
 
-Phase 2 はマイルストーン 2（M2）で提供します。要件は [spec 002](../../specs/002-rag-and-workflows/spec.md)、学習設計は [curriculum の Phase 2](../../specs/curriculum/phase-2.md) にあります。
+Phase 2 はマイルストーン 2（M2）で提供します。要件は、学習設計は [curriculum の Phase 2](../../specs/curriculum/phase-2.md) にあります。
 
 ## 扱う成熟度の水準
 
-IBM の3段階成熟度モデル（Generative AI / AI Agents / Agentic AI）のうち、Phase 2 は次の水準を扱います（Req 7.7）。
+IBM の3段階成熟度モデル（Generative AI / AI Agents / Agentic AI）のうち、Phase 2 は次の水準を扱います。
 
 | 水準 | Phase 2 での扱い |
 |---|---|

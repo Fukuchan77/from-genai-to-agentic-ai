@@ -22,7 +22,7 @@ const themeSchema = z
 
 /**
  * The body of `POST /api/research` (plan "HTTP API"). `maxSubagentCalls` is the limit on the
- * Supervisor's sub-agent calls (Req 4.8); without it the run uses `DEFAULT_RESEARCH`.
+ * Supervisor's sub-agent calls; without it the run uses `DEFAULT_RESEARCH`.
  */
 export const researchRequestSchema = z.strictObject({
 	theme: themeSchema,

@@ -31,8 +31,7 @@ import {
 } from "./helpers/sandbox";
 
 /**
- * Static checks of the `hello` task and `scripts/hello.ts` (spec 002, 5.3, 5.7, 5.8, 5.9; spec 006, 3.3, 4.2,
- * 4.4 to 4.7). The script is only read as text or as a syntax tree: it is never imported or run here, because a
+ * Static checks of the `hello` task and `scripts/hello.ts`. The script is only read as text or as a syntax tree: it is never imported or run here, because a
  * call needs a model. What it does with an invalid setting is run as a child process in
  * `model-choice.test.ts`, and its behavior with a model is measured by hand.
  */
@@ -634,7 +633,7 @@ describe("hello task", { timeout: 120_000 }, () => {
     expect(description, "the description of the hello task").toContain("AI_MODEL");
   });
 
-  it("has a description (5.8)", () => {
+  it("has a description", () => {
     const result = runCommand([resolveTool("mise"), "tasks", "ls", "--json"]);
     expectGateSuccess(result);
     const tasks: unknown = JSON.parse(result.stdout);
@@ -646,7 +645,7 @@ describe("hello task", { timeout: 120_000 }, () => {
     expect(typeof hello?.description === "string" && hello.description.trim() !== "").toBe(true);
   });
 
-  it.each(["verify", "security"])("is not reached from the %s task (5.9)", (name) => {
+  it.each(["verify", "security"])("is not reached from the %s task", (name) => {
     const { tasks, commands } = reach(name);
 
     expect([...tasks]).not.toContain("hello");
@@ -655,7 +654,7 @@ describe("hello task", { timeout: 120_000 }, () => {
     }
   });
 
-  it("is not referenced by the git hooks or the CI workflows (5.9)", () => {
+  it("is not referenced by the git hooks or the CI workflows", () => {
     const files = automationFiles();
     expect(
       files.map((entry) => entry.path),
@@ -670,16 +669,16 @@ describe("hello task", { timeout: 120_000 }, () => {
   });
 });
 
-describe("scripts/hello.ts, read as text only (5.3, 5.7, 6.8)", () => {
+describe("scripts/hello.ts, read as text only", () => {
   /** The source without comments, so that a word in a comment cannot satisfy or break a check. */
   const code = () => stripComments(readText("scripts/hello.ts"));
 
-  it("does not read environment variables (5.7)", () => {
+  it("does not read environment variables", () => {
     expect(code()).not.toContain("process.env");
     expect(code()).not.toContain("import.meta.env");
   });
 
-  it("calls callModel in exactly one place, with all five settings written out (5.3)", () => {
+  it("calls callModel in exactly one place, with all five settings written out", () => {
     const text = code();
     const calls = [...text.matchAll(/\bcallModel\(/g)];
     expect(calls, "callModel( must appear once, outside comments").toHaveLength(1);
@@ -693,11 +692,11 @@ describe("scripts/hello.ts, read as text only (5.3, 5.7, 6.8)", () => {
     }
   });
 
-  it("never reads the message of an error to decide what to print (5.6)", () => {
+  it("never reads the message of an error to decide what to print", () => {
     expect(code()).not.toMatch(/\.message\b/);
   });
 
-  it("explain() and every output are made only of allowed values, and none copies the prompt (5.6, 5.7)", () => {
+  it("explain() and every output are made only of allowed values, and none copies the prompt", () => {
     expect(explainLeaks(readText("scripts/hello.ts"))).toEqual([]);
   });
 });
@@ -718,14 +717,14 @@ describe("scripts/hello.ts takes its model from chooseModel (006: 3.3, 3.4, 4.2,
     ]);
   });
 
-  it("does not use ollama.ts, and names no Ollama model, command or guidance (4.2, 4.6)", () => {
+  it("does not use ollama.ts, and names no Ollama model, command or guidance", () => {
     // The model comes from model.ts, and the guidance from connectionHelp: the script itself says nothing about Ollama.
     expect(code()).not.toMatch(/ollama/i);
     expect(code()).not.toContain("PULL_COMMAND");
     expect(code()).not.toContain("MODEL_ID");
   });
 
-  it("calls chooseModel once, with selectModelFromEnv and the console, before the model is called (3.3, 4.5)", () => {
+  it("calls chooseModel once, with selectModelFromEnv and the console, before the model is called", () => {
     const text = code();
     expect(text.match(/\bchooseModel\(/g), "chooseModel( must appear once").toHaveLength(1);
     const args = argumentsAfter(text, "chooseModel(");
@@ -738,7 +737,7 @@ describe("scripts/hello.ts takes its model from chooseModel (006: 3.3, 3.4, 4.2,
     );
   });
 
-  it("gives the chosen model to callModel, and only when a model was chosen (3.4, 4.2)", () => {
+  it("gives the chosen model to callModel, and only when a model was chosen", () => {
     const text = code();
     expect(text).toMatch(/\bcallModel\(\s*selected\.model\b/);
 
@@ -760,7 +759,7 @@ describe("scripts/hello.ts takes its model from chooseModel (006: 3.3, 3.4, 4.2,
     ).toBeGreaterThan(branchEnd);
   });
 
-  it("takes the guidance for a failed call from connectionHelp, for the chosen provider (4.6, 4.7)", () => {
+  it("takes the guidance for a failed call from connectionHelp, for the chosen provider", () => {
     const text = code();
     expect(text).toMatch(/\bconnectionHelp\(\s*selected\s*,/);
     expect(blockAfter(text, "function explain(")).toContain("connectionHelp(");
@@ -813,7 +812,7 @@ function explainSource(body: string, parts: { header?: string; tail?: string } =
 // The check above reads the syntax tree. These bodies are what it must refuse, each for its own named reason: every
 // one could print the message, the request body, or the prompt of a provider error. Without the reasons, a rule
 // could be deleted and the snippet would still fail for another one.
-describe("the explain() check refuses leaks (5.7, 6.7)", () => {
+describe("the explain() check refuses leaks", () => {
   it.each([
     ["String(error.cause)", "return String(error.cause);", "name not allowed: String"],
     [

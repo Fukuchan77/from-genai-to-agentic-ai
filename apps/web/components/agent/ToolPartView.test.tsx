@@ -48,7 +48,7 @@ describe("ToolPartView", () => {
 		expect(container.querySelector("pre")?.textContent).toContain('"city": "Tokyo"');
 	});
 
-	it("renders the registered card for a successful result and offers the raw JSON (Req 5.5)", () => {
+	it("renders the registered card for a successful result and offers the raw JSON", () => {
 		const { container } = render(
 			<ToolPartView
 				part={{
@@ -126,7 +126,7 @@ describe("ToolPartView", () => {
 		expect(screen.getByText(/予期しないエラー/u)).toBeTruthy();
 	});
 
-	it("shows raw JSON for a tool without a registered renderer (Req 5.5)", () => {
+	it("shows raw JSON for a tool without a registered renderer", () => {
 		const { container } = render(
 			<ToolPartView
 				part={{

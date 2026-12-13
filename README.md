@@ -16,7 +16,7 @@
 ## 現在の状態
 
 2026-12-06 時点で、Phase 1〜3(モジュール 1-0〜3-6、マイルストーン M1〜M3)の解説とリファレンス実装がそろっています。
-Phase 4(モジュール 4-1〜4-5、M4)は仕様(`specs/004-harness-evals-safety/`)のみで、解説は未提供です。
+Phase 4(モジュール 4-1〜4-5、M4)は仕様のみで、解説は未提供です。
 pnpm workspaces + Turborepo のモノレポで、`apps/web`、`packages/ai-core`、`packages/eval-suite` があります。
 
 ## 学習の始め方
@@ -31,7 +31,7 @@ pnpm workspaces + Turborepo のモノレポで、`apps/web`、`packages/ai-core`
 
 確定済みの要件・設計・カリキュラムは次を参照してください。
 
-- `specs/001-agentic-ai-platform/`〜`specs/004-harness-evals-safety/`: マイルストーンごとの要件、設計、タスク
+- 〜: マイルストーンごとの要件、設計、タスク
 - `specs/curriculum/`: 4フェーズ・19モジュールのカリキュラム
 - `.sdd/memory/constitution.md`: 変更できない開発原則
 

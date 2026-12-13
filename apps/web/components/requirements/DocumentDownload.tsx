@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
 
-/** The `data-requirements-judgement` payload: one round's sufficiency verdict (Req 5.4). */
+/** The `data-requirements-judgement` payload: one round's sufficiency verdict. */
 export interface RequirementsJudgement {
 	readonly round: number;
 	readonly sufficient: boolean;
@@ -32,7 +32,7 @@ function describeVerdict(judgement: RequirementsJudgement): string {
 }
 
 /**
- * The sufficiency verdict and the requirements.md download (Req 5.4, 5.7, plan C14). The server
+ * The sufficiency verdict and the requirements.md download. The server
  * judges and builds the document; this shows the verdict, and offers the download only once the
  * document exists, so the disabled state is a real `disabled` button, not a link that would 409.
  */

@@ -88,7 +88,7 @@ afterEach(() => {
 });
 
 describe(
-  "chat rate limiting (429) and spoofing resistance (2.7, 2.8, 2.9, 8.1)",
+  "chat rate limiting (429) and spoofing resistance",
   PER_TEST_TIMEOUT,
   () => {
     it("returns 429 with Retry-After and fixed JSON body without calling model or logging", async () => {
@@ -127,7 +127,7 @@ describe(
       expect(model.doStreamCalls).toHaveLength(2);
     });
 
-    it("ignores X-Forwarded-For and X-Real-IP headers and uses a single default bucket (2.8)", async () => {
+    it("ignores X-Forwarded-For and X-Real-IP headers and uses a single default bucket", async () => {
       const limiter = createRateLimiter({ maxRequests: 2, windowMs: 60_000, now: () => 0 });
       const model = mockModel();
       const logged = captureConsole();
@@ -175,7 +175,7 @@ describe(
 );
 
 describe(
-  "chat body size limit (413) and stream read errors (3.1 to 3.5, 4.6, 8.2)",
+  "chat body size limit (413) and stream read errors",
   PER_TEST_TIMEOUT,
   () => {
     function freshOptions() {
@@ -312,7 +312,7 @@ describe(
 );
 
 describe(
-  "chat count and character limits (400) and precedence (4.1 to 4.7, 8.3, 8.4)",
+  "chat count and character limits (400) and precedence",
   PER_TEST_TIMEOUT,
   () => {
     function freshOptions() {
@@ -466,7 +466,7 @@ describe(
       });
     });
 
-    it("enforces rejection order: 429 takes priority over 413 and 400; 413 takes priority over 400 (3.5, 4.6)", async () => {
+    it("enforces rejection order: 429 takes priority over 413 and 400; 413 takes priority over 400", async () => {
       const model = mockModel();
       const logged = captureConsole();
 

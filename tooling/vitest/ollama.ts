@@ -1,4 +1,4 @@
-// Shared Ollama endpoint rules for the hermetic guard and the local global setup (plan C18).
+// Shared Ollama endpoint rules for the hermetic guard and the local global setup.
 
 /** Plan default for `OLLAMA_BASE_URL` (env var table). The only definition in the tooling. */
 export const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434";

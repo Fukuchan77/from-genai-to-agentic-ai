@@ -19,7 +19,7 @@ import {
 	type TraceBuilder,
 } from "./trace";
 
-// The retrieval pipeline (plan C7). This file owns the order of the stages and the "no evidence"
+// The retrieval pipeline. This file owns the order of the stages and the "no evidence"
 // decision; SQL lives in the store and the pure ranking maths in `rrf.ts`.
 
 export interface RetrievalDeps {
@@ -42,7 +42,7 @@ export interface RunRetrievalParams {
 	readonly onStage?: (event: StageEvent) => void;
 	/**
 	 * Called with the trace so far each time a stage finishes or is skipped, so a caller can show
-	 * the intermediate results while retrieval is still running (Req 2.11).
+	 * the intermediate results while retrieval is still running.
 	 */
 	readonly onTrace?: (trace: RetrievalTrace) => void;
 	readonly signal?: AbortSignal;
@@ -53,7 +53,7 @@ export interface RetrievalResult {
 	readonly chunks: ScoredChunk[];
 	readonly trace: RetrievalTrace;
 	readonly usage: StructuredUsage;
-	/** True when no vector candidate reached the threshold (CL-1). */
+	/** True when no vector candidate reached the threshold. */
 	readonly noEvidence: boolean;
 }
 
@@ -132,7 +132,7 @@ export async function runRetrieval(params: RunRetrievalParams): Promise<Retrieva
 	}
 	const search = await searchAll({ queries, settings, deps, trace, signal });
 	if (!search.vectorHit) {
-		// CL-1: only the vector search decides "no evidence"; full-text hits never rescue it.
+		// Only the vector search decides "no evidence"; full-text hits never rescue it.
 		trace.skip("fusion", NO_EVIDENCE);
 		trace.setRerank(rerankWithoutEvidence(settings, deps));
 		trace.skip("rerank", NO_EVIDENCE);
@@ -251,7 +251,7 @@ function rerankWithoutEvidence(settings: RetrievalSettings, deps: RetrievalDeps)
 
 /**
  * Re-scores the fused candidates. A missing provider or a failing call never stops the answer:
- * the fused order is kept and the reason is recorded (Req 2.6, CL-11). An abort is not a failure.
+ * the fused order is kept and the reason is recorded. An abort is not a failure.
  */
 async function rerankCandidates(params: {
 	readonly question: string;

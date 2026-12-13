@@ -57,7 +57,7 @@ export interface SeedMarketingResult {
 }
 
 /**
- * Seeds the product catalog and the council personas (Req 6.6). Each fixture row is upserted by id,
+ * Seeds the product catalog and the council personas. Each fixture row is upserted by id,
  * so the fixtures stay the source of truth and running it again adds no rows. Rows that are not in
  * the fixtures are kept unless `reset` is set, which empties only the `marketing_*` tables.
  */

@@ -92,7 +92,7 @@ function locatorOf(chunk: KnowledgeSearchHit["chunk"]): SearchResultLocator {
 }
 
 /**
- * Knowledge-base search for the agentic RAG route (plan C9). The search and the label numbering
+ * Knowledge-base search for the agentic RAG route. The search and the label numbering
  * are injected: `aci/` never imports `rag/` (the route wires `createKnowledgeSearcher` and
  * `createCitationRegistry` in). A search failure becomes a tool result, so the agent loop goes on.
  */

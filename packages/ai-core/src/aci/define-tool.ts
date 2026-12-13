@@ -93,7 +93,7 @@ function isPositiveInteger(value: number): boolean {
 	return Number.isSafeInteger(value) && value > 0;
 }
 
-/** A tool's own limit can only shorten the configured limit (Req 6.4). */
+/** A tool's own limit can only shorten the configured limit. */
 export function effectiveToolTimeoutMs(
 	definitionTimeoutMs: number | undefined,
 	runtimeTimeoutMs: number,
@@ -129,7 +129,7 @@ function assertValidDefinition<INPUT, OUTPUT>(definition: AciToolDefinition<INPU
 /**
  * The AI SDK's own JSON Schema for the Zod schema (so the request sent to the model, and every
  * recorded cassette key, is unchanged), with a validation failure that carries the fix guide
- * instead of Zod's raw issue dump (CL-2). The SDK still prefixes `Invalid input for tool <name>:`.
+ * instead of Zod's raw issue dump. The SDK still prefixes `Invalid input for tool <name>:`.
  */
 function guidedInputSchema<INPUT>(inputSchema: z.ZodType<INPUT>) {
 	const base = zodSchema(inputSchema);

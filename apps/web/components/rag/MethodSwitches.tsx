@@ -82,7 +82,7 @@ function Switch({ label, hint, checked, disabled, onToggle, note }: SwitchProps)
 }
 
 /**
- * The method switches and the two retrieval numbers (plan C14, Req 2.7). A text field that holds a
+ * The method switches and the two retrieval numbers. A text field that holds a
  * value outside the range is flagged and never reaches `onChange`, so a request built from `value`
  * is always one the server accepts. With Agentic RAG on, the agent chooses how to search, so the
  * fixed-pipeline settings are turned off.

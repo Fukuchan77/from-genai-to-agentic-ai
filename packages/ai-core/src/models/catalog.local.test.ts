@@ -1,4 +1,4 @@
-// Local-only check (Req 1.13, 1.14, 2.3): the catalog's default `local` models, resolved through
+// Local-only check: the catalog's default `local` models, resolved through
 // the gateway, really answer with a tool call and with schema-valid structured output on Ollama.
 // Without a reachable Ollama (or outside `mise run test:local`) every test is reported as skipped
 // with the reason from the local global setup, and is never counted as passed.

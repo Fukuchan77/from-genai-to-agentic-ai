@@ -304,7 +304,7 @@ export interface ModelTier {
 }
 
 /**
- * Light and capable chat models per run mode and provider, for routing by difficulty (CL-10).
+ * Light and capable chat models per run mode and provider, for routing by difficulty.
  * The live catalog has one chat model per provider, so both tiers are the same model there.
  */
 export const MODEL_TIERS = {

@@ -11,7 +11,7 @@ import {
   runCommand,
 } from "./helpers/sandbox";
 
-describe("model allowlist shape (6.1)", () => {
+describe("model allowlist shape", () => {
   it("lists exactly the four providers", () => {
     expect([...PROVIDERS].sort()).toEqual(["anthropic", "google", "ollama", "openai"]);
   });
@@ -86,7 +86,7 @@ function expectUsageOrEnvironmentError(result: ReturnType<typeof cli>, output: s
 }
 
 describe("check:model-ids", { timeout: 120_000 }, () => {
-  describe("clean input (6.7, 9.4)", () => {
+  describe("clean input", () => {
     it("exits 0 and reports how many files were scanned", () => {
       const dir = repoWith({
         "src/clean.ts": "export const answer = 42;\n",
@@ -97,7 +97,7 @@ describe("check:model-ids", { timeout: 120_000 }, () => {
     });
   });
 
-  describe("an allowlisted ID in each kind of scan target (6.3, 6.5)", () => {
+  describe("an allowlisted ID in each kind of scan target", () => {
     const TARGETS = [
       "src/feature.ts",
       "scripts/tool.mjs",
@@ -146,7 +146,7 @@ describe("check:model-ids", { timeout: 120_000 }, () => {
     });
   });
 
-  describe("IDs that are not in the allowlist but follow a provider's naming (6.4)", () => {
+  describe("IDs that are not in the allowlist but follow a provider's naming", () => {
     const SAMPLES: ReadonlyArray<{ provider: string; match: string }> = [
       { provider: "openai", match: join_("gpt", "-77-test") },
       { provider: "openai", match: join_("gpt", "-oss-77b") },
@@ -189,12 +189,12 @@ describe("check:model-ids", { timeout: 120_000 }, () => {
   });
 
   describe("excluded and out-of-scope files", () => {
-    it("ignores the allowlist file itself (6.1)", () => {
+    it("ignores the allowlist file itself", () => {
       const dir = repoWith({});
       expectNoFindings(cli(["--root", dir]), 0);
     });
 
-    it("ignores tests/fixtures/** (6.6)", () => {
+    it("ignores tests/fixtures/**", () => {
       const dir = repoWith({ "tests/fixtures/data.ts": `export const id = "${KNOWN_ID}";\n` });
       expectNoFindings(cli(["--root", dir]), 0);
     });
@@ -226,7 +226,7 @@ describe("check:model-ids", { timeout: 120_000 }, () => {
     });
   });
 
-  describe("usage and environment errors exit with 2, never 0 (9.4)", () => {
+  describe("usage and environment errors exit with 2, never 0", () => {
     it("rejects an unknown argument", () => {
       expectUsageOrEnvironmentError(cli(["--bogus"]), /usage:/);
     });

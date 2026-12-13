@@ -108,7 +108,7 @@ describe("defineAciTool", () => {
 		});
 		expect(converted.description).toBe(echo.description);
 		expect(echo.description).toContain("Echoes the text.");
-		// The schema is wrapped to give the model a fix guide (CL-2) but sends the same JSON Schema,
+		// The schema is wrapped to give the model a fix guide but sends the same JSON Schema,
 		// so recorded cassette keys do not change.
 		expect(asSchema(converted.inputSchema).jsonSchema).toEqual(asSchema(echoSchema).jsonSchema);
 		expect(echo.inputSchema).toBe(echoSchema);
@@ -333,7 +333,7 @@ describe("defineAciTool", () => {
 	);
 });
 
-describe("defineAciTool: description check (CL-18)", () => {
+describe("defineAciTool: description check", () => {
 	function define(overrides: { description: string; inputSchema?: z.ZodType<{ text: string }> }) {
 		return defineAciTool({
 			name: "checked",
@@ -420,7 +420,7 @@ describe("defineAciTool: description check (CL-18)", () => {
 	});
 });
 
-describe("defineAciTool: input fix guide (CL-2)", () => {
+describe("defineAciTool: input fix guide", () => {
 	it("does not run the tool body for an invalid input and shows the model a fix guide", async () => {
 		let bodyRuns = 0;
 		const guarded = defineAciTool({
@@ -485,7 +485,7 @@ describe("defineAciTool: input fix guide (CL-2)", () => {
 	});
 });
 
-describe("defineAciTool with an external JSON Schema (003 CL-25)", () => {
+describe("defineAciTool with an external JSON Schema", () => {
 	const external = {
 		type: "object",
 		properties: { owner: { type: "string", description: "リポジトリの所有者" } },

@@ -39,7 +39,7 @@ describe("static analysis: tsc", { timeout: 120_000 }, () => {
       cwd: dir,
     });
 
-  it("fails on a type error in src/ and in tests/ and names both files (2.5)", () => {
+  it("fails on a type error in src/ and in tests/ and names both files", () => {
     const dir = populateSandbox(createTempGitRepo(), ["tsconfig.json", ".gitignore"]);
     writeFiles(dir, {
       "src/bad-source.ts": 'export const n: number = "not a number";\n',
@@ -53,7 +53,7 @@ describe("static analysis: tsc", { timeout: 120_000 }, () => {
     expect(output).toContain("tests/e2e/bad-e2e.spec.ts");
   });
 
-  it("rejects an implicit any, which only strict mode catches (2.3)", () => {
+  it("rejects an implicit any, which only strict mode catches", () => {
     const dir = populateSandbox(createTempGitRepo(), ["tsconfig.json", ".gitignore"]);
     writeFiles(dir, {
       "src/implicit-any.ts": "export function f(x) { return x; }\n",
@@ -76,7 +76,7 @@ describe("static analysis: Biome", { timeout: 120_000 }, () => {
   const biome = (dir: string) => runCommand([resolveTool("biome"), "check", "."], { cwd: dir });
   const sandbox = () => populateSandbox(createTempGitRepo(), ["biome.json", ".gitignore"]);
 
-  it("fails on explicit any, unused variables and unused imports, naming each rule (2.4)", () => {
+  it("fails on explicit any, unused variables and unused imports, naming each rule", () => {
     const dir = sandbox();
     writeFiles(dir, {
       "src/explicit-any.ts": "export const a: any = 1;\n",
@@ -91,7 +91,7 @@ describe("static analysis: Biome", { timeout: 120_000 }, () => {
     expect(output).toContain("noUnusedImports");
   });
 
-  it("fails on it.skip, describe.skip and test.skip inside a test body (3.8, 3.9)", () => {
+  it("fails on it.skip, describe.skip and test.skip inside a test body", () => {
     const dir = sandbox();
     writeFiles(dir, {
       "tests/unit/it-skip.test.ts": 'import { it } from "vitest";\n\nit.skip("later", () => {});\n',
@@ -108,7 +108,7 @@ describe("static analysis: Biome", { timeout: 120_000 }, () => {
     expect(output).toContain("tests/e2e/body-skip.spec.ts");
   });
 
-  it("does not flag it.todo or test.info().skip: the execution-count reporters stop those (3.8, 3.9)", () => {
+  it("does not flag it.todo or test.info().skip: the execution-count reporters stop those", () => {
     const dir = sandbox();
     writeFiles(dir, {
       "tests/unit/todo.test.ts": 'import { it } from "vitest";\n\nit.todo("later");\n',

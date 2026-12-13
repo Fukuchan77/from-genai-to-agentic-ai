@@ -6,7 +6,7 @@ import type {
 } from "@platform/ai-core/marketing";
 import { Badge } from "@/components/ui/badge";
 
-/** One `data-council-turn` part: a statement with the persona's name (Req 6.3). */
+/** One `data-council-turn` part: a statement with the persona's name. */
 export type CouncilTurnView = Pick<
 	CouncilTurnEvent,
 	"round" | "personaId" | "personaName" | "text" | "failed"
@@ -15,7 +15,7 @@ export type CouncilTurnView = Pick<
 	readonly id: string;
 };
 
-/** One `data-council-verdict` part: a round's verdict with its round number (Req 6.2). */
+/** One `data-council-verdict` part: a round's verdict with its round number. */
 export type CouncilVerdictView = NonNullable<CouncilRound["verdict"]> & {
 	readonly round: number;
 };
@@ -29,7 +29,7 @@ export interface CouncilResultRoundView {
 	readonly verdict?: NonNullable<CouncilRound["verdict"]>;
 }
 
-/** `data-council-result`: the improved draft and why the council ended (Req 6.2). */
+/** `data-council-result`: the improved draft and why the council ended. */
 export interface CouncilResultView {
 	readonly improvedDraft: string;
 	readonly endReason: CouncilEndReason;
@@ -124,7 +124,7 @@ function VerdictView({
 }
 
 /**
- * The council as it unfolds, round by round (plan C14, Req 6.2, 6.3): each statement under the
+ * The council as it unfolds, round by round: each statement under the
  * persona's name, then the round's verdict, and at the end the improved draft and why it ended. The
  * whole region is a polite live log so a screen reader hears each addition. Statements and drafts are
  * drawn as plain text (a text node, never HTML).

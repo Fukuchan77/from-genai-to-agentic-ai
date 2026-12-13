@@ -53,7 +53,7 @@ function findForbiddenApis(
 // The fixture is the control: the same scan, pointed at it, must find what it holds. Its lines are
 // fixed here from the fixture text, not read back from the scan. Lines 5 and 6 are code; lines 7, 8, 10 and
 // 12 put a name in a line comment, a trailing comment, a doc comment and an inline block comment, so a scan
-// that skipped comments would fail here (spec 004 前提: a name in a comment also fails the scan). Lines 13 and
+// that skipped comments would fail here (前提: a name in a comment also fails the scan). Lines 13 and
 // 14 hold the names only inside longer words (`regenerateObject`, `generateObjectively`, ...) and must give
 // no finding, so a pattern that lost either word boundary would fail here.
 const FIXTURE_FINDINGS: readonly Finding[] = [
@@ -65,7 +65,7 @@ const FIXTURE_FINDINGS: readonly Finding[] = [
   { path: FIXTURE_PATH, line: 12, name: "streamObject" },
 ];
 
-describe("the scan finds a forbidden API where one is written (5.3)", { timeout: 1000 }, () => {
+describe("the scan finds a forbidden API where one is written", { timeout: 1000 }, () => {
   it("reports the path, the line and the name of each use in the fixture, in code and in comments", () => {
     // The fixture directory is scanned with no exclusion, so a missing or empty fixture fails on the
     // mismatch below, not on a read error.
@@ -73,7 +73,7 @@ describe("the scan finds a forbidden API where one is written (5.3)", { timeout:
   });
 });
 
-describe("the repository code names no forbidden API (5.1, 5.2)", { timeout: 1000 }, () => {
+describe("the repository code names no forbidden API", { timeout: 1000 }, () => {
   it("finds none in src, scripts and tests, comments included", () => {
     const findings = findForbiddenApis(
       REPO_ROOT,
@@ -99,7 +99,7 @@ describe("the repository code names no forbidden API (5.1, 5.2)", { timeout: 100
   });
 });
 
-describe("the scan reaches the code it is about (5.1)", { timeout: 1000 }, () => {
+describe("the scan reaches the code it is about", { timeout: 1000 }, () => {
   // Without this, a mistyped exclusion would make the empty list above prove nothing.
   it("reads a known file in each of src, scripts and tests, and skips only itself and the fixtures", () => {
     const all = listFiles(REPO_ROOT, SCANNED_DIRECTORIES);

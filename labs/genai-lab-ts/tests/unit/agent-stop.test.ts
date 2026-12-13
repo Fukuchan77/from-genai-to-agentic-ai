@@ -33,10 +33,9 @@ import {
 } from "./helpers/agent-mock";
 
 /**
- * Limits and stop reasons of the guarded agent (spec 005, Requirements 5 and 6; plan C3, ADR-3, ADR-4, ADR-5,
- * ADR-8, ADR-11). The first half covers the defaults, the validation of the three limits, and how many generation
- * requests `maxSteps` allows (task 3.1). The second half covers the six stop reasons, their order, and what an
- * ended run records (task 3.4). The defaults and the ceilings are read from the constants: the numbers are
+ * Limits and stop reasons of the guarded agent. The first half covers the defaults, the validation of the three limits, and how many generation
+ * requests `maxSteps` allows. The second half covers the six stop reasons, their order, and what an
+ * ended run records. The defaults and the ceilings are read from the constants: the numbers are
  * estimates (ADR 5-8) and are not written here. Time limits use a model that does not return until its signal
  * fires, never fake timers, so the results do not depend on how fast the machine is (ADR 5-11).
  */
@@ -74,9 +73,9 @@ async function requestsMade(limits: AgentLimits | undefined): Promise<number> {
   return model.doGenerateCalls.length;
 }
 
-describe("defaults and ceilings (6.6, 6.7)", { timeout: 1000 }, () => {
+describe("defaults and ceilings", { timeout: 1000 }, () => {
   it.each(LIMIT_FIELDS)(
-    "has a default of %s that is a positive integer not above its ceiling (6.7)",
+    "has a default of %s that is a positive integer not above its ceiling",
     (field) => {
       const value = DEFAULT_AGENT_LIMITS[field];
 
@@ -88,7 +87,7 @@ describe("defaults and ceilings (6.6, 6.7)", { timeout: 1000 }, () => {
     },
   );
 
-  it("has defaults and ceilings for the same three items, and no item that switches a limit off (6.6)", () => {
+  it("has defaults and ceilings for the same three items, and no item that switches a limit off", () => {
     expect(Object.keys(DEFAULT_AGENT_LIMITS).sort()).toEqual([...LIMIT_FIELDS].sort());
     expect(Object.keys(AGENT_LIMIT_CEILINGS).sort()).toEqual([...LIMIT_FIELDS].sort());
   });
@@ -104,7 +103,7 @@ describe("defaults and ceilings (6.6, 6.7)", { timeout: 1000 }, () => {
     ).not.toThrow();
   });
 
-  it("cannot be changed by a caller that ignores the types (6.6)", () => {
+  it("cannot be changed by a caller that ignores the types", () => {
     // Under the types the constants are readonly. A caller that ignores them must still not be able to
     // raise a ceiling or a default, which would be a way to switch a limit off.
     expect(Object.isFrozen(DEFAULT_AGENT_LIMITS)).toBe(true);
@@ -112,7 +111,7 @@ describe("defaults and ceilings (6.6, 6.7)", { timeout: 1000 }, () => {
   });
 });
 
-describe("maxSteps default (6.1)", { timeout: 1000 }, () => {
+describe("maxSteps default", { timeout: 1000 }, () => {
   it("uses the default when no limits are given", async () => {
     expect(await requestsMade(undefined)).toBe(DEFAULT_AGENT_LIMITS.maxSteps);
   });
@@ -134,7 +133,7 @@ describe("maxSteps default (6.1)", { timeout: 1000 }, () => {
     expect(await requestsMade({ maxSteps: undefined })).toBe(DEFAULT_AGENT_LIMITS.maxSteps);
   });
 
-  it("ignores keys of limits that it does not know, so none of them can lift the default (6.6)", async () => {
+  it("ignores keys of limits that it does not know, so none of them can lift the default", async () => {
     // The nested keys of `limits` are not checked by the types (plan, "Interfaces / Contracts"); the run
     // time reads the three items only. A value that looks like "no limit" must change nothing.
     const widened: AgentLimits & Record<string, unknown> = {
@@ -148,7 +147,7 @@ describe("maxSteps default (6.1)", { timeout: 1000 }, () => {
   });
 });
 
-describe("maxSteps given (6.2)", { timeout: 1000 }, () => {
+describe("maxSteps given", { timeout: 1000 }, () => {
   // The smallest value, one above the default, and the ceiling itself: a limit that is only clamped to the
   // default, or that is off by one at either end, would give a different number of requests.
   const GIVEN = [1, 2, DEFAULT_AGENT_LIMITS.maxSteps + 1, AGENT_LIMIT_CEILINGS.maxSteps];
@@ -189,7 +188,7 @@ describe("maxSteps given (6.2)", { timeout: 1000 }, () => {
   });
 });
 
-describe("invalid limits are refused before the model is called (6.3, 6.4, 6.5)", () => {
+describe("invalid limits are refused before the model is called", () => {
   const timeout = { timeout: 1000 } as const;
 
   // Not a positive integer. `-0` is zero. The strings and `null` are what a caller that ignores the types
@@ -206,19 +205,19 @@ describe("invalid limits are refused before the model is called (6.3, 6.4, 6.5)"
   ];
 
   describe.each(LIMIT_FIELDS)("%s", (field) => {
-    it.each(NOT_POSITIVE_INTEGERS)("refuses %s (6.3)", { timeout: 1000 }, (_label, value) => {
+    it.each(NOT_POSITIVE_INTEGERS)("refuses %s", { timeout: 1000 }, (_label, value) => {
       const error = configErrorFor(onlyOne(field, value));
 
       expect(error.field).toBe(field);
     });
 
-    it("refuses a value one above the ceiling (6.4)", timeout, () => {
+    it("refuses a value one above the ceiling", timeout, () => {
       const error = configErrorFor(onlyOne(field, AGENT_LIMIT_CEILINGS[field] + 1));
 
       expect(error.field).toBe(field);
     });
 
-    it("refuses a value far above the ceiling (6.4)", timeout, () => {
+    it("refuses a value far above the ceiling", timeout, () => {
       expect(configErrorFor(onlyOne(field, Number.MAX_SAFE_INTEGER)).field).toBe(field);
       expect(configErrorFor(onlyOne(field, 1e21)).field).toBe(field);
     });
@@ -235,7 +234,7 @@ describe("invalid limits are refused before the model is called (6.3, 6.4, 6.5)"
   });
 
   it(
-    "refuses values of the wrong type that a caller can pass when the types are ignored (6.3)",
+    "refuses values of the wrong type that a caller can pass when the types are ignored",
     timeout,
     () => {
       // JSON.parse returns `any`, which is how a value that is not a number reaches a typed parameter without
@@ -256,7 +255,7 @@ describe("invalid limits are refused before the model is called (6.3, 6.4, 6.5)"
   );
 
   it(
-    "reports the first invalid item in the order maxSteps, maxTotalTokens, timeoutMs (6.5)",
+    "reports the first invalid item in the order maxSteps, maxTotalTokens, timeoutMs",
     timeout,
     () => {
       const bad = 0;
@@ -303,7 +302,7 @@ describe("invalid limits are refused before the model is called (6.3, 6.4, 6.5)"
   });
 });
 
-describe("the message of a limit error (6.5)", { timeout: 1000 }, () => {
+describe("the message of a limit error", { timeout: 1000 }, () => {
   // A marker for each field: a value that cannot appear in the message by chance. The value is above the
   // ceiling of every field, so each one is refused for being too large.
   const MARKERS: Readonly<Record<LimitField, number>> = {
@@ -346,7 +345,7 @@ describe("the message of a limit error (6.5)", { timeout: 1000 }, () => {
 });
 
 // ---------------------------------------------------------------------------------------------------
-// Stop reasons (task 3.4)
+// Stop reasons
 // ---------------------------------------------------------------------------------------------------
 
 /** The result of a run that the test expects to have ended, or a failure of the test when it is paused. */
@@ -395,7 +394,7 @@ function retryable(fields: Partial<ConstructorParameters<typeof APICallError>[0]
   });
 }
 
-describe("step-limit (5.2)", { timeout: 1000 }, () => {
+describe("step-limit", { timeout: 1000 }, () => {
   it("stops after maxSteps requests while the model still calls tools, and records the steps and tokens", async () => {
     const model = listTasksEveryStep({ input: 2, output: 3 });
     const agent = createGuardedAgent({ model, store: createTaskStore(), limits: { maxSteps: 3 } });
@@ -431,7 +430,7 @@ describe("step-limit (5.2)", { timeout: 1000 }, () => {
   });
 });
 
-describe("token-budget (5.3, 5.8)", { timeout: 1000 }, () => {
+describe("token-budget", { timeout: 1000 }, () => {
   it("stops after the step at which the tokens reach the budget (8 a step, budget 20: 3 steps)", async () => {
     const model = listTasksEveryStep({ input: 3, output: 5 });
     const agent = createGuardedAgent({
@@ -465,7 +464,7 @@ describe("token-budget (5.3, 5.8)", { timeout: 1000 }, () => {
     expect(result.stopReason).toBe("token-budget");
   });
 
-  it("returns token-budget when the step limit is reached at the same step (5.8)", async () => {
+  it("returns token-budget when the step limit is reached at the same step", async () => {
     const model = listTasksEveryStep({ input: 4, output: 4 });
     const agent = createGuardedAgent({
       model,
@@ -545,7 +544,7 @@ describe("a write that waits for approval is not thrown away by a limit (assumpt
   });
 });
 
-describe("timeout (5.4, ADR-4, ADR-11)", { timeout: 1000 }, () => {
+describe("timeout (5.4, ADR-11)", { timeout: 1000 }, () => {
   it("cuts the hanging request, sends no more requests, runs no more tools, and returns timeout", async () => {
     const recording = recordingStore([{ title: "Water plants", priority: "low", dueDate: null }]);
     const model = hangingModel();
@@ -581,7 +580,7 @@ describe("timeout (5.4, ADR-4, ADR-11)", { timeout: 1000 }, () => {
     expect(recording.calls.list).toBe(1);
   });
 
-  it("uses a default time limit that is not cut short when timeoutMs is left out (6.1)", async () => {
+  it("uses a default time limit that is not cut short when timeoutMs is left out", async () => {
     // The default (two minutes) is not waited for in real time: a model that answers after 100 ms must finish.
     // That the default is the constant is checked by the run that passes DEFAULT_AGENT_LIMITS below.
     // The model honors its signal as a provider does: a time limit shorter than 100 ms cuts it off. A model that
@@ -633,7 +632,7 @@ describe("the time limit is the one the caller gives (6.1, 6.2, ADR-11)", { time
     { name: "an ordinary value", timeoutMs: 777 },
     { name: "the ceiling", timeoutMs: AGENT_LIMIT_CEILINGS.timeoutMs },
   ])(
-    "gives the SDK $name of timeoutMs as the time limit, unchanged (6.2)",
+    "gives the SDK $name of timeoutMs as the time limit, unchanged",
     async ({ timeoutMs }) => {
       const values = await timerValuesOf({ timeoutMs });
 
@@ -642,7 +641,7 @@ describe("the time limit is the one the caller gives (6.1, 6.2, ADR-11)", { time
     },
   );
 
-  it("gives the SDK the default time limit, unchanged, when timeoutMs is left out (6.1)", async () => {
+  it("gives the SDK the default time limit, unchanged, when timeoutMs is left out", async () => {
     const values = await timerValuesOf(undefined);
 
     expect(values.length, "the SDK was given a time limit").toBeGreaterThan(0);
@@ -650,7 +649,7 @@ describe("the time limit is the one the caller gives (6.1, 6.2, ADR-11)", { time
   });
 });
 
-describe("aborted (5.5, 5.6, 5.8)", { timeout: 1000 }, () => {
+describe("aborted", { timeout: 1000 }, () => {
   it("stops a run whose signal fires during a request, and sends no more requests", async () => {
     const controller = new AbortController();
     const recording = recordingStore();
@@ -671,7 +670,7 @@ describe("aborted (5.5, 5.6, 5.8)", { timeout: 1000 }, () => {
     expect(recording.calls.list).toBe(1);
   });
 
-  it("does not call the model when the signal has already fired at the start (5.6)", async () => {
+  it("does not call the model when the signal has already fired at the start", async () => {
     const controller = new AbortController();
     controller.abort();
     const recording = recordingStore();
@@ -690,7 +689,7 @@ describe("aborted (5.5, 5.6, 5.8)", { timeout: 1000 }, () => {
     });
   });
 
-  it("does not call the model when resume gets a signal that has already fired (5.6)", async () => {
+  it("does not call the model when resume gets a signal that has already fired", async () => {
     const recording = recordingStore();
     const model = scriptedModel([
       toolCallsReply([
@@ -716,7 +715,7 @@ describe("aborted (5.5, 5.6, 5.8)", { timeout: 1000 }, () => {
     expect(result.steps).toBe(0);
   });
 
-  it("returns aborted, not timeout, when the time runs out and the caller aborts too (5.8)", async () => {
+  it("returns aborted, not timeout, when the time runs out and the caller aborts too", async () => {
     const controller = new AbortController();
     // When the request is cut by the time limit, the caller's signal fires as well: both reasons hold.
     const model = hangingModel([], (signal) => {
@@ -735,7 +734,7 @@ describe("aborted (5.5, 5.6, 5.8)", { timeout: 1000 }, () => {
   });
 });
 
-describe("error (5.7, ADR-5)", { timeout: 1000 }, () => {
+describe("error", { timeout: 1000 }, () => {
   it("returns not-retryable with 1 attempt and the status for an error the SDK does not retry", async () => {
     const model = failingModel(notRetryable());
     const agent = createGuardedAgent({ model, store: createTaskStore() });
@@ -819,7 +818,7 @@ describe("error (5.7, ADR-5)", { timeout: 1000 }, () => {
       thrown: () => Object.assign(new Error("the request took long"), { name: "TimeoutError" }),
     },
   ])(
-    "is not a timeout when the model throws $name and neither the time limit nor the caller's signal has fired (5.4)",
+    "is not a timeout when the model throws $name and neither the time limit nor the caller's signal has fired",
     async ({ thrown }) => {
       const controller = new AbortController();
       const model = failingModel(thrown());
@@ -858,7 +857,7 @@ describe("error (5.7, ADR-5)", { timeout: 1000 }, () => {
   });
 });
 
-describe("limits given and left out, by behavior (6.1, 6.2)", { timeout: 1000 }, () => {
+describe("limits given and left out, by behavior", { timeout: 1000 }, () => {
   // Every step uses a third of the default budget (rounded up), so the default budget ends the run at step 3,
   // well before the default step limit. A given budget ends it at ceil(budget / perStep).
   const perStep = Math.ceil(DEFAULT_AGENT_LIMITS.maxTotalTokens / 3);
@@ -1011,7 +1010,7 @@ function scenarios(): ReadonlyArray<{
   ];
 }
 
-describe("every stop reason, with what its result holds (5.9, 5.10, 5.11, 10.4)", {
+describe("every stop reason, with what its result holds", {
   timeout: 1000,
 }, () => {
   it("has one scenario for each of the six reasons", () => {
@@ -1030,7 +1029,7 @@ describe("every stop reason, with what its result holds (5.9, 5.10, 5.11, 10.4)"
   });
 
   it.each(scenarios())(
-    "holds no SDK object or error, and only its own keys, when it ends with $reason (5.10)",
+    "holds no SDK object or error, and only its own keys, when it ends with $reason",
     async ({ reason, run }) => {
       const result = stoppedOf(await run());
       const extra =
@@ -1047,7 +1046,7 @@ describe("every stop reason, with what its result holds (5.9, 5.10, 5.11, 10.4)"
   );
 
   it.each(scenarios())(
-    "puts no request, argument, raw reply, SDK message or request body into the result of $reason (5.11, 10.8)",
+    "puts no request, argument, raw reply, SDK message or request body into the result of $reason",
     async ({ run }) => {
       const result = stoppedOf(await run());
       const text = wholeText(result);

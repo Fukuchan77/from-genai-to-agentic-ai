@@ -1,6 +1,6 @@
 import type { ModelEntry } from "./types";
 
-/** The Ollama request options every call sends (plan C8, C11, C12). */
+/** The Ollama request options every call sends. */
 export interface OllamaRuntimeOptions {
 	readonly providerOptions?: { ollama: { options: { num_ctx: number } } };
 }

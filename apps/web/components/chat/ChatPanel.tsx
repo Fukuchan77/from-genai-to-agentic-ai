@@ -20,7 +20,7 @@ export interface ChatPanelProps {
 }
 
 /**
- * The chat screen (plan C15). `useChat` owns the conversation state, which is not persisted. The
+ * The chat screen. `useChat` owns the conversation state, which is not persisted. The
  * model and persona travel in each request's body, so switching them applies to the next message.
  */
 export function ChatPanel({ models, defaultModelId, personas, defaultPersonaId }: ChatPanelProps) {
@@ -38,7 +38,7 @@ export function ChatPanel({ models, defaultModelId, personas, defaultPersonaId }
 
 	function handleModelChange(nextModelId: string) {
 		setModelId(nextModelId);
-		// An image cannot go to a model without image input (Req 3.9), so the attachment is dropped.
+		// An image cannot go to a model without image input, so the attachment is dropped.
 		if (!models.find((model) => model.id === nextModelId)?.capabilities.imageInput) {
 			setAttachment(undefined);
 		}

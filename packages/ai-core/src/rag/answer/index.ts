@@ -1,4 +1,4 @@
-// Public API of the answer area (plan C8); re-exported from `@platform/ai-core/rag`.
+// Public API of the answer area; re-exported from `@platform/ai-core/rag`.
 export {
 	CITATION_EXCERPT_CHARACTERS,
 	type Citation,

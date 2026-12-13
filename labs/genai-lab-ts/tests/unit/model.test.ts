@@ -105,7 +105,7 @@ function otherProvidersModel(provider: Provider): string {
   return MODEL_ALLOWLIST[other][0];
 }
 
-describe("defaults (1.2, 1.3, 7.3)", { timeout: 1000 }, () => {
+describe("defaults", { timeout: 1000 }, () => {
   it.each([
     ["unset", {}],
     ["empty strings", { AI_PROVIDER: "", AI_MODEL: "" }],
@@ -123,7 +123,7 @@ describe("defaults (1.2, 1.3, 7.3)", { timeout: 1000 }, () => {
   });
 });
 
-describe("choosing a provider and a model (1.4, 1.6, 7.2)", { timeout: 1000 }, () => {
+describe("choosing a provider and a model", { timeout: 1000 }, () => {
   it.each(
     PROVIDERS.flatMap((provider) =>
       firstAndLast(provider).map((modelId) => ({ provider, modelId })),
@@ -144,7 +144,7 @@ describe("the Ollama branch passes the validated ID on (ADR-6)", { timeout: 1000
   });
 });
 
-describe("which variables are read (1.6)", { timeout: 1000 }, () => {
+describe("which variables are read", { timeout: 1000 }, () => {
   it.each(CLOUD_PROVIDERS)(
     "reads AI_PROVIDER, AI_MODEL and the key of %s, and no other key",
     (provider) => {
@@ -185,7 +185,7 @@ function captureRequests() {
   return requests;
 }
 
-describe("the model uses what was chosen (1.5, 1.6)", { timeout: 1000 }, () => {
+describe("the model uses what was chosen", { timeout: 1000 }, () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -230,7 +230,7 @@ describe("the model uses what was chosen (1.5, 1.6)", { timeout: 1000 }, () => {
   });
 });
 
-describe("the request goes to the official URL (1.5, 5.5)", { timeout: 1000 }, () => {
+describe("the request goes to the official URL", { timeout: 1000 }, () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -266,7 +266,7 @@ describe("the request goes to the official URL (1.5, 5.5)", { timeout: 1000 }, (
   });
 });
 
-describe("the environment cannot redirect the request (1.5, 5.5, 6.3)", {
+describe("the environment cannot redirect the request", {
   timeout: 120_000,
 }, () => {
   const HOSTILE_URL = "http://127.0.0.1:9/hostile";
@@ -315,20 +315,20 @@ describe("the environment cannot redirect the request (1.5, 5.5, 6.3)", {
   );
 });
 
-describe("creating a model does not touch the network (1.7)", { timeout: 1000 }, () => {
+describe("creating a model does not touch the network", { timeout: 1000 }, () => {
   // The network guard of tests/unit/setup is active here: any fetch or socket fails the test.
   it.each(PROVIDERS)("creates a %s model under the network guard", (provider) => {
     expect(select(withKey(provider)).provider).toBe(provider);
   });
 });
 
-describe("rejections (2.1 to 2.5, 7.4)", { timeout: 1000 }, () => {
+describe("rejections", { timeout: 1000 }, () => {
   it.each([
     ["a different case", "OpenAI"],
     ["a leading space", " openai"],
     ["a trailing space", "anthropic "],
     ["an unknown value", "azure"],
-  ])("rejects AI_PROVIDER with %s (2.1)", (_name, value) => {
+  ])("rejects AI_PROVIDER with %s", (_name, value) => {
     const error = rejection({ AI_PROVIDER: value });
     expect({ variables: error.variables, accepted: error.accepted }).toEqual({
       variables: ["AI_PROVIDER"],
@@ -337,7 +337,7 @@ describe("rejections (2.1 to 2.5, 7.4)", { timeout: 1000 }, () => {
   });
 
   it.each(PROVIDERS)(
-    "rejects a model of another provider for %s, and lists its own allowlist (2.2)",
+    "rejects a model of another provider for %s, and lists its own allowlist",
     (provider) => {
       const error = rejection(withKey(provider, { AI_MODEL: otherProvidersModel(provider) }));
       expect({ variables: error.variables, accepted: error.accepted }).toEqual({
@@ -352,7 +352,7 @@ describe("rejections (2.1 to 2.5, 7.4)", { timeout: 1000 }, () => {
       [provider, "unset", { AI_PROVIDER: provider }],
       [provider, "empty", { AI_PROVIDER: provider, [API_KEY_VARIABLES[provider]]: "" }],
     ]),
-  )("rejects %s when its key is %s (2.3)", (provider, _name, values) => {
+  )("rejects %s when its key is %s", (provider, _name, values) => {
     const error = rejection(values);
     expect({ variables: error.variables, accepted: error.accepted }).toEqual({
       variables: [API_KEY_VARIABLES[provider]],
@@ -368,7 +368,7 @@ describe("rejections (2.1 to 2.5, 7.4)", { timeout: 1000 }, () => {
     );
   });
 
-  it("names AI_PROVIDER only when the provider and the model are both wrong (2.4)", () => {
+  it("names AI_PROVIDER only when the provider and the model are both wrong", () => {
     const error = rejection({ AI_PROVIDER: "Anthropic", AI_MODEL: "not-a-model" });
     expect({ variables: error.variables, accepted: error.accepted }).toEqual({
       variables: ["AI_PROVIDER"],
@@ -376,7 +376,7 @@ describe("rejections (2.1 to 2.5, 7.4)", { timeout: 1000 }, () => {
     });
   });
 
-  it("names the model and the key in one error when both are wrong (2.5)", () => {
+  it("names the model and the key in one error when both are wrong", () => {
     const error = rejection({ AI_PROVIDER: "anthropic", AI_MODEL: MODEL_ALLOWLIST.google[0] });
     expect({ variables: error.variables, accepted: error.accepted }).toEqual({
       variables: ["AI_MODEL", "ANTHROPIC_API_KEY"],
@@ -385,7 +385,7 @@ describe("rejections (2.1 to 2.5, 7.4)", { timeout: 1000 }, () => {
   });
 });
 
-describe("the error text (3.5)", { timeout: 1000 }, () => {
+describe("the error text", { timeout: 1000 }, () => {
   const FIRST_LINE = "Invalid model settings (the values you set are not shown):";
   const LAST_LINE = "See .env.example and docs/stages/6-provider-abstraction.md.";
 
@@ -413,7 +413,7 @@ describe("the error text (3.5)", { timeout: 1000 }, () => {
   });
 });
 
-describe("telling the error apart (2.7)", { timeout: 1000 }, () => {
+describe("telling the error apart", { timeout: 1000 }, () => {
   it("is a ModelConfigError and not a CallFailedError, and the other way round", () => {
     const error = rejection({ AI_PROVIDER: "azure" });
     const callFailed = new CallFailedError("not-retryable", 1, undefined);
@@ -432,7 +432,7 @@ describe("telling the error apart (2.7)", { timeout: 1000 }, () => {
   });
 });
 
-describe("the error carries no value it was given (2.6, 7.5)", { timeout: 1000 }, () => {
+describe("the error carries no value it was given", { timeout: 1000 }, () => {
   const PROVIDER_MARKER = "zzz-provider-marker";
   const MODEL_MARKER = "zzz-model-marker";
 

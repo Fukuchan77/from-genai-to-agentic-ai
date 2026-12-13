@@ -498,7 +498,7 @@ describe("POST /api/workflows: abort", () => {
 });
 
 describe("POST /api/workflows: generated SSE fixture used by the E2E specs", () => {
-	it("matches the generated SSE fixture (JSON) of an Evaluator-Optimizer run that misses the pass score (Req 1.17)", async () => {
+	it("matches the generated SSE fixture (JSON) of an Evaluator-Optimizer run that misses the pass score", async () => {
 		await install();
 
 		const response = await POST(

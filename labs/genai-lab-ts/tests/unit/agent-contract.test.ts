@@ -19,8 +19,7 @@ import { findPattern } from "./helpers/repo-scan";
 import { resolveTool, runCommand } from "./helpers/sandbox";
 
 /**
- * Contract of `src/lib/ai/agent.ts` and `src/lib/ai/task-store.ts` that a behavior test cannot show (spec 005,
- * 1.1, 1.2, 1.3, 1.7, 1.8, 2.8, 6.5, 8.5): the compile-time shape of the options, the imports of the two
+ * Contract of `src/lib/ai/agent.ts` and `src/lib/ai/task-store.ts` that a behavior test cannot show: the compile-time shape of the options, the imports of the two
  * modules, the `server-only` mark, the ban on reading the clock, the error types, and the one place where
  * `ToolLoopAgent` is created. The `@ts-expect-error` lines are checked by `mise run typecheck`, which is part of
  * `mise run verify`: a directive that is no longer needed is itself a type error.
@@ -37,11 +36,11 @@ function readSource(path: string): string {
 const model = scriptedModel([textReply("ok")]);
 const store = createTaskStore();
 
-describe("types of the options (1.1, 1.2, 1.3)", { timeout: 1000 }, () => {
-  it("rejects keys that are not options in an object literal (1.2, 1.3)", () => {
+describe("types of the options", { timeout: 1000 }, () => {
+  it("rejects keys that are not options in an object literal", () => {
     // The calls are never run: each directive covers one line with one extra key, so no other type error can
     // hide behind it. The tools, the approval rules and the system text are the three things the lab fixes
-    // itself (Requirement 1).
+    // itself.
     const rejects = [
       // @ts-expect-error tools are fixed by the lab, not an option
       () => createGuardedAgent({ model, store, tools: {} }),
@@ -56,7 +55,7 @@ describe("types of the options (1.1, 1.2, 1.3)", { timeout: 1000 }, () => {
     expect(rejects).toHaveLength(4);
   });
 
-  it("rejects the same keys when the object is held in a variable first (1.3)", () => {
+  it("rejects the same keys when the object is held in a variable first", () => {
     // A variable has no excess property check of its own: only the `Exact` type of the signature refuses it.
     const withTools = { model, store, tools: {} };
     const withToolApproval = { model, store, toolApproval: {} };
@@ -78,7 +77,7 @@ describe("types of the options (1.1, 1.2, 1.3)", { timeout: 1000 }, () => {
     expect(rejects).toHaveLength(4);
   });
 
-  it("requires a model and a store at compile time (1.1)", () => {
+  it("requires a model and a store at compile time", () => {
     // The calls are never run: the type error is the check.
     const rejects = [
       // @ts-expect-error the model is required
@@ -90,7 +89,7 @@ describe("types of the options (1.1, 1.2, 1.3)", { timeout: 1000 }, () => {
     expect(rejects).toHaveLength(2);
   });
 
-  it("accepts a call with a model and a store, with or without limits (1.2)", () => {
+  it("accepts a call with a model and a store, with or without limits", () => {
     // No directive here: if `limits` became required, or the signature refused a valid shape, `mise run
     // typecheck` fails on these lines.
     const withoutLimits = createGuardedAgent({ model, store });
@@ -101,7 +100,7 @@ describe("types of the options (1.1, 1.2, 1.3)", { timeout: 1000 }, () => {
     expect(typeof withLimits.start).toBe("function");
   });
 
-  it("accepts the valid shapes when they are held in a variable (1.2)", () => {
+  it("accepts the valid shapes when they are held in a variable", () => {
     // `Exact` must not be so strict that a variable with exactly the three options is refused.
     const declared: GuardedAgentOptions = { model, store, limits: { maxSteps: 2 } };
     const inferred = { model, store, limits: { maxTotalTokens: 500 } };
@@ -110,7 +109,7 @@ describe("types of the options (1.1, 1.2, 1.3)", { timeout: 1000 }, () => {
     expect(typeof createGuardedAgent(inferred).start).toBe("function");
   });
 
-  it("takes a model object, not a string model ID, at compile time (1.1)", () => {
+  it("takes a model object, not a string model ID, at compile time", () => {
     // The call is never run: a string would make the SDK build an AI Gateway model, which needs the
     // network and a key. The text is not shaped like a model ID, so check:model-ids does not match it.
     const rejects = () =>
@@ -120,7 +119,7 @@ describe("types of the options (1.1, 1.2, 1.3)", { timeout: 1000 }, () => {
     expect(typeof rejects).toBe("function");
   });
 
-  it("has exactly the three limits as keys of AgentLimits (6.6)", () => {
+  it("has exactly the three limits as keys of AgentLimits", () => {
     expectTypeOf<keyof AgentLimits>().toEqualTypeOf<"maxSteps" | "maxTotalTokens" | "timeoutMs">();
   });
 });
@@ -151,8 +150,8 @@ function importedSpecifiers(source: string): string[] {
   ].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
 }
 
-describe("imports of agent.ts (1.1)", { timeout: 1000 }, () => {
-  // The seven modules that plan C3 / spec 008 C5 allow, and that the finished module uses: the import set must be exactly these.
+describe("imports of agent.ts", { timeout: 1000 }, () => {
+  // The seven modules that the design allows, and that the finished module uses: the import set must be exactly these.
   const ALLOWED = [
     "./basics.ts",
     "./extract-task.ts",
@@ -169,7 +168,7 @@ describe("imports of agent.ts (1.1)", { timeout: 1000 }, () => {
     expect(specifiers).toEqual([...ALLOWED].sort());
   });
 
-  it("loads the code of ./basics.ts, not only its types: the failure rule of stage 2 is shared (5.7)", () => {
+  it("loads the code of ./basics.ts, not only its types: the failure rule of stage 2 is shared", () => {
     // `toCallFailedError` is the one rule that sorts a failed call into the two kinds. A type-only import of
     // basics.ts would mean that the agent sorts failures by a rule of its own.
     const source = readSource(AGENT_PATH);
@@ -188,7 +187,7 @@ describe("imports of agent.ts (1.1)", { timeout: 1000 }, () => {
   });
 });
 
-describe("server-only mark (1.7)", { timeout: 120_000 }, () => {
+describe("server-only mark", { timeout: 120_000 }, () => {
   it("imports server-only itself, not only through ./basics.ts", () => {
     // ./basics.ts imports server-only too, so the child-process runs below would still fail if this module
     // dropped its own mark. The source check closes that gap.
@@ -274,7 +273,7 @@ describe("the static scans find what they look for (control)", { timeout: 1000 }
   });
 });
 
-describe("agent.ts and task-store.ts do not read the clock (1.8)", { timeout: 1000 }, () => {
+describe("agent.ts and task-store.ts do not read the clock", { timeout: 1000 }, () => {
   it("contains no Date, in code or in a comment", () => {
     const findings = findPattern(REPO_ROOT, [AGENT_PATH, STORE_PATH], patternOf("Date"));
 
@@ -282,7 +281,7 @@ describe("agent.ts and task-store.ts do not read the clock (1.8)", { timeout: 10
   });
 });
 
-describe("task-store.ts touches nothing outside itself (2.8)", { timeout: 1000 }, () => {
+describe("task-store.ts touches nothing outside itself", { timeout: 1000 }, () => {
   it("has one import, and it is the type of a task", () => {
     const source = readSource(STORE_PATH);
 
@@ -299,7 +298,7 @@ describe("task-store.ts touches nothing outside itself (2.8)", { timeout: 1000 }
   });
 });
 
-describe("AgentConfigError is its own type (6.5)", { timeout: 1000 }, () => {
+describe("AgentConfigError is its own type", { timeout: 1000 }, () => {
   it("is not a CallFailedError, and a CallFailedError is not an AgentConfigError", () => {
     const config = new AgentConfigError("maxSteps", "a positive integer");
     const failed = new CallFailedError("not-retryable", 1, undefined);
@@ -350,7 +349,7 @@ describe("AgentConfigError is its own type (6.5)", { timeout: 1000 }, () => {
   });
 });
 
-describe("ToolLoopAgent is created in one place (8.5)", { timeout: 1000 }, () => {
+describe("ToolLoopAgent is created in one place", { timeout: 1000 }, () => {
   const NEW_TOOL_LOOP_AGENT = /\bnew\s+ToolLoopAgent\b/g;
 
   it("finds the pattern in a file that holds it, so a count of 1 means something", () => {

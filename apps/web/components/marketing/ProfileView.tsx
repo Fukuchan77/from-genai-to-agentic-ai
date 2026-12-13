@@ -1,6 +1,6 @@
 import type { Profile } from "@platform/ai-core/marketing";
 
-/** The newest `data-marketing-profile` part; each write replaces the one before (Req 6.4). */
+/** The newest `data-marketing-profile` part; each write replaces the one before. */
 export type ProfileViewData = Profile;
 
 export interface ProfileViewProps {
@@ -28,7 +28,7 @@ function ItemList({ label, items }: { readonly label: string; readonly items: re
 }
 
 /**
- * What is known about the shopper: interests, budget and concerns (plan C14, Req 6.4). The region
+ * What is known about the shopper: interests, budget and concerns. The region
  * is `aria-live="polite"` so a screen reader hears the profile change as the conversation goes on.
  * Values are drawn as plain text.
  */

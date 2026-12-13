@@ -89,7 +89,7 @@ describe("createModelGateway resolve (mock)", () => {
 		expect(result.text).toContain("モックモード");
 	});
 
-	it("resolves the judge purpose to a catalog model different from the chat model (CL-5)", async () => {
+	it("resolves the judge purpose to a catalog model different from the chat model", async () => {
 		const gateway = createModelGateway({ config: configFor({}) });
 
 		const judge = await gateway.resolve({ purpose: "judge" });

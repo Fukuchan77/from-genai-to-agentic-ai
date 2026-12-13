@@ -7,7 +7,7 @@ function alerts(page: Page) {
 	return page.getByRole("alert").filter({ hasText: /\S/ });
 }
 
-// Plan C14, C19, Req 1.4, 1.5, 1.9, 1.10, 2.8, 2.11: the /rag screen end to end against generated
+// Plan C14, C19: the /rag screen end to end against generated
 // fixtures. The page itself is rendered by the real server (so the file lists are the real ones);
 // every call the browser makes goes through `mockApi` and is answered with a stream the Route
 // Handlers produced (`mise run e2e:fixtures`), or with the small knowledge-base state replies.

@@ -17,7 +17,7 @@ const webSearchInputSchema = z.object({
 
 /**
  * Web search through the injected provider (Tavily in `local` / `live`). It requires the
- * `web-search` feature, so `buildToolSet` leaves it out when `TAVILY_API_KEY` is unset (Req 5.3, 5.4).
+ * `web-search` feature, so `buildToolSet` leaves it out when `TAVILY_API_KEY` is unset.
  */
 export function createWebSearchTool(
 	search: WebSearchProvider,

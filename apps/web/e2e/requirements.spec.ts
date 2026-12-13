@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { fillUntilEnabled } from "./support/form";
 import { errorReply, jsonReply, mapEvents, mockApi, streamReply } from "./support/mock-api";
 
-// Plan C14, C19, Req 5.3, 5.7: the /requirements screen end to end. The page is rendered by the
+// Plan C14, C19: the /requirements screen end to end. The page is rendered by the
 // real server; every browser call goes through `mockApi` and gets what the Route Handlers produced.
 
 const OVERVIEW = "社内の問い合わせを自動で振り分けるチャットボット";

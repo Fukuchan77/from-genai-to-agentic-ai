@@ -19,7 +19,7 @@ function valueFor(label: string): string | null | undefined {
 }
 
 describe("SummaryMetaPanel", () => {
-	it("shows the whole-input strategy, estimated and measured input tokens, cache reads and regenerations (Req 4.8, 4.12)", () => {
+	it("shows the whole-input strategy, estimated and measured input tokens, cache reads and regenerations", () => {
 		render(<SummaryMetaPanel meta={whole} />);
 
 		expect(valueFor("処理方式")).toBe("全文を一度に入力");

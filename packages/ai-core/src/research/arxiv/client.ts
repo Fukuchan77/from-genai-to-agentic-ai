@@ -14,7 +14,7 @@ const DEFAULT_MAX_CACHE_ENTRIES = 200;
 
 export interface ArxivClientOptions {
 	readonly minIntervalMs: number;
-	/** Retries after the first request, so a value of 3 makes at most four requests (Req 4.7). */
+	/** Retries after the first request, so a value of 3 makes at most four requests. */
 	readonly maxRetries: number;
 	readonly cacheTtlMs: number;
 	readonly maxResponseBytes: number;
@@ -134,7 +134,7 @@ function arxivIdFrom(input: string): string {
 }
 
 /**
- * The arXiv Atom API client (plan C8). Requests go through one queue, which keeps to the terms of
+ * The arXiv Atom API client. Requests go through one queue, which keeps to the terms of
  * use (one connection, three seconds apart). A repeated query is answered from a day-long cache.
  * A failed attempt is retried up to `maxRetries` times with a pause on the injected clock.
  */

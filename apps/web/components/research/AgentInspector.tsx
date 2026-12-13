@@ -112,7 +112,7 @@ function Body({ event }: { readonly event: ResearchEventData }) {
 }
 
 /**
- * The Agent Inspector (plan C14, Req 4.9): every event of a research run in arrival order, each
+ * The Agent Inspector: every event of a research run in arrival order, each
  * marked with the agent it belongs to, so two agents doing the same thing stay distinguishable.
  * Event fields are rendered as text only. A `log` role makes new events announce politely.
  */

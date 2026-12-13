@@ -23,7 +23,7 @@ export type SampleToolName =
 	| "weather"
 	| "webSearch";
 
-/** Tool name -> display component (plan C16). A tool missing here is shown with `RawJsonView`. */
+/** Tool name -> display component. A tool missing here is shown with `RawJsonView`. */
 export const TOOL_RENDERERS: Readonly<Record<SampleToolName, ComponentType<ToolRendererProps>>> =
 	Object.freeze({
 		currentTime: TimeCard,

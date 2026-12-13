@@ -115,7 +115,7 @@ function reach(tasks: ReadonlyMap<string, MiseTask>, name: string) {
 }
 
 // Reads only text: the child processes that give the text (`mise`) run once, in the hook.
-describe("the eval task and scripts/eval.ts, read as text (4.1, 4.7)", { timeout: 1000 }, () => {
+describe("the eval task and scripts/eval.ts, read as text", { timeout: 1000 }, () => {
   let argv: readonly string[] = [];
   let tasks: ReadonlyMap<string, MiseTask> = new Map();
 
@@ -124,7 +124,7 @@ describe("the eval task and scripts/eval.ts, read as text (4.1, 4.7)", { timeout
     tasks = loadMiseTasks();
   }, 60_000);
 
-  it("starts the script with .env.local and the react-server condition (4.1)", () => {
+  it("starts the script with .env.local and the react-server condition", () => {
     expect(argv, "the arguments that node gets from the task").toEqual([
       "--env-file-if-exists=.env.local",
       "--conditions=react-server",
@@ -132,7 +132,7 @@ describe("the eval task and scripts/eval.ts, read as text (4.1, 4.7)", { timeout
     ]);
   });
 
-  it.each(["verify", "security"])("is not reached from the %s task (4.7)", (name) => {
+  it.each(["verify", "security"])("is not reached from the %s task", (name) => {
     const { tasks: reached, commands } = reach(tasks, name);
 
     expect(reached.size, `${name} must reach other tasks`).toBeGreaterThan(0);
@@ -151,7 +151,7 @@ describe("the eval task and scripts/eval.ts, read as text (4.1, 4.7)", { timeout
     );
   });
 
-  it.each(AUTOMATION_FILES)("is not started by %s (4.7)", (path) => {
+  it.each(AUTOMATION_FILES)("is not started by %s", (path) => {
     const text = AUTOMATION_TEXT.get(path) ?? "";
 
     // The mise-run match is the control that the scan reads real automation. codeql.yml is the exception:
@@ -169,7 +169,7 @@ describe("the eval task and scripts/eval.ts, read as text (4.1, 4.7)", { timeout
     },
   );
 
-  it("wires the real model choice and the committed eval set to the session (4.1)", () => {
+  it("wires the real model choice and the committed eval set to the session", () => {
     const code = stripComments(readText(SCRIPT_PATH));
     const imports = [...code.matchAll(/^import \{ (\w+) \} from "([^"]+)";$/gm)].map(
       (match) => `${match[1]} from ${match[2]}`,
@@ -188,7 +188,7 @@ describe("the eval task and scripts/eval.ts, read as text (4.1, 4.7)", { timeout
 });
 
 // A child process starts the script, so this part uses the longer timeout of the tests that run tools (NFR).
-describe("mise run eval with an invalid AI_PROVIDER, run as a child process (4.4, 5.1)", {
+describe("mise run eval with an invalid AI_PROVIDER, run as a child process", {
   timeout: 120_000,
 }, () => {
   it("ends with exit code 1 and the fixed message, tries no connection and shows no value", () => {

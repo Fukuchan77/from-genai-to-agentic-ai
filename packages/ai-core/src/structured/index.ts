@@ -1,4 +1,4 @@
-// Public API of `@platform/ai-core/structured` (plan C3).
+// Public API of `@platform/ai-core/structured`.
 export { StructuredOutputError, type StructuredUsage } from "./errors";
 export {
 	DEFAULT_MAX_REGENERATIONS,

@@ -77,10 +77,10 @@ export interface ResearchToolDependencies {
 	readonly client: ArxivClient;
 	/**
 	 * Receives the papers a tool returned, whole. The run keeps them as the set that the report's
-	 * citations are checked against (Req 4.5).
+	 * citations are checked against.
 	 */
 	readonly onPapers?: ((papers: readonly ArxivPaper[]) => void) | undefined;
-	/** Where the run is told that arXiv text entered it (CL-10): the ID only, never the text. */
+	/** Where the run is told that arXiv text entered it: the ID only, never the text. */
 	readonly externalContent?: ExternalContentLog | undefined;
 	/**
 	 * The papers this run's search fetched. `getPaperAbstract` reads only from these when given, so a
@@ -117,7 +117,7 @@ function summaryOf(paper: ArxivPaper, abstract: string, authorLimit: number): Pa
 }
 
 /**
- * The two research tools (plan C8): `searchArxiv` for the search sub-agent and `getPaperAbstract`
+ * The two research tools: `searchArxiv` for the search sub-agent and `getPaperAbstract`
  * for the reading one. Both only read; neither can reach anything but the injected client, whose
  * `getAbstract` never makes a request.
  */

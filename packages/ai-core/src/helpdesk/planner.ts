@@ -27,7 +27,7 @@ export type PlanTasksResult =
 			readonly usage: StructuredUsage;
 	  }
 	| {
-			/** Every attempt broke `validatePlan`; the caller escalates the ticket (Req 2.10). */
+			/** Every attempt broke `validatePlan`; the caller escalates the ticket. */
 			readonly ok: false;
 			readonly issues: readonly PlanIssue[];
 			readonly attempts: number;
@@ -64,8 +64,8 @@ function promptOf(params: PlanTasksParams): string {
 }
 
 /**
- * Creates the plan with a structured-output call (Req 2.1) and regenerates it, with the problems
- * written into the prompt, while `validatePlan` finds any (Req 2.10). A workflow step, not an
+ * Creates the plan with a structured-output call and regenerates it, with the problems
+ * written into the prompt, while `validatePlan` finds any. A workflow step, not an
  * agent loop (ADR-9). When the budget (`maxPlanRegenerations`, default 2) runs out on a plan that is
  * still invalid, the issues are returned so the caller can escalate the ticket; output that never
  * fits the schema throws `output-invalid`, as everywhere else.

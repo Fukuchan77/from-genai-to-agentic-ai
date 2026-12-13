@@ -155,7 +155,7 @@ function PlanChanges({
 }
 
 /**
- * The help-desk dashboard (plan C14, Req 2.3 to 2.5): the current task, the completed tasks and the
+ * The help-desk dashboard: the current task, the completed tasks and the
  * revised plan with its before / after difference, the steps used and the replanner's decision.
  * It shows what the server streamed and decides nothing. The whole dashboard is one polite live
  * region, so a screen reader hears each state change.

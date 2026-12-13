@@ -1,6 +1,6 @@
 import { DEFAULT_ANALYSIS } from "../config/defaults";
 
-// Separates what the sandbox's code printed into plain text, figures and tables (003 CL-19).
+// Separates what the sandbox's code printed into plain text, figures and tables.
 // The code draws through two helper functions (`prelude.ts`) that print one marker line per figure
 // or table; this file takes those lines out of stdout and checks them. It is a pure function:
 // the sandbox is untrusted, so every marker line is validated as if a person had typed it.

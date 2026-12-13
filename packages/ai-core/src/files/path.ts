@@ -50,7 +50,7 @@ async function resolveExistingPrefix(
 
 /**
  * Accepts only an absolute path whose real path (symbolic links resolved) is the allowed root or
- * inside it, judged per path segment (Req 1.4, 1.5). A relative path is rejected before the file
+ * inside it, judged per path segment. A relative path is rejected before the file
  * system is touched. A path that escapes the root is `outside-root` even when it does not exist,
  * so the answer never reveals what exists outside the root.
  */

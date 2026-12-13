@@ -127,7 +127,7 @@ afterEach(() => {
 });
 
 describe("McpPanel chat", () => {
-	it("posts to the MCP chat route with the model, the allow-list and the think switch (Req 1.3)", () => {
+	it("posts to the MCP chat route with the model, the allow-list and the think switch", () => {
 		renderPanel();
 		expect(((chat.options?.transport ?? {}) as { api?: string }).api).toBe("/api/mcp/chat");
 
@@ -195,7 +195,7 @@ describe("McpPanel chat", () => {
 		expect(within(log).getByRole("status", { name: "実行サマリ" }).textContent).toContain("完了");
 	});
 
-	it("shows the stop reason error with the learner's message and the allowed path (Req 1.10)", () => {
+	it("shows the stop reason error with the learner's message and the allowed path", () => {
 		chat.state.messages = [
 			{ id: "u1", role: "user", parts: [{ type: "text", text: "x" }] },
 			{
@@ -283,7 +283,7 @@ describe("McpPanel chat", () => {
 });
 
 describe("McpPanel think tool", () => {
-	it("switches the think tool and counts it against the tool limit (Req 1.15)", () => {
+	it("switches the think tool and counts it against the tool limit", () => {
 		renderPanel();
 		const think = screen.getByRole<HTMLInputElement>("checkbox", { name: /思考ツール/ });
 		expect(think.checked).toBe(true);
@@ -357,7 +357,7 @@ describe("McpPanel server status", () => {
 		).toBeTruthy();
 	});
 
-	it("fetches the state again on request and shows the new state (Req 1.10)", async () => {
+	it("fetches the state again on request and shows the new state", async () => {
 		fetchMock.mockResolvedValueOnce(
 			jsonResponse({
 				servers: [{ id: "files", state: "unavailable", reason: "接続が切れました。", tools: [] }],
@@ -433,7 +433,7 @@ describe("McpPanel server status", () => {
 		);
 	});
 
-	it("keeps the finish metadata of a run that ended after a refresh began (Req 1.10, F-16)", async () => {
+	it("keeps the finish metadata of a run that ended after a refresh began (F-16)", async () => {
 		const first = {
 			id: "a1",
 			role: "assistant",

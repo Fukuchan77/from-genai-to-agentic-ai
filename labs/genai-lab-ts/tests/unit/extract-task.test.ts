@@ -135,8 +135,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("a successful extraction (2.1, 2.2, 2.3)", PER_TEST_TIMEOUT, () => {
-  it("returns title, priority and dueDate as the model gave them, spaces included (2.1)", async () => {
+describe("a successful extraction", PER_TEST_TIMEOUT, () => {
+  it("returns title, priority and dueDate as the model gave them, spaces included", async () => {
     const model = replying(
       success(taskReply({ title: "  Send the report  ", priority: "low", dueDate: "2028-02-29" })),
     );
@@ -150,7 +150,7 @@ describe("a successful extraction (2.1, 2.2, 2.3)", PER_TEST_TIMEOUT, () => {
     });
   });
 
-  it("returns dueDate null as null (2.1)", async () => {
+  it("returns dueDate null as null", async () => {
     const model = replying(success(taskReply({ dueDate: null })));
 
     const result = await extractTask(model, CONFIG);
@@ -163,7 +163,7 @@ describe("a successful extraction (2.1, 2.2, 2.3)", PER_TEST_TIMEOUT, () => {
     });
   });
 
-  it("returns the reported token counts as they are (2.2)", async () => {
+  it("returns the reported token counts as they are", async () => {
     const model = replying(success(taskReply(), { input: 17, output: 29 }));
 
     const result = await extractTask(model, CONFIG);
@@ -171,7 +171,7 @@ describe("a successful extraction (2.1, 2.2, 2.3)", PER_TEST_TIMEOUT, () => {
     expect(result.usage).toStrictEqual({ inputTokens: 17, outputTokens: 29 });
   });
 
-  it("returns undefined, not 0, for a count the model did not report (2.2)", async () => {
+  it("returns undefined, not 0, for a count the model did not report", async () => {
     const neither = await extractTask(
       replying(success(taskReply(), { input: undefined, output: undefined })),
       CONFIG,
@@ -187,7 +187,7 @@ describe("a successful extraction (2.1, 2.2, 2.3)", PER_TEST_TIMEOUT, () => {
     expect(onlyOutput.usage.outputTokens).toBe(4);
   });
 
-  it("returns a fresh plain result with exactly task and usage (2.3)", async () => {
+  it("returns a fresh plain result with exactly task and usage", async () => {
     const result = await extractTask(replying(), CONFIG);
 
     expect(Object.keys(result).sort()).toEqual(["task", "usage"]);
@@ -199,8 +199,8 @@ describe("a successful extraction (2.1, 2.2, 2.3)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("the request the model receives (1.2, 1.4, 1.5, 1.6, 1.7)", PER_TEST_TIMEOUT, () => {
-  it("sends one generate request, no stream request, and no tools (1.4)", async () => {
+describe("the request the model receives", PER_TEST_TIMEOUT, () => {
+  it("sends one generate request, no stream request, and no tools", async () => {
     const model = replying();
 
     await extractTask(model, CONFIG);
@@ -211,7 +211,7 @@ describe("the request the model receives (1.2, 1.4, 1.5, 1.6, 1.7)", PER_TEST_TI
     expect(model.doGenerateCalls[0]?.tools).toBeUndefined();
   });
 
-  it("asks for JSON that follows the task schema (1.4)", async () => {
+  it("asks for JSON that follows the task schema", async () => {
     const model = replying();
 
     await extractTask(model, CONFIG);
@@ -224,7 +224,7 @@ describe("the request the model receives (1.2, 1.4, 1.5, 1.6, 1.7)", PER_TEST_TI
     expect(ENUM_VIEW.parse(schema.properties.priority).enum).toEqual(["low", "medium", "high"]);
   });
 
-  it("sends a system message, then the free text unchanged as the only user message (1.5)", async () => {
+  it("sends a system message, then the free text unchanged as the only user message", async () => {
     const model = replying();
 
     await extractTask(model, CONFIG);
@@ -234,7 +234,7 @@ describe("the request the model receives (1.2, 1.4, 1.5, 1.6, 1.7)", PER_TEST_TI
     expect(prompt[1]).toEqual({ role: "user", content: [{ type: "text", text: FREE_TEXT }] });
   });
 
-  it("puts the reference date and the three field names in the system message, not the free text (1.5, 1.6)", async () => {
+  it("puts the reference date and the three field names in the system message, not the free text", async () => {
     const model = replying();
 
     await extractTask(model, CONFIG);
@@ -247,7 +247,7 @@ describe("the request the model receives (1.2, 1.4, 1.5, 1.6, 1.7)", PER_TEST_TI
     expect(system).not.toContain(TEXT_MARKER);
   });
 
-  it("sends the same request whatever the clock says (1.7)", async () => {
+  it("sends the same request whatever the clock says", async () => {
     vi.setSystemTime(new Date("2020-01-01T00:00:00Z"));
     const early = replying();
     await extractTask(early, CONFIG);
@@ -260,7 +260,7 @@ describe("the request the model receives (1.2, 1.4, 1.5, 1.6, 1.7)", PER_TEST_TI
     expect(late.doGenerateCalls[0]).toEqual(early.doGenerateCalls[0]);
   });
 
-  it("changes only the date in the system text when only the reference date changes (1.7)", async () => {
+  it("changes only the date in the system text when only the reference date changes", async () => {
     const first = replying();
     const second = replying();
 
@@ -282,7 +282,7 @@ describe("the request the model receives (1.2, 1.4, 1.5, 1.6, 1.7)", PER_TEST_TI
     );
   });
 
-  it("does not forward keys that are not settings, even when the type is widened (1.2)", async () => {
+  it("does not forward keys that are not settings, even when the type is widened", async () => {
     const plain = replying();
     const widened = replying();
     const extras: ExtractConfig & Record<string, unknown> = {
@@ -306,7 +306,7 @@ describe("the request the model receives (1.2, 1.4, 1.5, 1.6, 1.7)", PER_TEST_TI
 });
 
 describe(
-  "rejecting invalid settings before the model is called (4.1 to 4.4, 7.5)",
+  "rejecting invalid settings before the model is called",
   PER_TEST_TIMEOUT,
   () => {
     interface Case<T> {
@@ -365,11 +365,11 @@ describe(
       return error;
     }
 
-    it.each(BLANK_TEXTS)("rejects text that is $label (4.1)", async ({ value }) => {
+    it.each(BLANK_TEXTS)("rejects text that is $label", async ({ value }) => {
       await expectConfigRejected({ ...CONFIG, text: value }, "text");
     });
 
-    it("accepts text of one character, and text with whitespace around its characters (4.1)", async () => {
+    it("accepts text of one character, and text with whitespace around its characters", async () => {
       const short = replying();
       const padded = replying();
 
@@ -380,12 +380,12 @@ describe(
       expect(padded.doGenerateCalls).toHaveLength(1);
     });
 
-    it.each(BAD_DATES)("rejects referenceDate with $label (4.2)", async ({ value }) => {
+    it.each(BAD_DATES)("rejects referenceDate with $label", async ({ value }) => {
       await expectConfigRejected({ ...CONFIG, referenceDate: value }, "referenceDate");
     });
 
     it.each(["2028-02-29", "2000-02-29", "2026-12-31"])(
-      "accepts the real date %s as referenceDate and writes it in the system message (4.2)",
+      "accepts the real date %s as referenceDate and writes it in the system message",
       async (date) => {
         const model = replying();
 
@@ -396,7 +396,7 @@ describe(
       },
     );
 
-    it.each(BAD_RETRIES)("rejects maxRetries $label (4.3)", async ({ value }) => {
+    it.each(BAD_RETRIES)("rejects maxRetries $label", async ({ value }) => {
       await expectConfigRejected({ ...CONFIG, maxRetries: value }, "maxRetries");
     });
 
@@ -404,7 +404,7 @@ describe(
       { maxRetries: 0, requests: 1 },
       { maxRetries: 1, requests: 2 },
     ])(
-      "accepts maxRetries $maxRetries and hands it to the SDK: $requests request(s) when every call fails (4.3)",
+      "accepts maxRetries $maxRetries and hands it to the SDK: $requests request(s) when every call fails",
       async ({ maxRetries, requests }) => {
         const model = alwaysBusy();
 
@@ -414,7 +414,7 @@ describe(
       },
     );
 
-    it("names the first invalid setting in the order text, referenceDate, maxRetries (4.1 to 4.3)", async () => {
+    it("names the first invalid setting in the order text, referenceDate, maxRetries", async () => {
       const invalid = { text: " ", referenceDate: "2026-02-30", maxRetries: -1 };
 
       await expectConfigRejected(invalid, "text");
@@ -427,7 +427,7 @@ describe(
       await expectConfigRejected({ ...invalid, text: "ok", maxRetries: 2 }, "referenceDate");
     });
 
-    it("writes the message as `<field> must be <requirement>` and leaves the value and the text out (4.4)", async () => {
+    it("writes the message as `<field> must be <requirement>` and leaves the value and the text out", async () => {
       const byField: Record<ExtractConfigField, string[]> = {
         text: [],
         referenceDate: [],
@@ -468,7 +468,7 @@ describe(
       }
     });
 
-    it("keeps the text out of the error's properties, not only the message, and has no cause (4.4)", async () => {
+    it("keeps the text out of the error's properties, not only the message, and has no cause", async () => {
       // In the referenceDate and maxRetries rows the text carries the marker, so a setting that is copied onto
       // the error (as `cause`, another property, a nested error or a Map) shows up in the inspected error even
       // when the message is clean. The text row has a blank text, so only its `cause` check can catch a copy.
@@ -490,7 +490,7 @@ describe(
 );
 
 describe(
-  "rejecting a reply that is not a task (2.4 to 2.8, 3.1 to 3.4, 3.6, 7.3, 7.4)",
+  "rejecting a reply that is not a task",
   PER_TEST_TIMEOUT,
   () => {
     const EXTRA_FIELD_MARKER = "EXTRA-FIELD-MARKER-5c2e";
@@ -539,24 +539,24 @@ describe(
       return JSON.stringify(task);
     }
 
-    it("accepts dueDate null and rejects a reply without the dueDate key (2.4)", async () => {
+    it("accepts dueDate null and rejects a reply without the dueDate key", async () => {
       await expectAccepted({ dueDate: null });
       await expectFailed(replying(success(replyWithout("dueDate"))), "schema-mismatch", [
         "dueDate",
       ]);
     });
 
-    it.each(["low", "medium", "high"])("accepts the priority %s (2.5)", async (priority) => {
+    it.each(["low", "medium", "high"])("accepts the priority %s", async (priority) => {
       await expectAccepted({ priority });
     });
 
-    it.each(["High", " high", "urgent"])("rejects the priority %j (2.5)", async (priority) => {
+    it.each(["High", " high", "urgent"])("rejects the priority %j", async (priority) => {
       await expectFailed(replying(success(taskReply({ priority }))), "schema-mismatch", [
         "priority",
       ]);
     });
 
-    it("rejects a reply with a key besides the three, whatever its value (2.6)", async () => {
+    it("rejects a reply with a key besides the three, whatever its value", async () => {
       for (const value of ["x", null, 3]) {
         await expectFailed(
           replying(success(taskReply({ [EXTRA_FIELD_MARKER]: value }))),
@@ -571,12 +571,12 @@ describe(
       { label: "only spaces", title: "   " },
       { label: "empty", title: "" },
       { label: "a tab, a newline and a full-width space", title: "\t\n\u3000" },
-    ])("rejects a title that is $label (2.7)", async ({ title }) => {
+    ])("rejects a title that is $label", async ({ title }) => {
       await expectFailed(replying(success(taskReply({ title }))), "schema-mismatch", ["title"]);
     });
 
     it.each(["2026/12/04", "2026-2-3", "2026-02-30", "2026-13-01", "2027-02-29"])(
-      "rejects the dueDate %s (2.8)",
+      "rejects the dueDate %s",
       async (dueDate) => {
         await expectFailed(replying(success(taskReply({ dueDate }))), "schema-mismatch", [
           "dueDate",
@@ -584,7 +584,7 @@ describe(
       },
     );
 
-    it("accepts the dueDate 2028-02-29 (2.8)", async () => {
+    it("accepts the dueDate 2028-02-29", async () => {
       await expectAccepted({ dueDate: "2028-02-29" });
     });
 
@@ -592,12 +592,12 @@ describe(
       { label: "empty", reply: "" },
       { label: "JSON cut off in the middle", reply: taskReply().slice(0, 20) },
       { label: "JSON in a code fence", reply: `\`\`\`json\n${taskReply()}\n\`\`\`` },
-    ])("calls a reply that is $label unparsable, with no violations (3.1)", async ({ reply }) => {
+    ])("calls a reply that is $label unparsable, with no violations", async ({ reply }) => {
       await expectFailed(replying(success(reply)), "unparsable", []);
     });
 
     it.each(["length", "content-filter"] as const)(
-      "calls an empty reply that finished with %s unparsable, after one request (3.1)",
+      "calls an empty reply that finished with %s unparsable, after one request",
       async (reason) => {
         await expectFailed(replying(finishing("", reason)), "unparsable", []);
       },
@@ -611,7 +611,7 @@ describe(
       await expectFailed(replying(success(reply)), "schema-mismatch", ["shape"]);
     });
 
-    it("lists several violations once each, in the order title, priority, dueDate, extra-field (3.2, 3.4)", async () => {
+    it("lists several violations once each, in the order title, priority, dueDate, extra-field", async () => {
       // The keys are written in the reverse order. Zod reports both extra keys in one issue, so this reply
       // checks the order only; the built error below checks that duplicates are removed.
       const reply = JSON.stringify({
@@ -659,7 +659,7 @@ describe(
       });
     }
 
-    it("removes duplicate violations and sorts them whatever order the issues come in (3.4)", async () => {
+    it("removes duplicate violations and sorts them whatever order the issues come in", async () => {
       const issues = new z.ZodError([
         { code: "custom", path: [], message: VALUE_MARKER, input: VALUE_MARKER },
         {
@@ -686,12 +686,12 @@ describe(
       ]);
     });
 
-    it("calls a validation cause that is not a ZodError a mismatch of the shape (3.4)", async () => {
+    it("calls a validation cause that is not a ZodError a mismatch of the shape", async () => {
       await expectFailed(throwingMismatch(new Error(VALUE_MARKER)), "schema-mismatch", ["shape"]);
     });
 
     it.each([1, 2])(
-      "does not try again after a schema mismatch with maxRetries %i: one request (3.3, 7.4)",
+      "does not try again after a schema mismatch with maxRetries %i: one request",
       async (maxRetries) => {
         const model = replying(success(taskReply({ priority: "urgent" })));
 
@@ -715,7 +715,7 @@ describe(
       await expectFailed(model, "schema-mismatch", ["priority"], 2);
     });
 
-    it("keeps the text, the reply, the extra key, the values and the system text out of the error (3.6)", async () => {
+    it("keeps the text, the reply, the extra key, the values and the system text out of the error", async () => {
       const reply = taskReply({ priority: VALUE_MARKER, [EXTRA_FIELD_MARKER]: VALUE_MARKER });
       const replies: Array<{ model: MockLanguageModelV4; reason: ExtractFailureReason }> = [
         { model: replying(success(reply)), reason: "schema-mismatch" },
@@ -741,7 +741,7 @@ describe(
       }
     });
 
-    it("builds the message from the reason and the violations only (3.6)", async () => {
+    it("builds the message from the reason and the violations only", async () => {
       const mismatch = await expectFailed(
         replying(success(taskReply({ priority: "urgent", [EXTRA_FIELD_MARKER]: 1 }))),
         "schema-mismatch",
@@ -757,7 +757,7 @@ describe(
   },
 );
 
-describe("a model call that fails (1.8, 3.5, 3.7, 7.5)", PER_TEST_TIMEOUT, () => {
+describe("a model call that fails", PER_TEST_TIMEOUT, () => {
   /** A model whose every call fails with the error that `make` builds. */
   function alwaysFailing(make: () => APICallError): MockLanguageModelV4 {
     return new MockLanguageModelV4({
@@ -789,7 +789,7 @@ describe("a model call that fails (1.8, 3.5, 3.7, 7.5)", PER_TEST_TIMEOUT, () =>
   }
 
   it.each([0, 1, 2, 3])(
-    "stops after maxRetries + 1 requests of 503 with retries-exhausted, maxRetries %i (3.7, 7.5)",
+    "stops after maxRetries + 1 requests of 503 with retries-exhausted, maxRetries %i",
     async (maxRetries) => {
       const model = alwaysFailing(retryable);
 
@@ -802,7 +802,7 @@ describe("a model call that fails (1.8, 3.5, 3.7, 7.5)", PER_TEST_TIMEOUT, () =>
   );
 
   it.each([0, 2])(
-    "stops after one request of 401 with not-retryable, maxRetries %i (3.7, 7.5)",
+    "stops after one request of 401 with not-retryable, maxRetries %i",
     async (maxRetries) => {
       const model = alwaysFailing(fatal);
 
@@ -814,7 +814,7 @@ describe("a model call that fails (1.8, 3.5, 3.7, 7.5)", PER_TEST_TIMEOUT, () =>
     },
   );
 
-  it("tries 3 times when maxRetries is left out: the limit of retries is 2 (1.8)", async () => {
+  it("tries 3 times when maxRetries is left out: the limit of retries is 2", async () => {
     const model = alwaysFailing(retryable);
 
     const error = await rejection(model, CONFIG);
@@ -823,7 +823,7 @@ describe("a model call that fails (1.8, 3.5, 3.7, 7.5)", PER_TEST_TIMEOUT, () =>
     expectCallFailed(error, model, { reason: "retries-exhausted", attempts: 3 });
   });
 
-  it("makes each of the three errors an instance of exactly one error class (3.5)", async () => {
+  it("makes each of the three errors an instance of exactly one error class", async () => {
     const classes = [ExtractFailedError, CallFailedError, ExtractConfigError] as const;
     const cases = [
       {

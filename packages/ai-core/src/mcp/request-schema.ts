@@ -21,7 +21,7 @@ const toolNameSchema = z.string().min(1).max(MCP_REQUEST_LIMITS.toolNameMaxLengt
 
 /**
  * Server ID → the tool names the chat loads from it. It can only narrow the configured allow-list;
- * the route checks the names against it and rejects the rest (Req 1.8, 1.17).
+ * the route checks the names against it and rejects the rest.
  */
 const allowSchema = z
 	.record(serverIdSchema, z.array(toolNameSchema).max(MCP_REQUEST_LIMITS.maxToolsPerServer))

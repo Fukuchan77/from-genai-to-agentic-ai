@@ -391,7 +391,7 @@ test.describe("with a reply that arrives at once (routeChat)", () => {
   ] as const;
 
   for (const { name, status, code, headers } of limitErrors) {
-    test(`a mocked ${name} response shows the fixed error, hides internal details, and recovers on next send (spec 008, 8.8)`, async ({
+    test(`a mocked ${name} response shows the fixed error, hides internal details, and recovers on next send`, async ({
       page,
     }) => {
       let count = 0;

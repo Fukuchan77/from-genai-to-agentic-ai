@@ -28,7 +28,7 @@ import { type AttemptNumber, type AttemptOutcome, withRegeneration } from "./ret
 import { formatSchemaIssues, type Summary, type SummaryInput, summarySchemaFor } from "./schema";
 import { loadSource, type SourceDeps } from "./source";
 
-/** Recorded with every summary (Req 4.8, 4.12; plan Data Model "SummaryMeta"). */
+/** Recorded with every summary (plan Data Model "SummaryMeta"). */
 export interface SummaryMeta {
 	readonly strategy: SummaryStrategy;
 	readonly estimatedInputTokens: number;
@@ -43,7 +43,7 @@ export interface SummaryMeta {
 
 /**
  * `partial` is a provisional, unvalidated rendering aid; `restart` tells the consumer to discard it;
- * only `final` is a schema-validated summary (Req 4.3, 4.5). `meta` follows `final`.
+ * only `final` is a schema-validated summary. `meta` follows `final`.
  */
 export type SummaryEvent =
 	| { readonly type: "partial"; readonly summary: DeepPartial<Summary> }
@@ -115,7 +115,7 @@ async function* generateSummaryObject(
 		return { ok: true, value };
 	} catch (error) {
 		// A provider error part (e.g. an overload sent mid-stream) also makes `output` reject with
-		// NoObjectGeneratedError; it is not a schema failure, so it is rethrown unchanged (Req 4.4).
+		// NoObjectGeneratedError; it is not a schema failure, so it is rethrown unchanged.
 		if (streamErrors.length > 0) throw streamErrors[0];
 		if (!NoObjectGeneratedError.isInstance(error)) throw error;
 		if (error.usage) recordUsage(context.usage, error.usage);
@@ -252,7 +252,7 @@ export async function* streamSummary(
 	};
 }
 
-/** Loads the source (failing before any LLM call, Req 4.7/4.11), plans, and streams the summary. */
+/** Loads the source (failing before any LLM call), plans, and streams the summary. */
 export async function* summarizeSource(
 	input: SummaryInput,
 	deps: SummaryDeps & Omit<SourceDeps, "signal">,

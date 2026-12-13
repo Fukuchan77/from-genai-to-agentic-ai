@@ -1,4 +1,4 @@
-# DAST of security/ (moved from secure-dev-roadmap, spec 017 C2). Manual only.
+# DAST of security/ (moved from secure-dev-roadmap,  C2). Manual only.
 # DAST：Juice Shop をサービスコンテナとしてジョブ内で起動し、ZAP Baseline（パッシブ）を実行する
 # 外部のサイトはスキャンしない。手動実行のみ（docs/05-dast-zap.md）
 name: security-dast

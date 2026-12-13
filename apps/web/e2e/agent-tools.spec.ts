@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { fillUntilEnabled } from "./support/form";
 import { mapEvents, mockApi, streamReply } from "./support/mock-api";
 
-// Req 1.17, 5.4, 5.5, NFR-10: the tool agent screen against the generated `agent-weather.sse`
+// The tool agent screen against the generated `agent-weather.sse`
 // stream (one `weather` call, then the answer), served by `page.route`.
 
 const ANSWER = "東京は晴れ、気温は22°Cです。";

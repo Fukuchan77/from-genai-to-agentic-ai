@@ -3,7 +3,7 @@ import { applyColorScheme, type ColorScheme } from "./support/axe";
 import { fillUntilEnabled } from "./support/form";
 import { jsonReply, mockApi, streamReply } from "./support/mock-api";
 
-// Req 1.19, NFR-09: the main operations work with the keyboard alone, and the focus indicator of
+// The main operations work with the keyboard alone, and the focus indicator of
 // representative focusable components keeps 3:1 against the adjacent background (WCAG 2.2 AA,
 // 1.4.11), in both themes and in every engine.
 
@@ -145,7 +145,7 @@ test("workflows: pick an example and run with the keyboard only", async ({ page 
 	await expect(page.getByRole("article", { name: "実行結果: プロンプトチェーン" })).toBeVisible();
 });
 
-// Module 3 screens (plan C14, Req 1.7, 3.1): the main operation of each screen with the keyboard
+// Module 3 screens: the main operation of each screen with the keyboard
 // only. The mocked API supplies the response; the point is that every control on the way is
 // reachable and operable.
 

@@ -1,4 +1,4 @@
-// Regression (plan C16, Req 6.4, 6.5, CL-15): `recommend` against the seeded marketing catalog in a
+// Regression: `recommend` against the seeded marketing catalog in a
 // throwaway in-memory PGlite. The model answers with product ids; the code then checks each id with
 // `catalog.has` before anything is shown. This pins the plumbing: only catalog ids come out, an id the
 // catalog does not have is removed, and the number removed is recorded in `dropped`. It does not
@@ -94,7 +94,7 @@ function ask(name: CaseName, repo: CatalogRepo = catalog) {
 	});
 }
 
-describe("recommend against the seeded catalog (Req 6.5, CL-15)", () => {
+describe("recommend against the seeded catalog", () => {
 	it("rests on a catalog that has the ids it should and not the one it must not", () => {
 		// Guards the test data: the cases below are about P-001 to P-005 being present and the
 		// invented ids being absent.
@@ -164,7 +164,7 @@ describe("recommend against the seeded catalog (Req 6.5, CL-15)", () => {
 	});
 
 	it("lets the catalog decide, not the listing: an id that is gone by the time it is checked is removed", async () => {
-		// `has` is the authority (CL-15): P-004 is in the listing the model saw but not in the catalog
+		// `has` is the authority: P-004 is in the listing the model saw but not in the catalog
 		// any more when the answer is checked.
 		const shrinking: CatalogRepo = {
 			...catalog,

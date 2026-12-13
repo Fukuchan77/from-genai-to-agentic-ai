@@ -1,10 +1,10 @@
 import type { Clock } from "../../ports/clock";
 import type { ScoredChunk, SearchFilter } from "../store";
 
-// Types and the builder of the retrieval trace (plan C7). The pipeline owns the order of the
+// Types and the builder of the retrieval trace. The pipeline owns the order of the
 // stages; this file only records what happened, so the UI and the tests read one plain-data shape.
 
-/** The four retrieval methods a caller can switch on and off (Req 2.7). */
+/** The four retrieval methods a caller can switch on and off. */
 export interface RetrievalMethods {
 	readonly hyde: boolean;
 	readonly multiQuery: boolean;

@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { fillUntilEnabled } from "./support/form";
 import { errorReply, mockApi, streamReply } from "./support/mock-api";
 
-// Plan C14, C19, Req 6.3, 6.4: the /marketing screen end to end. The page is rendered by the real
+// Plan C14, C19: the /marketing screen end to end. The page is rendered by the real
 // server (in `mock` mode it seeds and reads the personas itself); every browser call goes through
 // `mockApi` and gets a stream the Route Handler produced.
 

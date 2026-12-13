@@ -24,7 +24,7 @@ export interface BudgetStatus {
 export interface Budget {
 	/**
 	 * Grants one sub-agent call, or refuses (`false`) when the call limit is reached or no tokens
-	 * remain (CL-17). A refused call is not counted and must not be run.
+	 * remain. A refused call is not counted and must not be run.
 	 */
 	takeCall(): boolean;
 	remainingTokens(): number;
@@ -41,9 +41,9 @@ function assertPositiveInteger(value: number, name: string): void {
 }
 
 /**
- * The call count and the shared token budget of one research run (plan C9, CL-17). The Supervisor
+ * The call count and the shared token budget of one research run. The Supervisor
  * and the sub-agents together spend `maxTotalTokens`, and each sub-agent call is given what is left.
- * Usage a provider did not report adds nothing; it is never estimated (Req 4.10).
+ * Usage a provider did not report adds nothing; it is never estimated.
  */
 export function createBudget(limits: BudgetLimits): Budget {
 	assertPositiveInteger(limits.maxCalls, "maxCalls");

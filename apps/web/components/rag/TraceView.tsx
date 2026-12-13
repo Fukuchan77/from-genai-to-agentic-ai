@@ -78,7 +78,7 @@ function SearchResults({ searches }: { readonly searches: RetrievalTrace["vector
 }
 
 /**
- * The intermediate results of a query, one collapsible section per stage (plan C14, Req 2.8). A
+ * The intermediate results of a query, one collapsible section per stage. A
  * section exists only when its method is on; the trace shows what the retrieval recorded and is
  * never recomputed here. Native `<details>` keeps the keyboard operation (Enter / Space) script-free.
  */

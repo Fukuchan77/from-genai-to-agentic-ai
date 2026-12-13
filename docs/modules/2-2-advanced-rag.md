@@ -1,7 +1,6 @@
 # 2-2 Advanced RAG
 
 - **フェーズ**: Phase 2 発展編。IBM 成熟度モデルの Level 1（Generative AI）の水準で、検索の質を上げる手法の組み合わせを作り、効果を比べます（[phase-2.md](../phases/phase-2.md)）
-- **要件**: [spec 002](../../specs/002-rag-and-workflows/spec.md) の Requirement 2（2.1〜2.12）。解説の必須事項として 001 の Requirement 7.2〜7.6、7.9
 - **実装**: `packages/ai-core/src/rag/retrieve/`、`rag/eval/`、`packages/eval-suite/tests/`、`apps/web/app/api/rag/`、`apps/web/components/rag/`
 
 ## 学習目標
@@ -30,8 +29,8 @@
 
 どちらも、**質問を検索に向く形へ変換**してから検索する手法です。
 
-- **HyDE**（Hypothetical Document Embeddings、Req 2.1）: 質問に対する**仮想の回答**をモデルに書かせ、その仮想回答の埋め込みでベクトル検索します。質問文より、文書の言葉づかいに近い文で検索できます。仮想回答は事実でなくてよく、検索のためだけに使います。回答の根拠には使いません。
-- **Multi-Query**（Req 2.2）: 1 つの質問から、観点の違う **3 件のサブクエリ**を構造化出力で生成し、それぞれの検索を並列に実行します。1 つのクエリでは拾えない文書を回収します。
+- **HyDE**（Hypothetical Document Embeddings、）: 質問に対する**仮想の回答**をモデルに書かせ、その仮想回答の埋め込みでベクトル検索します。質問文より、文書の言葉づかいに近い文で検索できます。仮想回答は事実でなくてよく、検索のためだけに使います。回答の根拠には使いません。
+- **Multi-Query**: 1 つの質問から、観点の違う **3 件のサブクエリ**を構造化出力で生成し、それぞれの検索を並列に実行します。1 つのクエリでは拾えない文書を回収します。
 
 3 件ちょうどであること、空でないこと、互いに異なること（大文字小文字・幅・空白だけが違うものは同じ）は、**コードが検証**します（`expandQuery`）。満たさない出力は `generateValidated` が前回の問題点を添えて最大 2 回まで再生成し、なお不正なら `output-invalid` で失敗します。モデルが「ちょうど 3 件」を守れない場合に備えた仕組みで、守れないと再生成の回数が増えます。守る割合は `local` の評価に出力します（下の「RAG の評価」）。この環境の実測では、32 問すべてが 1 回目で有効でした（再生成 0 回）。
 
@@ -39,7 +38,7 @@
 
 ### ハイブリッド検索と Reciprocal Rank Fusion
 
-ベクトル検索は言い換えに強い一方、固有名詞や型番のような**特定の語**を正確に探すのは苦手です。語の一致を見る全文検索を併用し、2 つのランキングを RRF で 1 つにまとめます（Req 2.3）。
+ベクトル検索は言い換えに強い一方、固有名詞や型番のような**特定の語**を正確に探すのは苦手です。語の一致を見る全文検索を併用し、2 つのランキングを RRF で 1 つにまとめます。
 
 RRF は、各ランキングでの順位 `rank`（1 始まり）から、チャンクごとに `1 / (k + rank)` を足し合わせます（`k` は既定 60）。**スコアの尺度が違う**（コサイン類似度と `ts_rank`）2 つの検索を、順位だけで公平に混ぜられるのが利点です。
 
@@ -54,27 +53,27 @@ for (const ranking of rankings) {
 // the same id appears once; ties are broken by id so the result does not depend on input order
 ```
 
-- **同じチャンクは統合後に 1 回だけ**含めます（Req 2.4）。両方の検索に出たチャンクは、片方にしか出ないチャンクより上位になりやすくなります。RRF は SQL に書かず、TypeScript の純関数にしているので、DB なしでテストできます。
+- **同じチャンクは統合後に 1 回だけ**含めます。両方の検索に出たチャンクは、片方にしか出ないチャンクより上位になりやすくなります。RRF は SQL に書かず、TypeScript の純関数にしているので、DB なしでテストできます。
 - 全文検索は、`Intl.Segmenter` で日本語を分かち書きして保存し、PostgreSQL の `simple` 設定の `tsvector` を GIN で引きます。順位は `ts_rank` で、BM25 ではありません。助詞のような、ひらがなだけの短い語は検索語から外します（全文書に出る語が順位を汚すため）。
-- **「該当なし」を決めるのはベクトル検索の閾値だけ**です（CL-1）。全文検索だけが当たっても、ベクトル検索が閾値に届かなければ、「該当なし」として回答を生成しません。キーワードの一致は、根拠の十分さを保証しないからです。
+- **「該当なし」を決めるのはベクトル検索の閾値だけ**です。全文検索だけが当たっても、ベクトル検索が閾値に届かなければ、「該当なし」として回答を生成しません。キーワードの一致は、根拠の十分さを保証しないからです。
 
 ### Rerank とキーがないときのスキップ
 
-Rerank は、質問と候補の本文を**一緒に読む**モデルで、統合後の候補を並べ直します（Req 2.5）。検索（埋め込みの近さ）より精度が高い代わりに、候補の数だけ読むので遅く、外部 API の費用がかかります。本リポジトリは Cohere（`@ai-sdk/cohere` と AI SDK の `rerank()`）を使い、キーは `COHERE_API_KEY` です。Rerank のモデルは、モデルカタログ（`models/catalog.ts`）の Rerank の項目にだけ書いてあります。
+Rerank は、質問と候補の本文を**一緒に読む**モデルで、統合後の候補を並べ直します。検索（埋め込みの近さ）より精度が高い代わりに、候補の数だけ読むので遅く、外部 API の費用がかかります。本リポジトリは Cohere（`@ai-sdk/cohere` と AI SDK の `rerank()`）を使い、キーは `COHERE_API_KEY` です。Rerank のモデルは、モデルカタログ（`models/catalog.ts`）の Rerank の項目にだけ書いてあります。
 
 | 状況 | Rerank 段の扱い | 結果の記録 |
 |---|---|---|
 | キーがある（`local` / `live`）、Rerank を有効にした | 統合後の候補を並べ直し、上位 k 件を使う | `applied` |
 | キーが無い（`local` / `live`） | 段をスキップして、統合後の上位 k 件を使う | `skipped`（理由 `api-key-missing`） |
 | Rerank を無効にした | 何もしない | `disabled` |
-| 呼び出しが失敗した | 統合後の順位にフォールバックして回答を続ける（CL-11） | `skipped`（理由 `provider-error`） |
+| 呼び出しが失敗した | 統合後の順位にフォールバックして回答を続ける | `skipped`（理由 `provider-error`） |
 | `mock` | 語の重なりによる疑似実装を使う（キー不要、決定論的） | `applied` |
 
-キーが無くても**パイプラインは止まりません**（Req 2.6）。スキップは結果に記録され、画面にも理由が出ます。「効いていないのに効いているように見える」ことを避けるためです。中断（`AbortSignal`）は、フォールバックせずに伝えます。
+キーが無くても**パイプラインは止まりません**。スキップは結果に記録され、画面にも理由が出ます。「効いていないのに効いているように見える」ことを避けるためです。中断（`AbortSignal`）は、フォールバックせずに伝えます。
 
 ### パイプラインの中間結果のストリーミング
 
-検索は数段あり、HyDE や Multi-Query を使うとモデルの呼び出しで数秒かかります。完了まで画面が止まらないように、**各段の進行状況と中間結果を、回答の本文とは別のデータ**として UI へ流します（Req 2.11）。
+検索は数段あり、HyDE や Multi-Query を使うとモデルの呼び出しで数秒かかります。完了まで画面が止まらないように、**各段の進行状況と中間結果を、回答の本文とは別のデータ**として UI へ流します。
 
 | 段 | 内容 |
 |---|---|
@@ -84,14 +83,14 @@ Rerank は、質問と候補の本文を**一緒に読む**モデルで、統合
 | `fusion` | RRF による統合 |
 | `rerank` | 並べ直し |
 
-`runRetrieval` は、段が始まる・終わる・スキップされるたびにイベント（`running` / `done` / `skipped`）を出し、終わるたびにその時点までの**トレース**（設定、仮想回答、サブクエリ、各検索の候補、統合後、Rerank 後、最終）を出します。トレースは累積で、最後のものが完全です（Req 2.8）。トレースの型は Zod を含まない素のデータで、`data-*` パートとして AI SDK の UI メッセージストリームに載り、画面の `StageProgress`（進行）と `TraceView`（中間結果）が描画します。段の所要時間は注入された `Clock` で測るので、テストでは固定できます。
+`runRetrieval` は、段が始まる・終わる・スキップされるたびにイベント（`running` / `done` / `skipped`）を出し、終わるたびにその時点までの**トレース**（設定、仮想回答、サブクエリ、各検索の候補、統合後、Rerank 後、最終）を出します。トレースは累積で、最後のものが完全です。トレースの型は Zod を含まない素のデータで、`data-*` パートとして AI SDK の UI メッセージストリームに載り、画面の `StageProgress`（進行）と `TraceView`（中間結果）が描画します。段の所要時間は注入された `Clock` で測るので、テストでは固定できます。
 
 ### RAG の評価（検索精度と LLM-as-a-Judge）
 
 手法を足すと良くなる、という期待は、**測らないと分かりません**。評価は 2 つあります。
 
-1. **検索精度（recall@k、Req 2.9）**: ラベル付きの質問セット（`fixtures/rag/eval-set.json`、20 問以上）の各質問に、**正解のチャンク ID**（1 つ以上）を付けてあります。手法の組み合わせごとに上位 k 件を取り、正解がどれだけ含まれるかの平均（recall@k）と、1 つでも含まれる質問の割合（ヒット率）を比べます。
-2. **LLM-as-a-Judge（Req 2.10）**: 回答の**忠実性**（主張が取得したチャンクに裏付けられているか）と**回答関連性**（質問に答えているか）を、軸ごとに別のプロンプトで採点します（`judgeRagAnswer`）。判定は `pass` / `fail` / `unknown`（根拠が足りず判断できない）で、1〜5 の点も付けます。取得したチャンクが 1 件も無いときは、忠実性を `unknown` にしてモデルを呼びません（比べる対象が無いため）。
+1. **検索精度（recall@k、）**: ラベル付きの質問セット（`fixtures/rag/eval-set.json`、20 問以上）の各質問に、**正解のチャンク ID**（1 つ以上）を付けてあります。手法の組み合わせごとに上位 k 件を取り、正解がどれだけ含まれるかの平均（recall@k）と、1 つでも含まれる質問の割合（ヒット率）を比べます。
+2. **LLM-as-a-Judge**: 回答の**忠実性**（主張が取得したチャンクに裏付けられているか）と**回答関連性**（質問に答えているか）を、軸ごとに別のプロンプトで採点します（`judgeRagAnswer`）。判定は `pass` / `fail` / `unknown`（根拠が足りず判断できない）で、1〜5 の点も付けます。取得したチャンクが 1 件も無いときは、忠実性を `unknown` にしてモデルを呼びません（比べる対象が無いため）。
 
 ```text
 質問セット（20 問以上）──▶ 手法の組み合わせごとに検索 ──▶ recall@k の表
@@ -109,7 +108,7 @@ M2 の Judge は RAG 専用の最小実装です。Judge の共有・校正・�
 
 #### 実測の例（2026-10-13、`local`、質問 32 問、recall@5）
 
-数値は [research.md の「M2 実測（W6）」](../../specs/002-rag-and-workflows/research.md)（25.1-a）から引いています。評価用コーパス 6 文書、`local` の埋め込みとクエリ展開のモデル（`catalog: local.ollama.embedding`、`catalog: local.ollama.structured`）、閾値 0、上位 5 件です。
+数値は research.md の「M2 実測（W6）」（25.1-a）から引いています。評価用コーパス 6 文書、`local` の埋め込みとクエリ展開のモデル（`catalog: local.ollama.embedding`、`catalog: local.ollama.structured`）、閾値 0、上位 5 件です。
 
 | 組み合わせ | 平均 recall@5 | ヒット率@5 |
 |---|---|---|
@@ -146,9 +145,9 @@ Rerank の行は、`COHERE_API_KEY` を設定して再実行すると加わり�
 
 ### 日本語の埋め込みでの閾値の限界
 
-「該当なし」の判定はベクトル検索の閾値（既定 0.5）だけで行うので、閾値が効くかどうかが安全性に直結します。`local` の日本語の埋め込みでは、関連する質問と無関係な質問の類似度が重なり、単一の閾値では分けられません（[research I-8](../../specs/002-rag-and-workflows/research.md)）。
+「該当なし」の判定はベクトル検索の閾値（既定 0.5）だけで行うので、閾値が効くかどうかが安全性に直結します。`local` の日本語の埋め込みでは、関連する質問と無関係な質問の類似度が重なり、単一の閾値では分けられません（research I-8）。
 
-2026-10-13 に、評価用コーパス（6 文書）に対して、各質問の最上位のチャンクのコサイン類似度を測りました（[research.md の「M2 実測（W6）」](../../specs/002-rag-and-workflows/research.md)、25.1-d）。
+2026-10-13 に、評価用コーパス（6 文書）に対して、各質問の最上位のチャンクのコサイン類似度を測りました（research.md の「M2 実測（W6）」、25.1-d）。
 
 | 質問 | 件数 | 最小 | 中央値 | 最大 | 閾値 0.5 以上 |
 |---|---|---|---|---|---|
@@ -215,9 +214,9 @@ mise run test:local
 - [ ] 3 回続けて不正なら失敗し、生成した文をエラーにコピーしない <!-- test: packages/ai-core/src/rag/retrieve/multi-query.test.ts#does not copy the generated sub-queries into the error -->
 - [ ] RRF は、複数のランキングに出るチャンクを統合後に 1 回だけ含める <!-- test: packages/ai-core/src/rag/retrieve/rrf.test.ts#returns an id that appears in several rankings exactly once -->
 - [ ] ハイブリッドは、両方の検索に出たチャンクを 1 回だけ、単独の検索より上位にする <!-- test: packages/ai-core/src/rag/retrieve/pipeline.db.test.ts#returns a chunk found by both searches once, ranked above single hits -->
-- [ ] 全文検索だけが当たっても「該当なし」になる（CL-1） <!-- test: packages/ai-core/src/rag/retrieve/pipeline.db.test.ts#says no evidence when only the full-text search hits (CL-1) -->
+- [ ] 全文検索だけが当たっても「該当なし」になる <!-- test: packages/ai-core/src/rag/retrieve/pipeline.db.test.ts#says no evidence when only the full-text search hits -->
 - [ ] キーが無いとき、Rerank 段をスキップして理由 `api-key-missing` を記録する <!-- test: packages/ai-core/src/rag/retrieve/pipeline.db.test.ts#skips the stage and records api-key-missing when no provider is configured -->
-- [ ] Rerank が失敗したら、統合後の順位にフォールバックして `provider-error` を記録する（CL-11） <!-- test: packages/ai-core/src/rag/retrieve/pipeline.db.test.ts#falls back to the fused order and records provider-error when the provider fails -->
+- [ ] Rerank が失敗したら、統合後の順位にフォールバックして `provider-error` を記録する <!-- test: packages/ai-core/src/rag/retrieve/pipeline.db.test.ts#falls back to the fused order and records provider-error when the provider fails -->
 - [ ] 各段の開始・終了・スキップがイベントになり、トレースは累積する <!-- test: packages/ai-core/src/rag/retrieve/trace.test.ts#emits running, done and skipped events in call order -->
 - [ ] recall@k は、上位 k 件の重複を 1 件に数え、正解が無いときは 0 を返す <!-- test: packages/ai-core/src/rag/eval/recall.test.ts#is 0 when there is no gold chunk instead of dividing by zero -->
 - [ ] 手法の組み合わせごとに、同じ質問セットで平均 recall を比べる <!-- test: packages/ai-core/src/rag/eval/recall.test.ts#reports the mean recall and per-question results for each combination -->
@@ -261,13 +260,13 @@ mise run test:local
 
 ## 移植時の変更点
 
-[changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) の §9 に記録された変更のうち、このモジュールに関わるものと、実装時に実測で確定したことです（Req 7.4）。採用したモデルはモデル ID ではなくカタログへの参照で示します（HyDE の生成と Multi-Query は用途 `structured`、回答は用途 `chat`、Judge は用途 `judge`）。
+[changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) の §9 に記録された変更のうち、このモジュールに関わるものと、実装時に実測で確定したことです。採用したモデルはモデル ID ではなくカタログへの参照で示します（HyDE の生成と Multi-Query は用途 `structured`、回答は用途 `chat`、Judge は用途 `judge`）。
 
 - **Rerank のモデルはカタログに置きます。** キー名は `COHERE_API_KEY` です。価格と無料枠は公式ページで確認してください（本書は未確認の数値を書きません）。
 - **「ちょうど 3 件」の保証はコードです。** 守れない場合に備えた仕組みで、再生成の回数を `local` の評価で観察します（この環境の実測では 32/32 が 1 回目で有効でした）。
 - **Judge は軸ごとに別のプロンプト**で、`unknown`（判断できない）を選択肢に含めます（M4 の Judge の設計に先回りして揃えました）。
 - **評価は専用の PGlite**で行い、稼働中のナレッジベースに触れません。
-- **「該当なし」はベクトル検索の閾値だけで決めます**（CL-1）。全文検索の一致は閾値の対象外です。
+- **「該当なし」はベクトル検索の閾値だけで決めます**。全文検索の一致は閾値の対象外です。
 
 ## 完成時点のタグ
 

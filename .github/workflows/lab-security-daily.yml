@@ -1,4 +1,4 @@
-# Daily dependency check of labs/genai-lab-ts (moved from the lab's own repository, spec 017 C1).
+# Daily dependency check of labs/genai-lab-ts (moved from the lab's own repository,  C1).
 # Daily dependency vulnerability check. A new advisory against a pinned
 # version is reported even on days when no one pushes. A failure shows as a failed run, which GitHub
 # notifies about. The actions are pinned like in ci.yml; see docs/design/dependency-policy.md.

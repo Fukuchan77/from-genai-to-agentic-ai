@@ -19,13 +19,13 @@ export interface Ticket {
 	readonly id: string;
 	readonly inquiry: string;
 	readonly status: TicketStatus;
-	/** `resolved` only. Never holds a credential shape (Req 2.8): the caller checks first. */
+	/** `resolved` only. Never holds a credential shape: the caller checks first. */
 	readonly answer?: string;
 	/** `escalated` only. A short reason the learner may see. */
 	readonly escalationReason?: string;
-	/** Steps counted by CL-14. */
+	/** Steps counted per task run and per plan generation. */
 	readonly stepsUsed: number;
-	/** `open` only: why the run stopped before an outcome (CL-14). */
+	/** `open` only: why the run stopped before an outcome. */
 	readonly stoppedReason?: StoppedReason;
 	readonly createdAt: Date;
 	readonly updatedAt: Date;
@@ -191,7 +191,7 @@ function formatTicketId(number: number): string {
 }
 
 /**
- * Help-desk tickets and their plan revisions (plan C10, Req 2.3, 2.6, 2.7). The numbering is the
+ * Help-desk tickets and their plan revisions. The numbering is the
  * largest stored number plus one (no clock, no randomness); a conflict with another writer retries
  * in a new transaction. A ticket only moves from `open`, and the move is a single conditional
  * UPDATE, so two writers cannot both finish it. The state CHECK in `0002_helpdesk.sql` backs this up

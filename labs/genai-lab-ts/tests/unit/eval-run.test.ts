@@ -129,7 +129,7 @@ function everythingIn(value: unknown): string {
   return `${inspect(value, { depth: Number.POSITIVE_INFINITY, showHidden: true })}\n${JSON.stringify(value)}`;
 }
 
-describe("a run in which every case passes (3.1, 3.2, 3.3)", PER_TEST_TIMEOUT, () => {
+describe("a run in which every case passes", PER_TEST_TIMEOUT, () => {
   it("calls the model once for each case, one at a time, and reports them in the order of the set", async () => {
     let running = 0;
     let mostAtOnce = 0;
@@ -188,7 +188,7 @@ describe("a run in which every case passes (3.1, 3.2, 3.3)", PER_TEST_TIMEOUT, (
     expect(report.passedCount).toBe(committed.length);
   });
 
-  it("gives each call the reference date of its own case (3.1)", async () => {
+  it("gives each call the reference date of its own case", async () => {
     const model = modelFor(CASES);
 
     await runEval(model, CASES);
@@ -201,7 +201,7 @@ describe("a run in which every case passes (3.1, 3.2, 3.3)", PER_TEST_TIMEOUT, (
     expect(model.doGenerateCalls).toHaveLength(CASES.length);
   });
 
-  it("counts a token count that the model did not report as 0 (3.3)", async () => {
+  it("counts a token count that the model did not report as 0", async () => {
     const model = modelFor(CASES, (evalCase, position) => ({
       reply: rightReply(evalCase),
       tokens: position === 1 ? { input: undefined, output: undefined } : { input: 7, output: 11 },
@@ -216,7 +216,7 @@ describe("a run in which every case passes (3.1, 3.2, 3.3)", PER_TEST_TIMEOUT, (
   });
 });
 
-describe("a case that the model gets wrong (3.2, 3.3)", PER_TEST_TIMEOUT, () => {
+describe("a case that the model gets wrong", PER_TEST_TIMEOUT, () => {
   it("fails only that case and names the rule that failed", async () => {
     const model = modelFor(CASES, (evalCase, position) => ({
       reply: rightReply(evalCase, position === 1 ? { priority: "high" } : {}),
@@ -235,7 +235,7 @@ describe("a case that the model gets wrong (3.2, 3.3)", PER_TEST_TIMEOUT, () => 
   });
 });
 
-describe("a reply that is not a task (3.4)", PER_TEST_TIMEOUT, () => {
+describe("a reply that is not a task", PER_TEST_TIMEOUT, () => {
   /** The first reply is no JSON, the second does not match the schema, the third is right. */
   const notTasks = (evalCase: EvalCase, position: number): Behaviour => {
     if (position === 0) return { reply: `Sure! ${REPLY_MARKER}` };
@@ -281,7 +281,7 @@ describe("a reply that is not a task (3.4)", PER_TEST_TIMEOUT, () => {
     expect(report.usage).toEqual({ inputTokens: 3, outputTokens: 5 });
   });
 
-  it("keeps the sentence, the title and the reply out of the report (3.7)", async () => {
+  it("keeps the sentence, the title and the reply out of the report", async () => {
     const report = await runEval(modelFor(CASES, notTasks), CASES);
 
     const held = everythingIn(report);
@@ -289,7 +289,7 @@ describe("a reply that is not a task (3.4)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("a failed call (3.5, 3.7)", PER_TEST_TIMEOUT, () => {
+describe("a failed call", PER_TEST_TIMEOUT, () => {
   const failingSecond = (evalCase: EvalCase, position: number): Behaviour =>
     position === 1 ? { error: unauthorized() } : { reply: rightReply(evalCase) };
 
@@ -319,7 +319,7 @@ describe("a failed call (3.5, 3.7)", PER_TEST_TIMEOUT, () => {
     expect(model.doGenerateCalls).toHaveLength(1);
   });
 
-  it("keeps no cause, and nothing of the request or the response (3.7)", async () => {
+  it("keeps no cause, and nothing of the request or the response", async () => {
     const error = await rejection(runEval(modelFor(CASES, failingSecond), CASES));
 
     expect(error).toBeInstanceOf(EvalCallFailedError);
@@ -329,7 +329,7 @@ describe("a failed call (3.5, 3.7)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("an eval set that is not usable (2.6)", PER_TEST_TIMEOUT, () => {
+describe("an eval set that is not usable", PER_TEST_TIMEOUT, () => {
   it("rejects with EvalSetError before the model is called", async () => {
     const model = modelFor(CASES);
     const [first, second] = CASES;

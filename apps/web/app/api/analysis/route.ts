@@ -12,7 +12,7 @@ import {
 } from "@/lib/server/platform";
 import { readUpload } from "@/lib/server/upload";
 
-// POST /api/analysis (plan C13, Req 3.1, 3.5-3.9): multipart upload -> checks (size 413, form 400,
+// POST /api/analysis: multipart upload -> checks (size 413, form 400,
 // counts and lengths 400, file kind 400) -> sandbox available (503) -> `live` rate limit (429) ->
 // model (tools) -> the session's sandbox -> stream attempts, figures, tables and the result while
 // `runAnalysis` works. Every rejection that needs no stream happens before a sandbox or a model
@@ -95,7 +95,7 @@ export async function POST(request: Request): Promise<Response> {
 
 		const { registry } = setup;
 		const { sessionId } = upload;
-		// A lost connection ends the learner's sandbox at once (Req 3.7): this closes it even while a
+		// A lost connection ends the learner's sandbox at once: this closes it even while a
 		// run is in progress, so nothing keeps running for a page that is gone.
 		const release = () => void registry.release(sessionId);
 		request.signal.addEventListener("abort", release, { once: true });

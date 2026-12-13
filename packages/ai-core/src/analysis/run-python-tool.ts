@@ -69,10 +69,10 @@ const inputSchema = z.object({
 type Input = z.output<typeof inputSchema>;
 
 /**
- * `runPython`: runs the generated code in the learner's sandbox and tells the model what happened
- * (Req 3.1, 3.3). Its only effect is inside a sandbox that is thrown away, so it is `read-only`
- * (CL-21). The code, not the model, counts the fixes: when the last allowed fix fails it throws a
- * fatal `attempt-limit` error, which ends the run (Req 3.4), and a call after that does not run.
+ * `runPython`: runs the generated code in the learner's sandbox and tells the model what happened.
+ *Its only effect is inside a sandbox that is thrown away, so it is `read-only`.
+ *The code, not the model, counts the fixes: when the last allowed fix fails it throws a
+ * fatal `attempt-limit` error, which ends the run, and a call after that does not run.
  */
 export function createRunPythonTool(params: RunPythonToolParams): AciTool<Input, RunPythonResult> {
 	const { session, log, executionTimeoutMs } = params;

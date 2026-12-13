@@ -90,8 +90,7 @@ describe("gate self-check: Playwright", { timeout: 120_000 }, () => {
     expectGateSuccess(passed);
   });
 
-  // The limit covers the whole run, so a limit of 1 ms ends even a run whose only test passes at once (spec 007,
-  // 7.1, 7.2). The control is (c): the same fixture with the real limit passes.
+  // The limit covers the whole run, so a limit of 1 ms ends even a run whose only test passes at once. The control is (c): the same fixture with the real limit passes.
   it("(h) fails with 'Timed out waiting' when the run outlasts the time limit", () => {
     const limited = runNested([
       ...editArgv(taskArgv("e2e"), { config: FIXTURE_CONFIG, globalTimeout: "1" }),
@@ -145,8 +144,7 @@ function serverReceivedPaths(
   return parsed as string[];
 }
 
-// The guard also fails a test that reaches the SAME origin's /api/chat without a mock (spec 003, 7.7,
-// 8.3, 8.8; plan ADR-11). The fixture serves its own loopback origin as `baseURL`, opens `/`, then
+// The guard also fails a test that reaches the SAME origin's /api/chat without a mock. The fixture serves its own loopback origin as `baseURL`, opens `/`, then
 // POSTs to `/api/chat?token=...` with a body. One nested run feeds (f-1) to (f-3).
 describe("gate self-check: unmocked /api/chat", { timeout: 120_000 }, () => {
   const FIXTURE_CONFIG = "tests/fixtures/gate/e2e/playwright.fixture.config.ts";

@@ -21,7 +21,7 @@ function choose(file: File) {
 }
 
 describe("UploadForm", () => {
-	it("shows the accepted formats and the size limit from the server (Req 3.9)", () => {
+	it("shows the accepted formats and the size limit from the server", () => {
 		renderForm();
 
 		const hint = screen.getByText(/対応形式/u);
@@ -85,7 +85,7 @@ describe("UploadForm", () => {
 		expect(onSubmit).toHaveBeenCalledWith({ file, instruction: "月別の合計を出して" });
 	});
 
-	it("leaves the file's type and size to the server: any chosen file is passed on (Req 3.9)", () => {
+	it("leaves the file's type and size to the server: any chosen file is passed on", () => {
 		const onSubmit = renderForm();
 		const file = new File(["x"], "notes.txt", { type: "text/plain" });
 		choose(file);
@@ -115,7 +115,7 @@ describe("UploadForm", () => {
 		expect(onSubmit).not.toHaveBeenCalled();
 	});
 
-	it("disables every input when the sandbox is disabled, and submits nothing (Req 3.8)", () => {
+	it("disables every input when the sandbox is disabled, and submits nothing", () => {
 		const onSubmit = renderForm({ disabled: true });
 
 		expect(fileField().disabled).toBe(true);

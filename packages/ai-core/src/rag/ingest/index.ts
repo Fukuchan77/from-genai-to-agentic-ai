@@ -1,4 +1,4 @@
-// Ingestion of `@platform/ai-core/rag` (plan C5).
+// Ingestion of `@platform/ai-core/rag`.
 export { type Chunk, type ChunkOptions, chunkDocument, type LoadedDocument } from "./chunk";
 export {
 	INGEST_SOURCES,

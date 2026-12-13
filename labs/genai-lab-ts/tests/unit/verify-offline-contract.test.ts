@@ -76,16 +76,16 @@ function programOf(command: string): string {
 
 // `mise tasks ls` runs in a child process.
 describe("verify offline contract", { timeout: 120_000 }, () => {
-  it("runs the six checks in order and nothing else, one after another (3.1, 3.6)", () => {
+  it("runs the six checks in order and nothing else, one after another", () => {
     const direct = taskRun("verify").map(referencedTask);
     expect(direct).toEqual([...VERIFY_TASKS]);
   });
 
-  it("reaches exactly the six checks, with no task hidden behind them (3.5)", () => {
+  it("reaches exactly the six checks, with no task hidden behind them", () => {
     expect([...tasksReachedFrom("verify")].sort()).toEqual([...VERIFY_TASKS].sort());
   });
 
-  it("contains no command that needs the network or changes the install (3.6)", () => {
+  it("contains no command that needs the network or changes the install", () => {
     const commands = leafCommands("verify");
     expect(commands.length, "verify must reach real commands").toBeGreaterThan(0);
     for (const command of commands) {
@@ -95,7 +95,7 @@ describe("verify offline contract", { timeout: 120_000 }, () => {
     }
   });
 
-  it("starts only tools known to work offline (3.5)", () => {
+  it("starts only tools known to work offline", () => {
     for (const command of leafCommands("verify")) {
       expect(OFFLINE_TOOLS, `"${command}" starts "${programOf(command)}"`).toContain(
         programOf(command),
@@ -103,7 +103,7 @@ describe("verify offline contract", { timeout: 120_000 }, () => {
     }
   });
 
-  it("is also reachable as `gate`, with the same checks (3.3)", () => {
+  it("is also reachable as `gate`, with the same checks", () => {
     const result = runCommand([resolveTool("mise"), "tasks", "ls", "--json"]);
     expectGateSuccess(result);
     const tasks: unknown = JSON.parse(result.stdout);
@@ -115,7 +115,7 @@ describe("verify offline contract", { timeout: 120_000 }, () => {
     expect(verify?.aliases).toEqual(["gate"]);
   });
 
-  it("gives every task a description (3.4)", () => {
+  it("gives every task a description", () => {
     const result = runCommand([resolveTool("mise"), "tasks", "ls", "--json"]);
     expectGateSuccess(result);
     const tasks: unknown = JSON.parse(result.stdout);

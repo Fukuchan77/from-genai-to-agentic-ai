@@ -13,7 +13,7 @@ import { rendererFor, TOOL_RENDERERS } from "./renderers";
 afterEach(cleanup);
 
 describe("TOOL_RENDERERS", () => {
-	it("has exactly one renderer for each sample tool name (Req 5.5)", () => {
+	it("has exactly one renderer for each sample tool name", () => {
 		expect(Object.keys(TOOL_RENDERERS).sort()).toEqual(
 			[
 				CURRENT_TIME_TOOL_NAME,

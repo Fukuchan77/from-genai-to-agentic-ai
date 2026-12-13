@@ -107,8 +107,8 @@ async function rejection(model: MockLanguageModelV4, config: CallConfig): Promis
   return outcome.rejected;
 }
 
-describe("roles and settings (1.1, 1.2, 1.4 to 1.8)", PER_TEST_TIMEOUT, () => {
-  it("calls the model it was given (1.1)", async () => {
+describe("roles and settings", PER_TEST_TIMEOUT, () => {
+  it("calls the model it was given", async () => {
     const model = succeeding();
 
     await callModel(model, { prompt: "hello" });
@@ -116,7 +116,7 @@ describe("roles and settings (1.1, 1.2, 1.4 to 1.8)", PER_TEST_TIMEOUT, () => {
     expect(model.doGenerateCalls).toHaveLength(1);
   });
 
-  it("sends the system text first as a system message, then the prompt as a user message (1.4)", async () => {
+  it("sends the system text first as a system message, then the prompt as a user message", async () => {
     const model = succeeding();
 
     await callModel(model, { prompt: "USER TEXT", system: "SYSTEM TEXT" });
@@ -127,7 +127,7 @@ describe("roles and settings (1.1, 1.2, 1.4 to 1.8)", PER_TEST_TIMEOUT, () => {
     ]);
   });
 
-  it("sends only one user message when system is omitted (1.5)", async () => {
+  it("sends only one user message when system is omitted", async () => {
     const model = succeeding();
 
     await callModel(model, { prompt: "USER TEXT" });
@@ -137,7 +137,7 @@ describe("roles and settings (1.1, 1.2, 1.4 to 1.8)", PER_TEST_TIMEOUT, () => {
     ]);
   });
 
-  it("passes temperature and maxOutputTokens through as given (1.6)", async () => {
+  it("passes temperature and maxOutputTokens through as given", async () => {
     const model = succeeding();
 
     await callModel(model, { prompt: "p", temperature: 0.3, maxOutputTokens: 42 });
@@ -146,7 +146,7 @@ describe("roles and settings (1.1, 1.2, 1.4 to 1.8)", PER_TEST_TIMEOUT, () => {
     expect(model.doGenerateCalls[0]?.maxOutputTokens).toBe(42);
   });
 
-  it("leaves temperature and maxOutputTokens undefined in the request when omitted (1.7)", async () => {
+  it("leaves temperature and maxOutputTokens undefined in the request when omitted", async () => {
     const model = succeeding();
 
     await callModel(model, { prompt: "p" });
@@ -155,7 +155,7 @@ describe("roles and settings (1.1, 1.2, 1.4 to 1.8)", PER_TEST_TIMEOUT, () => {
     expect(model.doGenerateCalls[0]?.maxOutputTokens).toBeUndefined();
   });
 
-  it("makes one non-streaming call with no tools (1.8)", async () => {
+  it("makes one non-streaming call with no tools", async () => {
     const model = succeeding();
 
     await callModel(model, { prompt: "p", system: "s" });
@@ -165,7 +165,7 @@ describe("roles and settings (1.1, 1.2, 1.4 to 1.8)", PER_TEST_TIMEOUT, () => {
     expect(model.doGenerateCalls[0]?.tools).toBeUndefined();
   });
 
-  it("does not forward keys that are not part of the settings, even when the type is widened (1.2)", async () => {
+  it("does not forward keys that are not part of the settings, even when the type is widened", async () => {
     const model = succeeding();
     // The type is widened on purpose: the compile-time check is in llm-call-basics-contract.test.ts.
     // An aborted signal would make the SDK reject, and `messages` next to `prompt` would be refused.
@@ -190,14 +190,14 @@ describe("roles and settings (1.1, 1.2, 1.4 to 1.8)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("result and usage (2.1 to 2.4)", PER_TEST_TIMEOUT, () => {
-  it("returns the generated text as is, including surrounding whitespace (2.1)", async () => {
+describe("result and usage", PER_TEST_TIMEOUT, () => {
+  it("returns the generated text as is, including surrounding whitespace", async () => {
     const result = await callModel(succeeding(success("  padded text\n")), { prompt: "p" });
 
     expect(result.text).toBe("  padded text\n");
   });
 
-  it("returns the input and output token counts as reported (2.2)", async () => {
+  it("returns the input and output token counts as reported", async () => {
     const result = await callModel(succeeding(success("t", { input: 11, output: 22 })), {
       prompt: "p",
     });
@@ -211,7 +211,7 @@ describe("result and usage (2.1 to 2.4)", PER_TEST_TIMEOUT, () => {
     { label: "input only", input: undefined, output: 7 },
     { label: "both", input: undefined, output: undefined },
   ])(
-    "keeps a token count the model did not report as undefined, not 0: $label (2.3)",
+    "keeps a token count the model did not report as undefined, not 0: $label",
     async ({ input, output }) => {
       const result = await callModel(succeeding(success("t", { input, output })), { prompt: "p" });
 
@@ -220,7 +220,7 @@ describe("result and usage (2.1 to 2.4)", PER_TEST_TIMEOUT, () => {
     },
   );
 
-  it("returns exactly text and usage, and exactly two token counts, as plain values (2.4)", async () => {
+  it("returns exactly text and usage, and exactly two token counts, as plain values", async () => {
     const result = await callModel(succeeding(success("t", { input: 1, output: 2 })), {
       prompt: "p",
     });
@@ -236,7 +236,7 @@ describe("result and usage (2.1 to 2.4)", PER_TEST_TIMEOUT, () => {
 });
 
 describe(
-  "rejecting invalid settings before the model is called (3.1 to 3.5)",
+  "rejecting invalid settings before the model is called",
   PER_TEST_TIMEOUT,
   () => {
     /** Asserts the rejection is a CallConfigError for `field` and that the model was never called. */
@@ -258,11 +258,11 @@ describe(
       { label: "a tab", value: "\t" },
       { label: "a full-width space", value: "　" },
       { label: "mixed whitespace", value: " \n\t　 " },
-    ])("rejects a prompt that is $label (3.1)", async ({ value }) => {
+    ])("rejects a prompt that is $label", async ({ value }) => {
       await expectConfigRejected({ prompt: value }, "prompt");
     });
 
-    it("accepts a prompt that has a non-whitespace character, with whitespace around it (3.1)", async () => {
+    it("accepts a prompt that has a non-whitespace character, with whitespace around it", async () => {
       const model = succeeding();
 
       await callModel(model, { prompt: "  x\n" });
@@ -274,11 +274,11 @@ describe(
       { label: "NaN", value: Number.NaN },
       { label: "Infinity", value: Number.POSITIVE_INFINITY },
       { label: "-Infinity", value: Number.NEGATIVE_INFINITY },
-    ])("rejects temperature $label (3.2)", async ({ value }) => {
+    ])("rejects temperature $label", async ({ value }) => {
       await expectConfigRejected({ prompt: "p", temperature: value }, "temperature");
     });
 
-    it.each([0, -1, 0.7])("accepts the finite temperature %s (3.2)", async (value) => {
+    it.each([0, -1, 0.7])("accepts the finite temperature %s", async (value) => {
       const model = succeeding();
 
       await callModel(model, { prompt: "p", temperature: value });
@@ -292,11 +292,11 @@ describe(
       { label: "1.5", value: 1.5 },
       { label: "NaN", value: Number.NaN },
       { label: "Infinity", value: Number.POSITIVE_INFINITY },
-    ])("rejects maxOutputTokens $label (3.3)", async ({ value }) => {
+    ])("rejects maxOutputTokens $label", async ({ value }) => {
       await expectConfigRejected({ prompt: "p", maxOutputTokens: value }, "maxOutputTokens");
     });
 
-    it("accepts maxOutputTokens 1, the smallest valid value (3.3)", async () => {
+    it("accepts maxOutputTokens 1, the smallest valid value", async () => {
       const model = succeeding();
 
       await callModel(model, { prompt: "p", maxOutputTokens: 1 });
@@ -309,11 +309,11 @@ describe(
       { label: "1.5", value: 1.5 },
       { label: "NaN", value: Number.NaN },
       { label: "Infinity", value: Number.POSITIVE_INFINITY },
-    ])("rejects maxRetries $label (3.4)", async ({ value }) => {
+    ])("rejects maxRetries $label", async ({ value }) => {
       await expectConfigRejected({ prompt: "p", maxRetries: value }, "maxRetries");
     });
 
-    it("accepts maxRetries 0, the smallest valid value (3.4)", async () => {
+    it("accepts maxRetries 0, the smallest valid value", async () => {
       const model = succeeding();
 
       await callModel(model, { prompt: "p", maxRetries: 0 });
@@ -321,7 +321,7 @@ describe(
       expect(model.doGenerateCalls).toHaveLength(1);
     });
 
-    it("names the first invalid setting in the order prompt, temperature, maxOutputTokens, maxRetries (3.5)", async () => {
+    it("names the first invalid setting in the order prompt, temperature, maxOutputTokens, maxRetries", async () => {
       const allInvalid = {
         prompt: "",
         temperature: Number.NaN,
@@ -341,7 +341,7 @@ describe(
       );
     });
 
-    it("puts the setting name in the message, and never the prompt, the system text, or the value (3.5)", async () => {
+    it("puts the setting name in the message, and never the prompt, the system text, or the value", async () => {
       const cases: Array<{ config: CallConfig; field: CallConfigField; value: string }> = [
         {
           config: { prompt: PROMPT_MARKER, system: SYSTEM_MARKER, temperature: Number.NaN },
@@ -372,7 +372,7 @@ describe(
       }
     });
 
-    it("does not put the prompt or the system text in the message of a prompt rejection (3.5)", async () => {
+    it("does not put the prompt or the system text in the message of a prompt rejection", async () => {
       const error = await rejection(succeeding(), { prompt: "   ", system: SYSTEM_MARKER });
 
       expect(error).toBeInstanceOf(CallConfigError);
@@ -381,7 +381,7 @@ describe(
   },
 );
 
-describe("retries and failures (2.5, 4.1 to 4.8)", PER_TEST_TIMEOUT, () => {
+describe("retries and failures", PER_TEST_TIMEOUT, () => {
   /** Asserts a rejection is a CallFailedError with these properties. */
   function expectFailure(
     error: unknown,
@@ -396,7 +396,7 @@ describe("retries and failures (2.5, 4.1 to 4.8)", PER_TEST_TIMEOUT, () => {
     const failuresBeforeSuccess = Array.from({ length: maxRetries }, (_, index) => index + 1);
 
     it.each(failuresBeforeSuccess)(
-      "succeeds on attempt %s + 1 after %s retryable failure(s) (4.1)",
+      "succeeds on attempt %s + 1 after %s retryable failure(s)",
       async (failures) => {
         const model = scripted([...retryables(failures), success("recovered")]);
 
@@ -407,7 +407,7 @@ describe("retries and failures (2.5, 4.1 to 4.8)", PER_TEST_TIMEOUT, () => {
       },
     );
 
-    it("stops after maxRetries + 1 attempts of retryable failures with retries-exhausted (4.2, 4.4)", async () => {
+    it("stops after maxRetries + 1 attempts of retryable failures with retries-exhausted", async () => {
       const model = scripted(retryables(maxRetries + 1));
 
       const error = await rejection(model, { prompt: "p", maxRetries });
@@ -416,7 +416,7 @@ describe("retries and failures (2.5, 4.1 to 4.8)", PER_TEST_TIMEOUT, () => {
       expect(model.doGenerateCalls).toHaveLength(maxRetries + 1);
     });
 
-    it("stops after one attempt on an error that is not retryable, with not-retryable (4.3, 4.4)", async () => {
+    it("stops after one attempt on an error that is not retryable, with not-retryable", async () => {
       const model = scripted([fatal()]);
 
       const error = await rejection(model, { prompt: "p", maxRetries });
@@ -425,7 +425,7 @@ describe("retries and failures (2.5, 4.1 to 4.8)", PER_TEST_TIMEOUT, () => {
       expect(model.doGenerateCalls).toHaveLength(1);
     });
 
-    it("treats an error that is not an API call error as not retryable (4.3)", async () => {
+    it("treats an error that is not an API call error as not retryable", async () => {
       const model = scripted([new Error("boom")]);
 
       const error = await rejection(model, { prompt: "p", maxRetries });
@@ -435,7 +435,7 @@ describe("retries and failures (2.5, 4.1 to 4.8)", PER_TEST_TIMEOUT, () => {
     });
   });
 
-  it("returns the usage of the attempt that succeeded after a retry (2.5)", async () => {
+  it("returns the usage of the attempt that succeeded after a retry", async () => {
     const model = scripted([retryable(), success("late", { input: 20, output: 200 })]);
 
     const result = await callModel(model, { prompt: "p", maxRetries: 2 });
@@ -454,7 +454,7 @@ describe("retries and failures (2.5, 4.1 to 4.8)", PER_TEST_TIMEOUT, () => {
     { maxRetries: 2, retryableFirst: 2, reason: "retries-exhausted", attempts: 3 },
     { maxRetries: 3, retryableFirst: 3, reason: "retries-exhausted", attempts: 4 },
   ] as const)(
-    "after $retryableFirst retryable failure(s) and then an error that is not retryable, with maxRetries $maxRetries: $reason after $attempts attempts (4.8)",
+    "after $retryableFirst retryable failure(s) and then an error that is not retryable, with maxRetries $maxRetries: $reason after $attempts attempts",
     async ({ maxRetries, retryableFirst, reason, attempts }) => {
       const last = fatal("final denial");
       const model = scripted([...retryables(retryableFirst), last]);
@@ -467,7 +467,7 @@ describe("retries and failures (2.5, 4.1 to 4.8)", PER_TEST_TIMEOUT, () => {
     },
   );
 
-  it("allows 2 retries, so 3 attempts, when maxRetries is omitted (4.5)", async () => {
+  it("allows 2 retries, so 3 attempts, when maxRetries is omitted", async () => {
     expect(DEFAULT_MAX_RETRIES).toBe(2);
     const model = scripted(retryables(3));
 
@@ -477,7 +477,7 @@ describe("retries and failures (2.5, 4.1 to 4.8)", PER_TEST_TIMEOUT, () => {
     expect(model.doGenerateCalls).toHaveLength(3);
   });
 
-  it("succeeds on the third attempt when maxRetries is omitted (4.5)", async () => {
+  it("succeeds on the third attempt when maxRetries is omitted", async () => {
     const model = scripted([...retryables(2), success("third time")]);
 
     const result = await callModel(model, { prompt: "p" });
@@ -486,7 +486,7 @@ describe("retries and failures (2.5, 4.1 to 4.8)", PER_TEST_TIMEOUT, () => {
     expect(model.doGenerateCalls).toHaveLength(3);
   });
 
-  it("keeps the error of the last attempt, the same object, as cause (4.6)", async () => {
+  it("keeps the error of the last attempt, the same object, as cause", async () => {
     const errors = retryables(3);
     const [, , last] = errors;
 
@@ -495,7 +495,7 @@ describe("retries and failures (2.5, 4.1 to 4.8)", PER_TEST_TIMEOUT, () => {
     expect(expectFailure(error, { reason: "retries-exhausted", attempts: 3 }).cause).toBe(last);
   });
 
-  it("keeps the unwrapped error as cause when retries are off or the first error is final (4.6)", async () => {
+  it("keeps the unwrapped error as cause when retries are off or the first error is final", async () => {
     const only = retryable("only attempt");
     const denied = fatal();
 
@@ -508,7 +508,7 @@ describe("retries and failures (2.5, 4.1 to 4.8)", PER_TEST_TIMEOUT, () => {
     );
   });
 
-  it("does not copy the message of the SDK error, or the prompt in it, into its own message (4.7)", async () => {
+  it("does not copy the message of the SDK error, or the prompt in it, into its own message", async () => {
     const leaky = (steps: readonly Step[]) => scripted(steps);
     const cases: Array<{ model: MockLanguageModelV4; maxRetries: number }> = [
       // Wrapped by the SDK: its RetryError message embeds the last error's message.

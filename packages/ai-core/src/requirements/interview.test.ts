@@ -416,7 +416,7 @@ describe("judgeSufficiency", () => {
 		expect(calls()).toBe(1);
 	});
 
-	it("is insufficient when sufficient is true but missing is not empty (Req 5.4)", async () => {
+	it("is insufficient when sufficient is true but missing is not empty", async () => {
 		const { model } = scriptedModel([verdict(true, ["予算"])]);
 
 		expect(await judge(model, 1)).toEqual({

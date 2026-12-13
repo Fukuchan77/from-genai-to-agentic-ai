@@ -3,7 +3,7 @@ import type { ResponseMetadata } from "@platform/ai-core/chat";
 const numberFormat = new Intl.NumberFormat("ja-JP");
 
 /**
- * The model name and token counts under an answer (Req 3.7). The metadata arrives in two chunks:
+ * The model name and token counts under an answer. The metadata arrives in two chunks:
  * identity with the stream's `start`, `usage` with its `finish`, so usage may be absent while the
  * answer is still streaming.
  */

@@ -4,7 +4,7 @@ import type { AgentRunSummary } from "../agents/guarded-agent";
 import type { ModelEntry, ModelId, ProviderId } from "../models/types";
 import type { PersonaTemplate } from "./personas";
 
-/** Token counts shown under each answer (Req 3.7). Optional details appear only when reported. */
+/** Token counts shown under each answer. Optional details appear only when reported. */
 export interface ResponseUsage {
 	readonly inputTokens: number;
 	readonly outputTokens: number;
@@ -29,9 +29,9 @@ export interface ResponseMetadata {
 	readonly usage?: ResponseUsage;
 	/** Only on `POST /api/agent/tools`. */
 	readonly run?: AgentRunSummary;
-	/** Tools called for this answer, in call order with duplicates (Req 5.6). Absent without tools. */
+	/** Tools called for this answer, in call order with duplicates. Absent without tools. */
 	readonly toolsCalled?: readonly string[];
-	/** Tools that were not registered and the settings that would enable them (Req 5.4). */
+	/** Tools that were not registered and the settings that would enable them. */
 	readonly disabledTools: readonly DisabledTool[];
 }
 
@@ -59,7 +59,7 @@ function toResponseUsage(usage: LanguageModelUsage): ResponseUsage {
 }
 
 /**
- * Builds the response metadata for one assistant message (Req 3.7, 3.10, 5.4, 5.6). Every value
+ * Builds the response metadata for one assistant message. Every value
  * comes from the server's own catalog entry, persona and run, so the client cannot spoof it in the
  * stream. The result is frozen and JSON-serialisable.
  */

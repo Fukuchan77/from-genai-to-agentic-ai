@@ -177,7 +177,7 @@ const FIELD_CLASS =
 	"h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 aria-invalid:border-destructive";
 
 /**
- * The workflow and pattern screen (plan C14, Req 3.1, 4.1): choose a kind and a name, edit the
+ * The workflow and pattern screen: choose a kind and a name, edit the
  * input and the options, run, and read the result. The options are checked against the same
  * limits as the server before anything is sent, so a request built here is one the server accepts.
  * The run can be aborted with the browser's `AbortController`.

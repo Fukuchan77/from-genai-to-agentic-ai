@@ -1,4 +1,4 @@
-// Public API of `@platform/ai-core/patterns` (plan C12). Six agent design patterns: all but
+// Public API of `@platform/ai-core/patterns`. Six agent design patterns: all but
 // `cooperateByRole` are plain compositions of model calls; `cooperateByRole` is the one pattern that
 // builds agent loops (through `createGuardedAgent`).
 export {

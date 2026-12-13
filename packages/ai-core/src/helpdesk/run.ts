@@ -105,10 +105,10 @@ const STOP_FAILURES: Readonly<Record<string, string>> = {
 };
 
 /**
- * Runs one task with a guarded agent whose only tool is the knowledge-base search (Req 2.2, 2.4;
+ * Runs one task with a guarded agent whose only tool is the knowledge-base search (
  * the only place in `helpdesk/` that creates an agent loop, ADR-9). A task that ends on a limit or a
  * fatal tool error comes back as a result with `failure` set, so the Replanner can decide what to
- * do (CL-14); the caller's own abort is rethrown and no further call starts.
+ * do; the caller's own abort is rethrown and no further call starts.
  */
 export async function runTask(params: RunTaskParams): Promise<RunTaskOutcome> {
 	params.signal.throwIfAborted();

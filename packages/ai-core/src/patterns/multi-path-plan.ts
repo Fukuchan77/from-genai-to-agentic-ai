@@ -64,7 +64,7 @@ function checkEveryCandidateScoredOnce(count: number) {
 }
 
 /**
- * Multi-Path Plan Generator (Req 4.5): several candidate plans are generated in parallel, then an
+ * Multi-Path Plan Generator: several candidate plans are generated in parallel, then an
  * evaluator scores them all and picks one. Each candidate is asked for by its number so the
  * parallel calls differ. A candidate that fails fails the run before any evaluation.
  */

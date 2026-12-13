@@ -181,7 +181,7 @@ describe("createSubagent", () => {
 		});
 
 		it.each(["search", "reading", "market"] as const)(
-			"declares %s read-only with a description in the CL-18 format and every input described",
+			"declares %s read-only with a description in the ACI description format and every input described",
 			(kind) => {
 				const { deps } = setup(recordingModel().model);
 				const definition = createSubagent(kind, deps);
@@ -409,7 +409,7 @@ describe("createSubagent", () => {
 			expect(calls).toHaveLength(1);
 		});
 
-		it("does not run a child when no tokens remain (CL-17), and names the tokens", async () => {
+		it("does not run a child when no tokens remain, and names the tokens", async () => {
 			const { model, calls } = recordingModel();
 			const budget = createBudget({ maxCalls: 8, maxTotalTokens: 100 });
 			budget.recordUsage("supervisor", { totalTokens: 100 });
@@ -582,7 +582,7 @@ describe("createSubagent", () => {
 		});
 	});
 
-	describe("arXiv that cannot be reached (Req 4.7, 4.6)", () => {
+	describe("arXiv that cannot be reached", () => {
 		const unreachable = () =>
 			new PlatformError("source-unavailable", "arXiv から論文を取得できませんでした。");
 		const clientFailing = (error: Error, after = 0): ArxivClient => {
@@ -771,7 +771,7 @@ describe("createSubagent", () => {
 		});
 	});
 
-	describe("events for the Agent Inspector (Req 4.9)", () => {
+	describe("events for the Agent Inspector", () => {
 		it("tells who did what, in order: the call, the tool, a card for each paper, the summary", async () => {
 			const context = setup(searchThenAnswer());
 			await result("search", context.deps, SEARCH_INPUT);

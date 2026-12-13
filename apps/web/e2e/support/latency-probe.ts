@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-// NFR-04 / plan C19: how long after the page received a response chunk the chunk is in the DOM.
+// How long after the page received a response chunk the chunk is in the DOM.
 //
 // Two clocks in the page, both `performance.now()`, so no clock skew:
 //   - receive: a `fetch` wrapper passes the `/api/` response body through and stamps every read of

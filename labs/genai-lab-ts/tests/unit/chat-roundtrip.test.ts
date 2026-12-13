@@ -328,7 +328,7 @@ function expectEveryRequestAcceptedAndMatched(
 // The tests
 // ---------------------------------------------------------------------------------------------------
 
-describe("a conversation with the SDK's own client (2.1, 3.4, 5.2, 5.4)", PER_TEST_TIMEOUT, () => {
+describe("a conversation with the SDK's own client", PER_TEST_TIMEOUT, () => {
   it("accepts send, second send, Stop before any fragment, send, Stop mid-answer, regenerate, stream error, regenerate", async () => {
     silenceConsole();
     const beforeFirstFragment = held();
@@ -368,7 +368,7 @@ describe("a conversation with the SDK's own client (2.1, 3.4, 5.2, 5.4)", PER_TE
     await third;
     beforeFirstFragment.tryClose();
     expect(chat.status).toBe("ready");
-    expect(model.doStreamCalls[2]?.abortSignal?.aborted, "the model's signal fired (4.4)").toBe(
+    expect(model.doStreamCalls[2]?.abortSignal?.aborted, "the model's signal fired").toBe(
       true,
     );
 
@@ -386,7 +386,7 @@ describe("a conversation with the SDK's own client (2.1, 3.4, 5.2, 5.4)", PER_TE
     midAnswer.tryPush(delta("tial"), TEXT_END, FINISH);
     midAnswer.tryClose();
     expect(chat.status).toBe("ready");
-    expect(model.doStreamCalls[3]?.abortSignal?.aborted, "the model's signal fired (4.4)").toBe(
+    expect(model.doStreamCalls[3]?.abortSignal?.aborted, "the model's signal fired").toBe(
       true,
     );
     expect(
@@ -400,7 +400,7 @@ describe("a conversation with the SDK's own client (2.1, 3.4, 5.2, 5.4)", PER_TE
     expect(ofUiMessages(chat.messages).at(-1)).toEqual(["assistant", "A four"]);
     expect(
       JSON.stringify(ofUiMessages(chat.messages)),
-      "the partial answer is gone (5.2)",
+      "the partial answer is gone",
     ).not.toContain('par"');
 
     // 6. A send whose stream fails in the middle.
@@ -509,7 +509,7 @@ describe("a conversation with the SDK's own client (2.1, 3.4, 5.2, 5.4)", PER_TE
     ]);
   });
 
-  it("regenerates with the same history when the first request failed before any answer (5.4)", async () => {
+  it("regenerates with the same history when the first request failed before any answer", async () => {
     silenceConsole();
     const model = modelWithScript([failingAtTheStart(), complete("A one")]);
     const { chat, sent } = startClient(model);

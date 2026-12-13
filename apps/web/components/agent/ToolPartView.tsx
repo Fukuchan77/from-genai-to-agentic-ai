@@ -114,7 +114,7 @@ function ResultBody({ part, name }: { readonly part: ToolPartLike; readonly name
 }
 
 /**
- * One tool call of an assistant message, switched on the part's `state` (plan C16, Req 5.1, 5.5).
+ * One tool call of an assistant message, switched on the part's `state`.
  * A registered tool's successful result gets its card; any other tool, and any result the card
  * cannot read, is shown as raw JSON. Text that came from an error is read through
  * `parseStreamErrorText`, so only a server-made `{ code, message }` ever reaches the screen.

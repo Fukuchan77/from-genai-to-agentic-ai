@@ -24,8 +24,7 @@ const CELL = "px-2 py-1 text-right tabular-nums";
 const HEAD = "px-2 py-1 text-right font-medium";
 
 /**
- * The tokens by role and in total, and the sub-agent calls against their limit (plan C14, Req 4.8,
- * 4.10). A role whose usage could not be read says `unknown` instead of showing a zero, and the
+ * The tokens by role and in total, and the sub-agent calls against their limit. A role whose usage could not be read says `unknown` instead of showing a zero, and the
  * total is the server's figure for the known usage only: nothing is estimated or summed here.
  */
 export function UsageBreakdown({ usage }: UsageBreakdownProps) {

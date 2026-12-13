@@ -34,7 +34,7 @@ function Section({
 }
 
 /**
- * Renders a partial summary (Req 4.5): confirmed fields as text, every field still to come as a
+ * Renders a partial summary: confirmed fields as text, every field still to come as a
  * skeleton. Skeletons are decorative; the panel announces progress.
  */
 export function SummaryCard({ summary, generating }: SummaryCardProps) {

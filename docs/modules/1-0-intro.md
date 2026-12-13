@@ -3,7 +3,6 @@
 > このモジュールは解説のみです。コードは書かず、完成時点のタグもありません。以降の 18 モジュールが何を目指すのかを、先に言葉で揃えます。
 
 - **フェーズ**: Phase 1 基礎編（M1）。扱う成熟度の水準は、水準の区別そのもの（Level 1〜3 の全体像）。実装として体験できるのは Level 1 と、Level 2 の入口まで（[phase-1.md](../phases/phase-1.md)）
-- **要件**: [spec 001](../../specs/001-agentic-ai-platform/spec.md) Requirement 7.2〜7.5、7.8〜7.10（カリキュラム上の位置づけは [phase-1.md の 1-0](../../specs/curriculum/phase-1.md)）
 - **実装**: なし。対比の素材として、`packages/ai-core/src/agents/`（停止条件つきのエージェントループ）と `packages/ai-core/src/aci/`（ツールのリスク区分）を読みます
 
 ## 学習目標
@@ -192,7 +191,7 @@ AI_TEST_RUN_MODE=mock AI_TEST_SUITE=gate pnpm exec vitest run src/agents/guarded
 - [ ] 「LLM は認知・計画エンジン」の意味を、ツール・制御・LLM の役割分担として説明できる
 - [ ] ツールを使わない応答は1ステップで完了し、ツールを使うと「呼び出し → 結果 → 次の推論」のステップが繰り返されることを、テストの期待値から説明できる <!-- test: packages/ai-core/src/agents/guarded-agent.test.ts#answers from knowledge without tools and leaves toolsCalled empty --> <!-- test: packages/ai-core/src/agents/guarded-agent.test.ts#repeats tool calls until the model answers and sums the run -->
 - [ ] ループには止まる理由が要ることを、ステップ数の上限で止まる例から説明できる <!-- test: packages/ai-core/src/agents/guarded-agent.test.ts#stops at the step limit and reports step-limit -->
-- [ ] 停止理由が閉じた語彙（完了、ステップ上限、トークン上限、タイムアウト、中断、エラー）で報告されることを説明できる <!-- test: packages/ai-core/src/agents/stop-reason.test.ts#is the closed vocabulary of Req 6.2 -->
+- [ ] 停止理由が閉じた語彙（完了、ステップ上限、トークン上限、タイムアウト、中断、エラー）で報告されることを説明できる <!-- test: packages/ai-core/src/agents/stop-reason.test.ts#is the closed vocabulary of stop reasons -->
 - [ ] M1 のエージェントが `read-only` 以外のツールを持てない理由（状態を変える操作には承認ゲートが先に要る）を説明できる <!-- test: packages/ai-core/src/aci/tool-set.test.ts#rejects a non-read-only tool even when its feature would disable it -->
 
 ## リファレンス実装とテストの所在
@@ -222,11 +221,11 @@ AI_TEST_RUN_MODE=mock AI_TEST_SUITE=gate pnpm exec vitest run src/agents/guarded
 
 ## 移植時の変更点
 
-[changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) のうち、1-0 の内容に関わる点です（Req 7.4）。
+[changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) のうち、1-0 の内容に関わる点です。
 
 - **モジュール数は 19**: ドラフトは「全 16 モジュール」と誤記していました（本文は 14 モジュール）。1-0 を含む5モジュール（1-0、2-4、3-5、3-6、4-5）を他のドラフトから復元し、19 にしています（changes-from-drafts §1）。7段階の対応表は、この 19 モジュールが対象です。
 - **週割りは定めない**: ドラフトの「第1週〜第14週」は採らず、マイルストーン（M1〜M4）単位で進めます。後続 spec の要件は、先行マイルストーンの実装後に人間が承認します（changes-from-drafts §1）。
-- **強制停止条件は「ハードコード」しない**: Guide は強制停止条件をハードコードするとしていましたが、確定版は「3種を必ず設定し、既定値は設定で変えられる」です。トークンと時間の上限は、ステップ完了時の近似判定です（changes-from-drafts §7、001 Req 6.1）。手順 3 で見る停止条件はこの設計です。
+- **強制停止条件は「ハードコード」しない**: Guide は強制停止条件をハードコードするとしていましたが、確定版は「3種を必ず設定し、既定値は設定で変えられる」です。トークンと時間の上限は、ステップ完了時の近似判定です（changes-from-drafts §7、001）。手順 3 で見る停止条件はこの設計です。
 - **エージェント関連の API 名**: ドラフトの `maxSteps` によるループは、`ToolLoopAgent` の `stopWhen`（3種の停止条件）に置き換わっています（changes-from-drafts §3）。
 - **ワークフローとエージェントの使い分け**: `generateText({ tools, maxSteps })` を自律エージェントとして使う書き方は採らず、LLM が制御フローを決める処理は `ToolLoopAgent`、コードが決める処理は `generateText` / `streamText` の合成とします（changes-from-drafts §3、2-3 で詳述）。
 - **採用モデル**: 1-0 は特定のモデルに依存しません。後続の手順が使うモデルは、モデル ID ではなくカタログへの参照（例: `catalog: live.anthropic.chat`）で示します。

@@ -12,7 +12,7 @@ import { GuardError, toErrorResponse, toStreamErrorText } from "@/lib/server/err
 import { type GuardPolicy, guardRequest } from "@/lib/server/guard";
 import { getPlatform } from "@/lib/server/platform";
 
-// POST /api/summarize (plan C17, Req 4.5, 4.7, 4.8, 4.11): guard -> resolve model -> load the source
+// POST /api/summarize: guard -> resolve model -> load the source
 // (a failure answers 422 before the stream starts and before any LLM call) -> plan -> stream the
 // summary events as `data-summary`, `data-summary-restart` and `data-summary-meta` parts.
 
@@ -82,7 +82,7 @@ export async function POST(request: Request): Promise<Response> {
 			modelId: body.modelId,
 			require: ["structuredOutput"],
 		});
-		// Raised here, not inside the stream: the learner gets a 422 with the reason (Req 4.7, 4.11).
+		// Raised here, not inside the stream: the learner gets a 422 with the reason.
 		const source = await loadSource(body.input, {
 			http: platform.ports.http,
 			transcripts: platform.ports.transcript,

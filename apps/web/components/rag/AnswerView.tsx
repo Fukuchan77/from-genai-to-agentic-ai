@@ -226,7 +226,7 @@ function SegmentView({
 }
 
 /**
- * The answer text with its footnotes drawn as links to the citation cards (plan C14). Links exist
+ * The answer text with its footnotes drawn as links to the citation cards. Links exist
  * only for footnotes whose card exists in the settled result; anything else, and everything inside
  * code, stays plain text. The server already removed the out-of-range footnotes, so nothing is
  * re-validated here.

@@ -41,7 +41,7 @@ function PartView({ part }: { readonly part: Part }) {
 }
 
 /**
- * The tool agent screen (plan C16). Parts are drawn in stream order, so a tool call appears
+ * The tool agent screen. Parts are drawn in stream order, so a tool call appears
  * between the text before and after it. The disabled-tools notice and the run summary come from
  * the server's message metadata only.
  */

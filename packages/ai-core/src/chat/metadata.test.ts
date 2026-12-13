@@ -156,7 +156,7 @@ describe("buildResponseMetadata", () => {
 			expect(metadata.toolsCalled).toEqual(["calculator", "calculator"]);
 		});
 
-		it("reports an empty tool list when the agent answered from its own knowledge (Req 5.6)", () => {
+		it("reports an empty tool list when the agent answered from its own knowledge", () => {
 			const noTools: AgentRunSummary = { ...run, steps: 1, toolsCalled: [] };
 
 			const metadata = buildResponseMetadata({ entry: mockEntry, persona, run: noTools });
@@ -175,7 +175,7 @@ describe("buildResponseMetadata", () => {
 			expect(metadata.toolsCalled).toEqual(["weather"]);
 		});
 
-		it("lists the tools that were not registered (Req 5.4)", () => {
+		it("lists the tools that were not registered", () => {
 			const disabled: readonly DisabledTool[] = [
 				{
 					name: "webSearch",

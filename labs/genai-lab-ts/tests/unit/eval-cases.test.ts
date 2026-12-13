@@ -63,7 +63,7 @@ function rejectionOf(raw: unknown): EvalSetError {
   throw new Error("parseEvalSet accepted the set");
 }
 
-describe("the committed eval set (2.1 to 2.4)", PER_TEST_TIMEOUT, () => {
+describe("the committed eval set", PER_TEST_TIMEOUT, () => {
   it("passes its own validation", () => {
     expect(parseEvalSet(EVAL_CASES)).toEqual(EVAL_CASES);
   });
@@ -111,7 +111,7 @@ describe("the committed eval set (2.1 to 2.4)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("parseEvalSet: accepted sets (2.5)", PER_TEST_TIMEOUT, () => {
+describe("parseEvalSet: accepted sets", PER_TEST_TIMEOUT, () => {
   it("returns the cases as they are written", () => {
     const set = [rawCase(), otherCase()];
 
@@ -258,7 +258,7 @@ const ILL_FORMED_IDS: readonly unknown[] = [
   42,
 ];
 
-describe("parseEvalSet: rejected sets (2.5, 2.6)", PER_TEST_TIMEOUT, () => {
+describe("parseEvalSet: rejected sets", PER_TEST_TIMEOUT, () => {
   it.each([...REJECTED_SETS, ...REJECTED_CASES])("rejects $condition", ({ raw, issues }) => {
     expect(rejectionOf(raw).issues).toEqual(issues);
   });
@@ -285,7 +285,7 @@ describe("parseEvalSet: rejected sets (2.5, 2.6)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("parseEvalSet: duplicate IDs and the order of issues (2.4, 2.5)", PER_TEST_TIMEOUT, () => {
+describe("parseEvalSet: duplicate IDs and the order of issues", PER_TEST_TIMEOUT, () => {
   it("rejects a repeated ID", () => {
     expect(rejectionOf([rawCase(), rawCase()]).issues).toEqual([issue("first-case", "id")]);
   });
@@ -362,7 +362,7 @@ describe("parseEvalSet: duplicate IDs and the order of issues (2.4, 2.5)", PER_T
   });
 });
 
-describe("parseEvalSet: the error holds no input (2.6, 9.5)", PER_TEST_TIMEOUT, () => {
+describe("parseEvalSet: the error holds no input", PER_TEST_TIMEOUT, () => {
   // One marker per place a value or a name could be copied from.
   const MARKERS = {
     text: "TEXT-MARKER-5c1e",

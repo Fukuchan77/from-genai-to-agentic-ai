@@ -8,7 +8,7 @@ function hint(annotations: object, name: "readOnlyHint" | "destructiveHint"): un
 }
 
 /**
- * Maps MCP tool annotations to a risk class (ADR-7, Req 1.16, 1.17). Annotations are hints a server
+ * Maps MCP tool annotations to a risk class. Annotations are hints a server
  * gives about itself, so only an explicit `readOnlyHint: true` earns `read-only`; everything else,
  * a missing or malformed annotation included, is `destructive`. A tool that also claims
  * `destructiveHint: true` contradicts itself and is not trusted.

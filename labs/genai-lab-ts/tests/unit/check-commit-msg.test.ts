@@ -37,7 +37,7 @@ function expectRejected(text: string): void {
 
 // The check runs as a child process.
 describe("check-commit-msg", { timeout: 120_000 }, () => {
-  describe("accepts Conventional Commits (7.4)", () => {
+  describe("accepts Conventional Commits", () => {
     it.each([
       "build: x",
       "chore: x",
@@ -62,7 +62,7 @@ describe("check-commit-msg", { timeout: 120_000 }, () => {
     );
   });
 
-  describe("accepts messages that git generates (7.4)", () => {
+  describe("accepts messages that git generates", () => {
     it.each([
       'Merge branch "main"',
       'Revert "feat: x"',
@@ -74,7 +74,7 @@ describe("check-commit-msg", { timeout: 120_000 }, () => {
     });
   });
 
-  describe("rejects other subjects (7.4)", () => {
+  describe("rejects other subjects", () => {
     it.each([
       "unknown: x",
       "Feat: x",
@@ -97,7 +97,7 @@ describe("check-commit-msg", { timeout: 120_000 }, () => {
     });
   });
 
-  describe("judges only the first line that is not blank or a comment (7.4)", () => {
+  describe("judges only the first line that is not blank or a comment", () => {
     it("accepts a valid subject followed by a body that does not conform", () => {
       expectAccepted("feat: add parser\n\nThis body is free text and is not checked.\n");
     });
@@ -113,7 +113,7 @@ describe("check-commit-msg", { timeout: 120_000 }, () => {
     });
   });
 
-  describe("usage and read errors exit with 2 (7.4)", () => {
+  describe("usage and read errors exit with 2", () => {
     it("rejects a call without a file argument", () => {
       const result = runCommand([resolveTool("node"), SCRIPT]);
       expectGateFailure(result, { output: /usage:/ });
@@ -136,7 +136,7 @@ describe("check-commit-msg", { timeout: 120_000 }, () => {
     });
   });
 
-  it("explains the expected form and gives an example when it rejects (7.4)", () => {
+  it("explains the expected form and gives an example when it rejects", () => {
     const result = checkMessage("wrong subject\n");
     expectGateFailure(result, { output: /Conventional Commits/ });
     const output = `${result.stdout}${result.stderr}`;

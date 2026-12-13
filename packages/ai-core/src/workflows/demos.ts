@@ -11,8 +11,8 @@ import { parallelSections, parallelVote } from "./parallelization";
 import { runPromptChain } from "./prompt-chaining";
 import { classifyWithModel, route } from "./routing";
 
-// Fixed compositions of the five workflow patterns, one per name, for the HTTP API and the screen
-// (plan C11, C13). Each composition's prompts start with a `[段: <stage>]` label; the `mock`
+// Fixed compositions of the five workflow patterns, one per name, for the HTTP API and the screen.
+//Each composition's prompts start with a `[段: <stage>]` label; the `mock`
 // scenarios in `fixtures/scenarios/m2-3.ts` match on those labels.
 
 export const WORKFLOW_DEMO_NAMES = [
@@ -27,7 +27,7 @@ export const WORKFLOW_DEMO_NAMES = [
 
 export type WorkflowDemoName = (typeof WORKFLOW_DEMO_NAMES)[number];
 
-/** Token usage of a whole demo run, with the number of model calls (the cost bound of plan C13). */
+/** Token usage of a whole demo run, with the number of model calls (the cost bound). */
 export interface DemoUsage extends StructuredUsage {
 	readonly llmCalls: number;
 }
@@ -147,7 +147,7 @@ function parseOptions<N extends WorkflowDemoName>(name: N, options: unknown): Op
 }
 
 /**
- * The most model calls one run of the demo can make with these options (plan C13). It also checks
+ * The most model calls one run of the demo can make with these options. It also checks
  * the options against the limits, so an over-limit request is refused before any model is called.
  * Structured-output calls count every allowed regeneration.
  */
@@ -452,7 +452,7 @@ async function evaluatorOptimizer(context: Context, options: OptionsOf<"evaluato
 }
 
 /**
- * Runs one workflow demo by name (Req 3.1). The options are checked against the limits before any
+ * Runs one workflow demo by name. The options are checked against the limits before any
  * model is resolved, and the result reports the model calls and tokens the run used.
  */
 export async function runWorkflowDemo(

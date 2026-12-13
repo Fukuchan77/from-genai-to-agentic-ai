@@ -1,10 +1,10 @@
 # Phase 1 基礎編: モダン Web ネイティブ AI アプリ開発
 
-Phase 1 はマイルストーン 1（M1）で提供します。要件は [spec 001](../../specs/001-agentic-ai-platform/spec.md)、学習設計は [curriculum の Phase 1](../../specs/curriculum/phase-1.md) にあります。
+Phase 1 はマイルストーン 1（M1）で提供します。要件は、学習設計は [curriculum の Phase 1](../../specs/curriculum/phase-1.md) にあります。
 
 ## 扱う成熟度の水準
 
-IBM の3段階成熟度モデル（Generative AI / AI Agents / Agentic AI）のうち、Phase 1 は次の水準を扱います（Req 7.7）。
+IBM の3段階成熟度モデル（Generative AI / AI Agents / Agentic AI）のうち、Phase 1 は次の水準を扱います。
 
 | 水準 | Phase 1 での扱い |
 |---|---|
@@ -30,5 +30,5 @@ Phase 1 が後続のフェーズに渡す基盤は、モノレポ、品質ゲー
 ## 共通の約束
 
 - 品質ゲート（`mise run gate`）は `mock` で動き、API キー・Docker・ネットワークを必要としません。
-- 各解説は Python / Streamlit 経験者向けの対比コラムを持ちます（Req 7.10）。
+- 各解説は Python / Streamlit 経験者向けの対比コラムを持ちます。
 - 解説の書き方と検査は [docs/README.md](../README.md) にあります。

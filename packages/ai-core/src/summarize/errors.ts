@@ -27,7 +27,7 @@ function sourceFetchMessage(reason: SourceFetchFailureReason, status?: number): 
 	}
 }
 
-/** The article could not be fetched or had no text; raised before any LLM call (Req 4.7). */
+/** The article could not be fetched or had no text; raised before any LLM call. */
 export class SourceFetchError extends PlatformError {
 	readonly reason: SourceFetchFailureReason;
 	readonly status: number | undefined;
@@ -53,7 +53,7 @@ function transcriptMessage(reason: TranscriptUnavailableReason): string {
 	}
 }
 
-/** The video's captions could not be obtained; raised before any LLM call (Req 4.11). */
+/** The video's captions could not be obtained; raised before any LLM call. */
 export class TranscriptUnavailableError extends PlatformError {
 	readonly reason: TranscriptUnavailableReason;
 
@@ -64,8 +64,8 @@ export class TranscriptUnavailableError extends PlatformError {
 }
 
 /**
- * Every attempt (the first generation plus up to two regenerations) failed schema validation
- * (Req 4.4). `issues` are the last attempt's validation errors; `issuesByAttempt` keeps all of them.
+ * Every attempt (the first generation plus up to two regenerations) failed schema validation.
+ *`issues` are the last attempt's validation errors; `issuesByAttempt` keeps all of them.
  * The issues describe schema paths and constraint messages only, never the generated text.
  */
 export class SummaryValidationError extends PlatformError {

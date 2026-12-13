@@ -1,4 +1,4 @@
-// Loaded by `stdio.ts` under Node's type stripping (CL-3): relative imports carry the `.ts` extension
+// Loaded by `stdio.ts` under Node's type stripping: relative imports carry the `.ts` extension
 // and reach only dependency-free modules. Do not import `../aci` or `../config` here.
 import { realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -13,7 +13,7 @@ import {
 	FileToolError,
 } from "./operations.ts";
 
-/** The key under `_meta` of a failed tool result that carries `{ kind, code }` (CL-24). */
+/** The key under `_meta` of a failed tool result that carries `{ kind, code }`. */
 export const FILES_ERROR_META_KEY = "agentic-ai/error";
 
 export const FILES_SERVER_NAME = "agentic-ai-files";
@@ -25,7 +25,7 @@ export type FilesServerOptions = CreateFileOperationsOptions;
 
 /**
  * `readOnlyHint` is true only for read-only tools; `writeFile` and `deleteFile` say `false` so a
- * client that trusts annotations still keeps them out of a read-only agent (Req 1.17, ADR-7).
+ * client that trusts annotations still keeps them out of a read-only agent.
  */
 function annotationsFor(risk: ToolRisk): ToolAnnotations {
 	if (risk === "read-only") return { readOnlyHint: true };
@@ -53,7 +53,7 @@ function failureResult(error: FileToolError): CallToolResult {
 
 /**
  * A failure is a result with `isError: true`, never an exception, so the client can tell a path that
- * leaves the root (`kind: "fatal"`) from a mistake it can fix (CL-24). An unexpected error is reported
+ * leaves the root (`kind: "fatal"`) from a mistake it can fix. An unexpected error is reported
  * by name only: its message may hold a path or other details.
  */
 async function callOperation(
@@ -81,7 +81,7 @@ async function callOperation(
 }
 
 /**
- * Serves the file operations of module 3-1 over MCP (Req 1.7). Every tool is listed, including
+ * Serves the file operations of module 3-1 over MCP. Every tool is listed, including
  * `writeFile` and `deleteFile`, each with an annotation that says what it is; the platform's own
  * client decides which of them an agent may load.
  */

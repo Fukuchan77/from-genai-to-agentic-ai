@@ -109,7 +109,7 @@ function FatalNotice({ run }: { readonly run: AgentRunSummary | undefined }) {
 }
 
 /**
- * The MCP screen (plan C14, Req 1.3, 1.7, 1.10). A chat whose tools come from the MCP servers, the
+ * The MCP screen. A chat whose tools come from the MCP servers, the
  * servers' state, the allow-list, the think tool switch and the high-level / low-level comparison.
  * Which tools load, and whether a request is acceptable, is the server's decision: this sends what
  * the learner chose and shows what the server reports.

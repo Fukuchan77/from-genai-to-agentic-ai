@@ -1,4 +1,4 @@
-# A sample of the code the analysis agent writes (003 CL-19): read the uploaded file, draw one
+# A sample of the code the analysis agent writes: read the uploaded file, draw one
 # chart and print one table, each as a single marker line the host extracts from stdout.
 # The container test runs it against `data.csv` (columns: month, sales) inside the sandbox image.
 import base64

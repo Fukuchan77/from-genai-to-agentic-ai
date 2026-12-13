@@ -1,4 +1,4 @@
-// Capability (plan C16, Req 2.10, 1.5): a real local Judge scores RAG answers on faithfulness and
+// Capability: a real local Judge scores RAG answers on faithfulness and
 // answer relevance, and a real local chat model is observed for how often it keeps the `[n]`
 // footnotes. It runs only under `mise run test:local`; everywhere else `describeLocal` reports it
 // as skipped with the reason. The Judge's verdicts are model output, so they are never part of the

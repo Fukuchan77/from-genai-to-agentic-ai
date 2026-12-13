@@ -47,7 +47,7 @@ const STAGE_SWITCH: Readonly<Partial<Record<RagStage, keyof QueryMethods>>> = {
 };
 
 /**
- * The progress of a query, stage by stage (plan C14, Req 2.8). The region is `aria-live="polite"`
+ * The progress of a query, stage by stage. The region is `aria-live="polite"`
  * so a screen reader hears each stage start and finish; a skipped stage keeps its reason.
  */
 export function StageProgress({ stages, methods }: StageProgressProps) {

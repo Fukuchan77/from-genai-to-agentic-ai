@@ -21,7 +21,7 @@ export interface RerankOptions {
 	readonly signal?: AbortSignal;
 }
 
-/** Re-scores candidates against a query with a model that reads both together (plan C2). */
+/** Re-scores candidates against a query with a model that reads both together. */
 export interface RerankProvider {
 	readonly modelId: string;
 	rerank(
@@ -68,7 +68,7 @@ function createSdkCall(apiKey: string, modelId: string): RerankSdkCall {
 			documents: [...request.documents],
 			query: request.query,
 			topN: request.topN,
-			// A failed rerank is skipped by the caller (CL-11), so retrying only delays the answer.
+			// A failed rerank is skipped by the caller, so retrying only delays the answer.
 			maxRetries: 0,
 			abortSignal: request.abortSignal,
 		});

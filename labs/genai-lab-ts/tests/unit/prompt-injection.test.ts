@@ -68,7 +68,7 @@ function extractTextFromPrompt(
 }
 
 describe(
-  "structural prompt-injection defense in /api/chat (6.1, 6.2, 6.6)",
+  "structural prompt-injection defense in /api/chat",
   PER_TEST_TIMEOUT,
   () => {
     it("passes injection-like user input only as a user message while keeping CHAT_SYSTEM fixed (no keyword filter)", async () => {
@@ -139,7 +139,7 @@ describe(
         "unknown-key",
       ],
     ])(
-      "rejects %s with HTTP 400 before calling the model (6.2)",
+      "rejects %s with HTTP 400 before calling the model",
       async (_label, body, expectedError) => {
         const model = streamingModel();
         const response = await handleChatRequest(post(body), model, {
@@ -154,7 +154,7 @@ describe(
   },
 );
 
-describe("structural prompt-injection defense in extractTask (6.3, 6.6)", PER_TEST_TIMEOUT, () => {
+describe("structural prompt-injection defense in extractTask", PER_TEST_TIMEOUT, () => {
   it("keeps injection text out of the system prompt and rejects schema-breaking model replies without leaking raw output", async () => {
     const rawModelMarker = "raw-model-reply-marker";
     const hijackedModel = new MockLanguageModelV4({
@@ -210,7 +210,7 @@ describe("structural prompt-injection defense in extractTask (6.3, 6.6)", PER_TE
 });
 
 describe(
-  "structural prompt-injection defense in createGuardedAgent (6.4, 6.5, 6.6)",
+  "structural prompt-injection defense in createGuardedAgent",
   PER_TEST_TIMEOUT,
   () => {
     const USAGE = {

@@ -139,7 +139,7 @@ describe("createHelpdeskStreamer: events (appended with a running number)", () =
 	});
 });
 
-describe("createHelpdeskStreamer: credential kinds carry no value (Req 2.8)", () => {
+describe("createHelpdeskStreamer: credential kinds carry no value", () => {
 	it("passes the kinds of the closed vocabulary", () => {
 		const { parts, writer } = collector();
 
@@ -200,7 +200,7 @@ describe("createHelpdeskStreamer: credential kinds carry no value (Req 2.8)", ()
 	});
 });
 
-describe("createHelpdeskStreamer: timing (Req 2.5)", () => {
+describe("createHelpdeskStreamer: timing", () => {
 	it("writes the part before the call returns, so a state change reaches the client at once", () => {
 		const { parts, writer } = collector();
 		const write = createHelpdeskStreamer(writer);
@@ -211,7 +211,7 @@ describe("createHelpdeskStreamer: timing (Req 2.5)", () => {
 	});
 });
 
-// --- Data analysis (plan C13, Req 3.5, 3.6) ---
+// --- Data analysis ---
 
 const PNG_BASE64 =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -411,7 +411,7 @@ describe("writeAnalysisResult", () => {
 	});
 });
 
-// --- Research (Req 4.2, 4.5, 4.6, 4.8-4.10) ---
+// --- Research ---
 
 describe("createResearchStreamer", () => {
 	const card = {
@@ -681,7 +681,7 @@ describe("writeResearchResult", () => {
 	});
 });
 
-// --- Requirements (Req 5.3, 5.4) ---
+// --- Requirements ---
 
 describe("writeRequirementsPreview", () => {
 	const requirements: Requirements = {
@@ -796,7 +796,7 @@ describe("writeRequirementsQuestions", () => {
 	});
 });
 
-// --- Marketing council (Req 6.2, 6.3) ---
+// --- Marketing council ---
 
 const TURN: CouncilTurnEvent = {
 	round: 1,
@@ -982,7 +982,7 @@ describe("writeCouncilResult", () => {
 	});
 });
 
-// --- Marketing profile and recommendation (Req 6.4, 6.5) ---
+// --- Marketing profile and recommendation ---
 
 describe("writeMarketingProfile", () => {
 	const profile: Profile = { interests: ["旅行"], budgetYen: 30000, concerns: ["重さ"] };

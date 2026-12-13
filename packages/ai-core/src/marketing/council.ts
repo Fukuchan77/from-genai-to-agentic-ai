@@ -107,7 +107,7 @@ const DEFAULT_ROLE_LIMITS = Object.freeze({
 /** A run that ended like this made no usable statement. */
 const FAILED_STOPS: ReadonlySet<string> = new Set(["error", "aborted", "timeout"]);
 
-/** Why a round with a silent persona cannot end the council (CL-12). */
+/** Why a round with a silent persona cannot end the council. */
 const INCOMPLETE_ROUND_REASON =
 	"全員の発言がそろわなかったため、合意とは見なしません。（進行役の判定は参考として残します）";
 
@@ -188,18 +188,18 @@ function safely(action: () => void): void {
 }
 
 /**
- * Round-robin council over a marketing draft (Req 6.1 to 6.3, plan C12). The code owns the loop:
+ * Round-robin council over a marketing draft (to 6.3). The code owns the loop:
  * every round the personas speak in `ordinal` order through `cooperateByRole` (no tools), each seeing
  * the others' statements, and the moderator then settles agreement with `judgeAgreement`. The
  * council ends on agreement, after `maxRounds`, or when the shared token budget is spent; a round
- * is never started, and the moderator never asked, with nothing left (CL-17).
+ * is never started, and the moderator never asked, with nothing left.
  *
  * `improvedDraft`: every persona ends its statement with its own improved draft in a `<draft>` block;
  * the working draft is the last valid block of the round and carries forward when there is none.
  * A persona whose run failed is recorded in `missing` and the others go on (each persona is its own
  * `cooperateByRole` call); all personas failing in a round throws
  * `provider-unavailable`. A moderator answer that stays unparseable counts as "not agreed", and so does an agreement in a
- * round where a persona did not speak (CL-12). The shared budget (`maxTotalTokens`) also covers the
+ * round where a persona did not speak. The shared budget (`maxTotalTokens`) also covers the
  * moderator: a share is reserved for it, a call starts only when the largest call so far still fits,
  * and the moderator's regenerations stop at what is left.
  * Environment errors from the provider propagate; on abort the caller's reason is thrown and no
@@ -223,7 +223,7 @@ export async function runCouncil(params: RunCouncilParams): Promise<CouncilResul
 		tools,
 	});
 	// The call limit is not a council limit: `maxRounds` and the token budget are. A quarter of the
-	// shared budget is held back for the moderator, so the personas cannot leave it nothing (CL-17,
+	// shared budget is held back for the moderator, so the personas cannot leave it nothing (
 	// the way the research Supervisor's reserve works).
 	const moderatorReserve = Math.floor(maxTotalTokens / 4);
 	const budget = createBudget({
@@ -358,7 +358,7 @@ export async function runCouncil(params: RunCouncilParams): Promise<CouncilResul
 			};
 		}
 		signal.throwIfAborted();
-		// Every persona's latest statement must have been judged (CL-12): a round in which someone
+		// Every persona's latest statement must have been judged: a round in which someone
 		// was silent (failed, or left out when the budget ran low) cannot end the council.
 		if (verdict.agreed && statements.length < personas.length) {
 			verdict = { ...verdict, agreed: false, reason: INCOMPLETE_ROUND_REASON };

@@ -1,4 +1,4 @@
-// Public API of `@platform/ai-core/requirements` (plan C11). Server-only: the persona and
+// Public API of `@platform/ai-core/requirements`. Server-only: the persona and
 // interview steps call the model through `generateValidated`.
 export {
 	NONE_TEXT,

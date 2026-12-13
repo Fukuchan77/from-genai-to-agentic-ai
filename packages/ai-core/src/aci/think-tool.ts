@@ -14,7 +14,7 @@ const THINK_DESCRIPTION = [
 const THINK_ACKNOWLEDGEMENT = "考えを受け取りました。計画に沿って、次の行動に進んでください。";
 
 /**
- * The "think" tool (Req 1.14): a scratch pad that stores nothing. The thought is never kept or
+ * The "think" tool: a scratch pad that stores nothing. The thought is never kept or
  * returned; `onCall` only hears that the tool was called (for a run's tool-call count). Returns
  * `undefined` when disabled, so it is simply left out of the tool list.
  */

@@ -21,7 +21,7 @@ import { type AbortCause, deriveStopReason, type StopReason } from "./stop-reaso
 /** The most tools one agent may hold (constitution principle 2). */
 export const MAX_AGENT_TOOLS = 20;
 
-/** Per-run loop limits (ADR-6). Every value is a positive integer. */
+/** Per-run loop limits. Every value is a positive integer. */
 export interface LoopLimits {
 	readonly maxSteps: number;
 	readonly maxTotalTokens: number;
@@ -64,7 +64,7 @@ export interface AgentRunError {
 	readonly message: string;
 }
 
-/** What one run did and why it stopped (Req 5.6, 6.2, 6.5). Frozen once finalised. */
+/** What one run did and why it stopped. Frozen once finalised. */
 export interface AgentRunSummary {
 	readonly stopReason: StopReason;
 	/** Completed steps when the run stopped. */
@@ -103,7 +103,7 @@ export interface GuardedAgentOptions<TOOLS extends ToolSet> {
 	readonly onObserverError?: ((error: unknown, observer: RunObserver) => void) | undefined;
 	/**
 	 * Sent with the LLM call of every step. For Ollama pass `ollamaRuntimeOptions(entry)`'s value so
-	 * the agent runs with the same `num_ctx` as chat and summaries (plan C8).
+	 * the agent runs with the same `num_ctx` as chat and summaries.
 	 */
 	readonly providerOptions?: ToolLoopAgentSettings<never, TOOLS>["providerOptions"] | undefined;
 }
@@ -114,7 +114,7 @@ export interface RunMessageMetadata {
 }
 
 /**
- * One run of a guarded `ToolLoopAgent`. Create one per run (ADR-6): the start time, the stop
+ * One run of a guarded `ToolLoopAgent`. Create one per run: the start time, the stop
  * condition record and the step totals live inside this object and are never shared.
  */
 export interface GuardedAgent<TOOLS extends ToolSet = ToolSet> {

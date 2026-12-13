@@ -1,4 +1,4 @@
-# CI of security/ (spec 017 C2, hub ADR-0014). secure-dev-roadmap was a repository of its own; this is its
+# CI of security/ (C2, hub ADR-0014). secure-dev-roadmap was a repository of its own; this is its
 # ci.yml, moved to the repository root because GitHub only reads workflows from there. The jobs run inside
 # security/ (defaults.run.working-directory and the mise-action `working_directory`).
 #

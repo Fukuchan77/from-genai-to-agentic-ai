@@ -1,4 +1,4 @@
-// Public API of `@platform/ai-core/research` (plan C9): the arXiv client and its tools, the
+// Public API of `@platform/ai-core/research`: the arXiv client and its tools, the
 // budget, the citation check, the sub-agents and the Supervisor. Server-only: `runResearch` pulls in
 // the AI SDK agent runtime. Client components may import the types with `import type`.
 export {

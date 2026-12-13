@@ -35,7 +35,7 @@ jobs:
           # Interpreted language: `build-mode: none` reads the source, no install step.
           - language: javascript-typescript
             build-mode: none
-          # security/examples/python-api and the scripts (spec 017 C2).
+          # security/examples/python-api and the scripts (C2).
           - language: python
             build-mode: none
           - language: actions

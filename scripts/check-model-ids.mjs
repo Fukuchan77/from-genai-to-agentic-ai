@@ -4,13 +4,13 @@ import { runIfMain } from "./lib/cli.mjs";
 import { isGeneratedDirectory } from "./lib/scan-exclusions.mjs";
 
 const CODE_EXTENSIONS = new Set([".mjs", ".ts", ".tsx"]);
-/** Repository-relative paths where model ID literals are allowed anywhere (plan C20). */
+/** Repository-relative paths where model ID literals are allowed anywhere. */
 const ALLOWED_FILES = new Set([
 	"packages/ai-core/src/models/catalog.ts",
 	"scripts/check-model-ids.mjs",
 	"scripts/check-model-ids.test.mjs",
 ]);
-/** The env schema may hold model ID literals only as `.default(...)` arguments (plan C4). */
+/** The env schema may hold model ID literals only as `.default(...)` arguments. */
 const ENV_SCHEMA_FILE = "packages/ai-core/src/config/env-schema.ts";
 
 function compareText(left, right) {
@@ -26,7 +26,7 @@ const VERSIONED = String.raw`(?:\d|[-:](?:\d|(?:${VARIANT_WORDS})(?![a-z])))`;
 
 /**
  * Model families detected by the check, kept in sync with the catalog's providers
- * (anthropic, openai, azure, google, ollama; plan C5 / C6), their embedding models, and the
+ * (anthropic, openai, azure, google, ollama), their embedding models, and the
  * rerank models of the catalog (cohere).
  * `pattern` is the regex source that must follow the ID's left boundary.
  */

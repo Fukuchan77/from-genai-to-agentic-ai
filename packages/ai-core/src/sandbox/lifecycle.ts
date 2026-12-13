@@ -61,7 +61,7 @@ async function aliveQuietly(session: SandboxSession): Promise<boolean> {
 }
 
 /**
- * One sandbox per learner session (Req 3.7), created on demand and closed on release or after the
+ * One sandbox per learner session, created on demand and closed on release or after the
  * idle timeout. Time comes from the injected `Clock`. Calls for the same session run one after
  * another, so concurrent requests share one sandbox instead of racing to create two.
  */

@@ -1,7 +1,7 @@
 import { isStepCount, type LanguageModelUsage, type StepResult, type ToolSet } from "ai";
 import type { Clock } from "../ports/clock";
 
-/** The stop conditions a guarded agent always sets (Req 6.1); the names match `StopReason`. */
+/** The stop conditions a guarded agent always sets; the names match `StopReason`. */
 export const STOP_CONDITION_NAMES = ["step-limit", "token-budget", "timeout"] as const;
 
 export type StopConditionName = (typeof STOP_CONDITION_NAMES)[number];
@@ -35,7 +35,7 @@ export interface StopConditionRecorder extends StopConditionRecord {
 }
 
 /**
- * Creates an empty record for one run. Create one per run (ADR-6): a record shared between runs
+ * Creates an empty record for one run. Create one per run: a record shared between runs
  * would leak one run's stop reason into another.
  */
 export function createStopConditionRecord(): StopConditionRecorder {
@@ -81,7 +81,7 @@ export function stepLimit(maxSteps: number, record: StopConditionRecorder): Guar
 /**
  * Stops when the sum of `inputTokens + outputTokens` over all completed steps reaches
  * `maxTotalTokens`. Evaluated only when a step completes, so the step that crosses the budget runs
- * to completion (Req 6.1 approximation). Missing counts are treated as zero.
+ * to completion (approximation). Missing counts are treated as zero.
  */
 export function tokenBudget(
 	maxTotalTokens: number,

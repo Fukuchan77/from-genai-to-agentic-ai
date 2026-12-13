@@ -15,7 +15,7 @@ import { toErrorResponse } from "@/lib/server/errors";
 import { type GuardPolicy, type GuardSchema, guardRequest } from "@/lib/server/guard";
 import { getPlatform } from "@/lib/server/platform";
 
-// POST /api/workflows (plan C13, Req 3.1, 4.1): guard -> run the named workflow or pattern demo ->
+// POST /api/workflows: guard -> run the named workflow or pattern demo ->
 // JSON `{ name, result, usage }`. The route only checks the request and calls `runWorkflowDemo` /
 // `runPatternDemo`; the compositions, the option limits and the model calls live in `ai-core`.
 

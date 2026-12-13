@@ -13,7 +13,7 @@ export interface TableViewProps {
 const HEADER_CLASS = "border-b border-border px-3 py-2 font-semibold";
 
 /**
- * A table the sandbox code produced (Req 3.5): a plain `<table>` with a caption, at most
+ * A table the sandbox code produced: a plain `<table>` with a caption, at most
  * `maxTableRows` rows, and how many rows the code had. Every value is a React text node, so
  * markup in a cell is shown as text.
  */

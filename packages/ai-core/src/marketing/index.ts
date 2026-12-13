@@ -1,4 +1,4 @@
-// Public API of `@platform/ai-core/marketing` (plan C12). Server-only: it pulls in the database
+// Public API of `@platform/ai-core/marketing`. Server-only: it pulls in the database
 // layer (`catalog.ts`, `seed.ts`).
 export {
 	type CatalogPersona,

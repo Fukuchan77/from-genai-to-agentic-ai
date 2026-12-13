@@ -78,7 +78,7 @@ export interface SeedResult {
 }
 
 /**
- * Seeds the knowledge and the past tickets used to try the help desk (Req 2.9). The FAQ goes in
+ * Seeds the knowledge and the past tickets used to try the help desk. The FAQ goes in
  * through the M2 ingestion, which replaces a document by its id, and the tickets are inserted only
  * when their id is free, so running it again changes nothing. `reset` empties the help-desk tables
  * first and is the only way this module removes data. An abort is honoured by the ingestion, before

@@ -43,7 +43,7 @@ export interface IterationRecord {
 	readonly iteration: number;
 	readonly output: string;
 	readonly scores: readonly EvaluatorScore[];
-	/** The lowest evaluator score (Req 3.11). */
+	/** The lowest evaluator score. */
 	readonly combinedScore: number;
 }
 
@@ -95,10 +95,10 @@ function checkedScore(evaluator: string, verdict: EvaluatorVerdict): EvaluatorVe
 }
 
 /**
- * Evaluator-Optimizer (Req 3.8-3.11). Each round generates, scores the output with every evaluator
+ * Evaluator-Optimizer. Each round generates, scores the output with every evaluator
  * in parallel, and stops when the combined score (the lowest evaluator score) reaches `passScore`.
  * The pass decision is a comparison in code; nothing an evaluator writes in its feedback can end
- * the loop. Without a pass the highest-scoring output is returned (the earliest on a tie, CL-4)
+ * the loop. Without a pass the highest-scoring output is returned (the earliest on a tie)
  * with `passed: false`. An evaluator that fails fails the run: no score is guessed.
  */
 export async function evaluateAndOptimize(
