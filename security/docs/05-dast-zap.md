@@ -41,6 +41,6 @@ docker run --rm --network host -v "$(pwd)":/zap/wrk/:rw -t ghcr.io/zaproxy/zapro
 
 ## CI
 
-[`dast.yml`](../.github/workflows/dast.yml) は手動実行のみです。Juice Shop をサービスコンテナとして起動し、ZAP Baseline を実行して、レポートを成果物として保存します。外部のサイトはスキャンしません。
+[`security-dast.yml`](../../.github/workflows/security-dast.yml) は手動実行のみです。Juice Shop をサービスコンテナとして起動し、ZAP Baseline を実行して、レポートを成果物として保存します。外部のサイトはスキャンしません。
 
 > 2026年には ZAP の運営元である Checkmarx 関連の Action も侵害が報じられています（二次情報）。ZAP の Action も SHA で固定しています。

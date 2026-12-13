@@ -2,6 +2,8 @@ Base: 1a5750af7c67ddd9b3a61570e3f7a523db48ab26
 
 # Threat Model — secure-dev-roadmap
 
+> 注記: 本文中の `.github/...` は統合前の旧リポジトリのパスです。今のパスは [`security/README.md`](../../README.md) の冒頭の表を見てください。この記録は当時のまま残しています。
+
 Built from scratch on 2026-12-10 (no previous threat model existed).
 
 ## 1. System Overview

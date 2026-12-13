@@ -1,0 +1,9 @@
+#!/usr/bin/env sh
+set -eu
+
+# The lab's Conventional Commits rule (labs/genai-lab-ts ADR 1-8, spec 007 R6). The repository hooks are
+# `.githooks/*` (`core.hooksPath`), so the lab's own lefthook `commit-msg` job never runs here. Like the
+# pre-commit leg, the rule applies only when lab files are staged; the other commits keep their own style.
+if git diff --cached --name-only --diff-filter=ACMR | grep -q '^labs/genai-lab-ts/'; then
+	node labs/genai-lab-ts/scripts/check-commit-msg.mjs "$1"
+fi
