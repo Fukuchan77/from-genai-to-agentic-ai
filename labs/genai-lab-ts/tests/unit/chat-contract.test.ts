@@ -1287,21 +1287,18 @@ describe("dev and e2e:all tasks", { timeout: 120_000 }, () => {
     expect(descriptionOf(name).trim()).not.toBe("");
   });
 
-  it.each(["verify", "security"])(
-    "does not reach dev or e2e:all from the %s task",
-    (name) => {
-      // Both tasks must exist first: a missing task is also unreachable, which would pass for the wrong reason.
-      const devCommand = taskRun("dev")[0];
-      const e2eAllCommand = taskRun("e2e:all")[0];
-      const { tasks, commands } = reachedFrom(name);
+  it.each(["verify", "security"])("does not reach dev or e2e:all from the %s task", (name) => {
+    // Both tasks must exist first: a missing task is also unreachable, which would pass for the wrong reason.
+    const devCommand = taskRun("dev")[0];
+    const e2eAllCommand = taskRun("e2e:all")[0];
+    const { tasks, commands } = reachedFrom(name);
 
-      expect(tasks.size, `${name} must reach real tasks`).toBeGreaterThan(0);
-      expect([...tasks]).not.toContain("dev");
-      expect([...tasks]).not.toContain("e2e:all");
-      expect(commands).not.toContain(devCommand);
-      expect(commands).not.toContain(e2eAllCommand);
-    },
-  );
+    expect(tasks.size, `${name} must reach real tasks`).toBeGreaterThan(0);
+    expect([...tasks]).not.toContain("dev");
+    expect([...tasks]).not.toContain("e2e:all");
+    expect(commands).not.toContain(devCommand);
+    expect(commands).not.toContain(e2eAllCommand);
+  });
 
   it("is not called from lefthook.yml, so no git hook starts the server or the full E2E run", () => {
     taskRun("dev");

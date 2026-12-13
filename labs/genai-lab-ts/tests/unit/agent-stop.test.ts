@@ -631,15 +631,12 @@ describe("the time limit is the one the caller gives (6.1, 6.2, ADR-11)", { time
     { name: "a small value", timeoutMs: 1 },
     { name: "an ordinary value", timeoutMs: 777 },
     { name: "the ceiling", timeoutMs: AGENT_LIMIT_CEILINGS.timeoutMs },
-  ])(
-    "gives the SDK $name of timeoutMs as the time limit, unchanged",
-    async ({ timeoutMs }) => {
-      const values = await timerValuesOf({ timeoutMs });
+  ])("gives the SDK $name of timeoutMs as the time limit, unchanged", async ({ timeoutMs }) => {
+    const values = await timerValuesOf({ timeoutMs });
 
-      expect(values.length, "the SDK was given a time limit").toBeGreaterThan(0);
-      expect(new Set(values)).toEqual(new Set([timeoutMs]));
-    },
-  );
+    expect(values.length, "the SDK was given a time limit").toBeGreaterThan(0);
+    expect(new Set(values)).toEqual(new Set([timeoutMs]));
+  });
 
   it("gives the SDK the default time limit, unchanged, when timeoutMs is left out", async () => {
     const values = await timerValuesOf(undefined);

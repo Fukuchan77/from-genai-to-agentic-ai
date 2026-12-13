@@ -235,151 +235,147 @@ describe("result and usage", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe(
-  "rejecting invalid settings before the model is called",
-  PER_TEST_TIMEOUT,
-  () => {
-    /** Asserts the rejection is a CallConfigError for `field` and that the model was never called. */
-    async function expectConfigRejected(config: CallConfig, field: CallConfigField): Promise<void> {
-      const model = succeeding();
+describe("rejecting invalid settings before the model is called", PER_TEST_TIMEOUT, () => {
+  /** Asserts the rejection is a CallConfigError for `field` and that the model was never called. */
+  async function expectConfigRejected(config: CallConfig, field: CallConfigField): Promise<void> {
+    const model = succeeding();
 
-      const error = await rejection(model, config);
+    const error = await rejection(model, config);
+
+    expect(error).toBeInstanceOf(CallConfigError);
+    expect(error).toMatchObject({ name: "CallConfigError", field });
+    expect(model.doGenerateCalls).toHaveLength(0);
+  }
+
+  it.each([
+    { label: "empty string", value: "" },
+    { label: "one space", value: " " },
+    { label: "several spaces", value: "     " },
+    { label: "a newline", value: "\n" },
+    { label: "a tab", value: "\t" },
+    { label: "a full-width space", value: "　" },
+    { label: "mixed whitespace", value: " \n\t　 " },
+  ])("rejects a prompt that is $label", async ({ value }) => {
+    await expectConfigRejected({ prompt: value }, "prompt");
+  });
+
+  it("accepts a prompt that has a non-whitespace character, with whitespace around it", async () => {
+    const model = succeeding();
+
+    await callModel(model, { prompt: "  x\n" });
+
+    expect(model.doGenerateCalls).toHaveLength(1);
+  });
+
+  it.each([
+    { label: "NaN", value: Number.NaN },
+    { label: "Infinity", value: Number.POSITIVE_INFINITY },
+    { label: "-Infinity", value: Number.NEGATIVE_INFINITY },
+  ])("rejects temperature $label", async ({ value }) => {
+    await expectConfigRejected({ prompt: "p", temperature: value }, "temperature");
+  });
+
+  it.each([0, -1, 0.7])("accepts the finite temperature %s", async (value) => {
+    const model = succeeding();
+
+    await callModel(model, { prompt: "p", temperature: value });
+
+    expect(model.doGenerateCalls[0]?.temperature).toBe(value);
+  });
+
+  it.each([
+    { label: "0", value: 0 },
+    { label: "-1", value: -1 },
+    { label: "1.5", value: 1.5 },
+    { label: "NaN", value: Number.NaN },
+    { label: "Infinity", value: Number.POSITIVE_INFINITY },
+  ])("rejects maxOutputTokens $label", async ({ value }) => {
+    await expectConfigRejected({ prompt: "p", maxOutputTokens: value }, "maxOutputTokens");
+  });
+
+  it("accepts maxOutputTokens 1, the smallest valid value", async () => {
+    const model = succeeding();
+
+    await callModel(model, { prompt: "p", maxOutputTokens: 1 });
+
+    expect(model.doGenerateCalls[0]?.maxOutputTokens).toBe(1);
+  });
+
+  it.each([
+    { label: "-1", value: -1 },
+    { label: "1.5", value: 1.5 },
+    { label: "NaN", value: Number.NaN },
+    { label: "Infinity", value: Number.POSITIVE_INFINITY },
+  ])("rejects maxRetries $label", async ({ value }) => {
+    await expectConfigRejected({ prompt: "p", maxRetries: value }, "maxRetries");
+  });
+
+  it("accepts maxRetries 0, the smallest valid value", async () => {
+    const model = succeeding();
+
+    await callModel(model, { prompt: "p", maxRetries: 0 });
+
+    expect(model.doGenerateCalls).toHaveLength(1);
+  });
+
+  it("names the first invalid setting in the order prompt, temperature, maxOutputTokens, maxRetries", async () => {
+    const allInvalid = {
+      prompt: "",
+      temperature: Number.NaN,
+      maxOutputTokens: 0,
+      maxRetries: -1,
+    };
+
+    await expectConfigRejected(allInvalid, "prompt");
+    await expectConfigRejected({ ...allInvalid, prompt: "valid" }, "temperature");
+    await expectConfigRejected(
+      { ...allInvalid, prompt: "valid", temperature: 0 },
+      "maxOutputTokens",
+    );
+    await expectConfigRejected(
+      { ...allInvalid, prompt: "valid", temperature: 0, maxOutputTokens: 1 },
+      "maxRetries",
+    );
+  });
+
+  it("puts the setting name in the message, and never the prompt, the system text, or the value", async () => {
+    const cases: Array<{ config: CallConfig; field: CallConfigField; value: string }> = [
+      {
+        config: { prompt: PROMPT_MARKER, system: SYSTEM_MARKER, temperature: Number.NaN },
+        field: "temperature",
+        value: "NaN",
+      },
+      {
+        config: { prompt: PROMPT_MARKER, system: SYSTEM_MARKER, maxOutputTokens: 123456.789 },
+        field: "maxOutputTokens",
+        value: "123456.789",
+      },
+      {
+        config: { prompt: PROMPT_MARKER, system: SYSTEM_MARKER, maxRetries: -987654 },
+        field: "maxRetries",
+        value: "-987654",
+      },
+    ];
+
+    for (const { config, field, value } of cases) {
+      const error = await rejection(succeeding(), config);
 
       expect(error).toBeInstanceOf(CallConfigError);
-      expect(error).toMatchObject({ name: "CallConfigError", field });
-      expect(model.doGenerateCalls).toHaveLength(0);
+      const message = (error as CallConfigError).message;
+      expect(message, `${field}: message`).toContain(field);
+      expect(message, `${field}: message`).not.toContain(PROMPT_MARKER);
+      expect(message, `${field}: message`).not.toContain(SYSTEM_MARKER);
+      expect(message, `${field}: message`).not.toContain(value);
     }
+  });
 
-    it.each([
-      { label: "empty string", value: "" },
-      { label: "one space", value: " " },
-      { label: "several spaces", value: "     " },
-      { label: "a newline", value: "\n" },
-      { label: "a tab", value: "\t" },
-      { label: "a full-width space", value: "　" },
-      { label: "mixed whitespace", value: " \n\t　 " },
-    ])("rejects a prompt that is $label", async ({ value }) => {
-      await expectConfigRejected({ prompt: value }, "prompt");
-    });
+  it("does not put the prompt or the system text in the message of a prompt rejection", async () => {
+    const error = await rejection(succeeding(), { prompt: "   ", system: SYSTEM_MARKER });
 
-    it("accepts a prompt that has a non-whitespace character, with whitespace around it", async () => {
-      const model = succeeding();
-
-      await callModel(model, { prompt: "  x\n" });
-
-      expect(model.doGenerateCalls).toHaveLength(1);
-    });
-
-    it.each([
-      { label: "NaN", value: Number.NaN },
-      { label: "Infinity", value: Number.POSITIVE_INFINITY },
-      { label: "-Infinity", value: Number.NEGATIVE_INFINITY },
-    ])("rejects temperature $label", async ({ value }) => {
-      await expectConfigRejected({ prompt: "p", temperature: value }, "temperature");
-    });
-
-    it.each([0, -1, 0.7])("accepts the finite temperature %s", async (value) => {
-      const model = succeeding();
-
-      await callModel(model, { prompt: "p", temperature: value });
-
-      expect(model.doGenerateCalls[0]?.temperature).toBe(value);
-    });
-
-    it.each([
-      { label: "0", value: 0 },
-      { label: "-1", value: -1 },
-      { label: "1.5", value: 1.5 },
-      { label: "NaN", value: Number.NaN },
-      { label: "Infinity", value: Number.POSITIVE_INFINITY },
-    ])("rejects maxOutputTokens $label", async ({ value }) => {
-      await expectConfigRejected({ prompt: "p", maxOutputTokens: value }, "maxOutputTokens");
-    });
-
-    it("accepts maxOutputTokens 1, the smallest valid value", async () => {
-      const model = succeeding();
-
-      await callModel(model, { prompt: "p", maxOutputTokens: 1 });
-
-      expect(model.doGenerateCalls[0]?.maxOutputTokens).toBe(1);
-    });
-
-    it.each([
-      { label: "-1", value: -1 },
-      { label: "1.5", value: 1.5 },
-      { label: "NaN", value: Number.NaN },
-      { label: "Infinity", value: Number.POSITIVE_INFINITY },
-    ])("rejects maxRetries $label", async ({ value }) => {
-      await expectConfigRejected({ prompt: "p", maxRetries: value }, "maxRetries");
-    });
-
-    it("accepts maxRetries 0, the smallest valid value", async () => {
-      const model = succeeding();
-
-      await callModel(model, { prompt: "p", maxRetries: 0 });
-
-      expect(model.doGenerateCalls).toHaveLength(1);
-    });
-
-    it("names the first invalid setting in the order prompt, temperature, maxOutputTokens, maxRetries", async () => {
-      const allInvalid = {
-        prompt: "",
-        temperature: Number.NaN,
-        maxOutputTokens: 0,
-        maxRetries: -1,
-      };
-
-      await expectConfigRejected(allInvalid, "prompt");
-      await expectConfigRejected({ ...allInvalid, prompt: "valid" }, "temperature");
-      await expectConfigRejected(
-        { ...allInvalid, prompt: "valid", temperature: 0 },
-        "maxOutputTokens",
-      );
-      await expectConfigRejected(
-        { ...allInvalid, prompt: "valid", temperature: 0, maxOutputTokens: 1 },
-        "maxRetries",
-      );
-    });
-
-    it("puts the setting name in the message, and never the prompt, the system text, or the value", async () => {
-      const cases: Array<{ config: CallConfig; field: CallConfigField; value: string }> = [
-        {
-          config: { prompt: PROMPT_MARKER, system: SYSTEM_MARKER, temperature: Number.NaN },
-          field: "temperature",
-          value: "NaN",
-        },
-        {
-          config: { prompt: PROMPT_MARKER, system: SYSTEM_MARKER, maxOutputTokens: 123456.789 },
-          field: "maxOutputTokens",
-          value: "123456.789",
-        },
-        {
-          config: { prompt: PROMPT_MARKER, system: SYSTEM_MARKER, maxRetries: -987654 },
-          field: "maxRetries",
-          value: "-987654",
-        },
-      ];
-
-      for (const { config, field, value } of cases) {
-        const error = await rejection(succeeding(), config);
-
-        expect(error).toBeInstanceOf(CallConfigError);
-        const message = (error as CallConfigError).message;
-        expect(message, `${field}: message`).toContain(field);
-        expect(message, `${field}: message`).not.toContain(PROMPT_MARKER);
-        expect(message, `${field}: message`).not.toContain(SYSTEM_MARKER);
-        expect(message, `${field}: message`).not.toContain(value);
-      }
-    });
-
-    it("does not put the prompt or the system text in the message of a prompt rejection", async () => {
-      const error = await rejection(succeeding(), { prompt: "   ", system: SYSTEM_MARKER });
-
-      expect(error).toBeInstanceOf(CallConfigError);
-      expect((error as CallConfigError).message).not.toContain(SYSTEM_MARKER);
-    });
-  },
-);
+    expect(error).toBeInstanceOf(CallConfigError);
+    expect((error as CallConfigError).message).not.toContain(SYSTEM_MARKER);
+  });
+});
 
 describe("retries and failures", PER_TEST_TIMEOUT, () => {
   /** Asserts a rejection is a CallFailedError with these properties. */

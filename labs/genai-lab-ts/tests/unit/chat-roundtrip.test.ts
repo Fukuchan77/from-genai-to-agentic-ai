@@ -368,9 +368,7 @@ describe("a conversation with the SDK's own client", PER_TEST_TIMEOUT, () => {
     await third;
     beforeFirstFragment.tryClose();
     expect(chat.status).toBe("ready");
-    expect(model.doStreamCalls[2]?.abortSignal?.aborted, "the model's signal fired").toBe(
-      true,
-    );
+    expect(model.doStreamCalls[2]?.abortSignal?.aborted, "the model's signal fired").toBe(true);
 
     // 4. A send after that Stop, then a Stop in the middle of the answer.
     const fourth = chat.sendMessage({ text: "Q four" });
@@ -386,9 +384,7 @@ describe("a conversation with the SDK's own client", PER_TEST_TIMEOUT, () => {
     midAnswer.tryPush(delta("tial"), TEXT_END, FINISH);
     midAnswer.tryClose();
     expect(chat.status).toBe("ready");
-    expect(model.doStreamCalls[3]?.abortSignal?.aborted, "the model's signal fired").toBe(
-      true,
-    );
+    expect(model.doStreamCalls[3]?.abortSignal?.aborted, "the model's signal fired").toBe(true);
     expect(
       JSON.stringify(ofUiMessages(chat.messages)),
       "nothing after the Stop is shown",
@@ -398,10 +394,9 @@ describe("a conversation with the SDK's own client", PER_TEST_TIMEOUT, () => {
     await chat.regenerate();
     expect(chat.status).toBe("ready");
     expect(ofUiMessages(chat.messages).at(-1)).toEqual(["assistant", "A four"]);
-    expect(
-      JSON.stringify(ofUiMessages(chat.messages)),
-      "the partial answer is gone",
-    ).not.toContain('par"');
+    expect(JSON.stringify(ofUiMessages(chat.messages)), "the partial answer is gone").not.toContain(
+      'par"',
+    );
 
     // 6. A send whose stream fails in the middle.
     await chat.sendMessage({ text: "Q five" });
