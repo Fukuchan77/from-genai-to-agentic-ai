@@ -28,7 +28,14 @@ import {
 import { API } from "typescript/sync";
 import { afterAll, describe, expect, it } from "vitest";
 import { MODEL_ALLOWLIST, PROVIDERS } from "@/lib/ai/model-allowlist";
-import { expectGateSuccess, resolveTool, runCommand, taskRun } from "./helpers/sandbox";
+import {
+  expectGateSuccess,
+  resolveTool,
+  runCommand,
+  taskRun,
+  WORKFLOW_PREFIX,
+  workflowFiles,
+} from "./helpers/sandbox";
 
 /**
  * Contract of the Ollama connection and of the chat modules that a behavior test cannot show (spec 003,
@@ -1229,8 +1236,6 @@ describe('"use client" is only in the chat screen (3.8)', () => {
 // `security`, and no git hook calls either; CI never starts `dev`.
 // ---------------------------------------------------------------------------------------------
 
-const WORKFLOW_DIRECTORY = join(REPO_ROOT, ".github", "workflows");
-
 /** The description of a mise task. Throws when the task does not exist. */
 function descriptionOf(name: string): string {
   const result = runCommand([resolveTool("mise"), "tasks", "ls", "--json"]);
@@ -1310,10 +1315,12 @@ describe("dev and e2e:all tasks (7.6, 7.7, 8.5, 8.6)", { timeout: 120_000 }, () 
 
   it("is not started by any workflow: CI never runs the development server (7.7)", () => {
     taskRun("dev");
-    const files = readdirSync(WORKFLOW_DIRECTORY).filter((name) => /\.ya?ml$/.test(name));
-    expect(files, "the workflows must be found").toContain("ci.yml");
-    for (const file of files) {
-      const text = readText(join(".github", "workflows", file));
+    const files = workflowFiles();
+    expect(
+      files.map((entry) => entry.name),
+      "the workflows must be found",
+    ).toContain(`${WORKFLOW_PREFIX}ci.yml`);
+    for (const { name: file, text } of files) {
       expect(text, `${file} must not run the dev task`).not.toMatch(/mise run dev\b/);
       expect(text, `${file} must not run next dev`).not.toMatch(/next dev\b/);
     }

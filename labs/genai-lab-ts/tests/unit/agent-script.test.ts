@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MODEL_ALLOWLIST } from "@/lib/ai/model-allowlist";
-import { expectGateSuccess, resolveTool, runCommand } from "./helpers/sandbox";
+import { automationFiles, expectGateSuccess, resolveTool, runCommand } from "./helpers/sandbox";
 
 /**
  * Static checks of `scripts/task-agent.ts` and the `agent` task.
@@ -136,20 +136,6 @@ function reach(tasks: ReadonlyMap<string, MiseTask>, name: string) {
   };
   visit(name);
   return { tasks: reached, commands };
-}
-
-/** Tracked and untracked (not ignored) files of the repository. */
-function repositoryFiles(): string[] {
-  const result = runCommand([
-    resolveTool("git"),
-    "ls-files",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-    "-z",
-  ]);
-  expectGateSuccess(result);
-  return result.stdout.split("\0").filter((file) => file !== "");
 }
 
 // Reads only the script's text and the files of the repository: no process starts and no model is called.
@@ -336,14 +322,14 @@ describe("the agent task and the script's wiring (9.9, 9.10)", { timeout: 120_00
   });
 
   it("is not referenced by the git hooks or the CI workflows (9.10)", () => {
-    const files = repositoryFiles().filter(
-      (file) => file === "lefthook.yml" || /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file),
-    );
-    expect(files, "lefthook.yml and the workflows must be found").toContain("lefthook.yml");
+    const files = automationFiles();
+    expect(
+      files.map((entry) => entry.path),
+      "lefthook.yml and the workflows must be found",
+    ).toContain("lefthook.yml");
     expect(files.length).toBeGreaterThan(1);
 
-    for (const file of files) {
-      const text = readText(file);
+    for (const { path: file, text } of files) {
       expect(text, `${file} mentions the agent task`).not.toMatch(/mise run agent\b/);
       expect(text, `${file} mentions the agent script`).not.toContain("task-agent");
     }

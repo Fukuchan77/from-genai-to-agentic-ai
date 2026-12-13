@@ -22,7 +22,7 @@ import {
 import { formatSyntaxKind } from "typescript/ast/utils";
 import { API } from "typescript/sync";
 import { afterAll, describe, expect, it } from "vitest";
-import { expectGateSuccess, resolveTool, runCommand } from "./helpers/sandbox";
+import { automationFiles, expectGateSuccess, resolveTool, runCommand } from "./helpers/sandbox";
 
 /**
  * Static checks of `scripts/extract-task.ts` and the `extract` task (spec 004, 6.2 to 6.9, 7.10; spec 006, 3.3,
@@ -161,20 +161,6 @@ function reach(tasks: ReadonlyMap<string, MiseTask>, name: string) {
   };
   visit(name);
   return { tasks: reached, commands };
-}
-
-/** Tracked and untracked (not ignored) files of the repository. */
-function repositoryFiles(): string[] {
-  const result = runCommand([
-    resolveTool("git"),
-    "ls-files",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-    "-z",
-  ]);
-  expectGateSuccess(result);
-  return result.stdout.split("\0").filter((file) => file !== "");
 }
 
 // The syntax checks below parse the script with the TypeScript compiler API that the `typescript` package
@@ -874,14 +860,14 @@ describe("the extract task and the script's output (6.7, 6.8, 6.9, 7.10)", {
   });
 
   it("is not referenced by the git hooks or the CI workflows (6.9)", () => {
-    const files = repositoryFiles().filter(
-      (file) => file === "lefthook.yml" || /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file),
-    );
-    expect(files, "lefthook.yml and the workflows must be found").toContain("lefthook.yml");
+    const files = automationFiles();
+    expect(
+      files.map((entry) => entry.path),
+      "lefthook.yml and the workflows must be found",
+    ).toContain("lefthook.yml");
     expect(files.length).toBeGreaterThan(1);
 
-    for (const file of files) {
-      const text = readText(file);
+    for (const { path: file, text } of files) {
       expect(text, `${file} mentions the extract task`).not.toMatch(/mise run extract\b/);
       expect(text, `${file} mentions the extract script`).not.toContain("scripts/extract-task");
     }

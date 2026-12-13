@@ -1,13 +1,15 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
+  automationFiles,
   expectGateSuccess,
   isolatedEnv,
   resolveTool,
   runCommand,
   runScriptTask,
   taskArgv,
+  WORKFLOW_PREFIX,
 } from "./helpers/sandbox";
 
 /**
@@ -21,13 +23,10 @@ const REPO_ROOT = resolve(import.meta.dirname, "..", "..");
 const SCRIPT_PATH = "scripts/eval.ts";
 /** The files that start tasks without mise knowing about it. */
 const WORKFLOW_DIR = ".github/workflows";
-const AUTOMATION_FILES = [
-  "lefthook.yml",
-  // Every workflow, so that a new one is checked too.
-  ...readdirSync(join(resolve(import.meta.dirname, "..", ".."), WORKFLOW_DIR))
-    .filter((name) => /\.ya?ml$/.test(name))
-    .map((name) => `${WORKFLOW_DIR}/${name}`),
-];
+// Every workflow of this project, so that a new one is checked too. Nested in a larger repository the
+// project's workflows carry the `lab-` prefix (see helpers/sandbox.ts).
+const AUTOMATION_FILES = automationFiles().map(({ path }) => path);
+const AUTOMATION_TEXT = new Map(automationFiles().map(({ path, text }) => [path, text]));
 /** A way to start the evaluation: the task by name, or the script itself. */
 const STARTS_EVAL = /\bmise (?:run |r )?eval\b|scripts\/eval\.ts/;
 
@@ -145,12 +144,15 @@ describe("the eval task and scripts/eval.ts, read as text (4.1, 4.7)", { timeout
 
   it("reads the workflows of the repository (control)", () => {
     expect(AUTOMATION_FILES).toEqual(
-      expect.arrayContaining([`${WORKFLOW_DIR}/ci.yml`, `${WORKFLOW_DIR}/security-daily.yml`]),
+      expect.arrayContaining([
+        `${WORKFLOW_DIR}/${WORKFLOW_PREFIX}ci.yml`,
+        `${WORKFLOW_DIR}/${WORKFLOW_PREFIX}security-daily.yml`,
+      ]),
     );
   });
 
   it.each(AUTOMATION_FILES)("is not started by %s (4.7)", (path) => {
-    const text = readText(path);
+    const text = AUTOMATION_TEXT.get(path) ?? "";
 
     // The mise-run match is the control that the scan reads real automation. codeql.yml is the exception:
     // CodeQL analyzes the source itself and runs no project task, so it is checked for the eval start only.

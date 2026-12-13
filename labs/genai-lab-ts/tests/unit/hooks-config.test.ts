@@ -6,9 +6,11 @@ import {
   expectGateFailure,
   expectGateSuccess,
   isolatedEnv,
+  lefthookDump,
   resolveTool,
   runCommand,
   taskRun,
+  workflowPath,
 } from "./helpers/sandbox";
 
 /**
@@ -335,7 +337,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function hookConfig(): HookConfig {
-  const dump = runCommand([resolveTool("lefthook"), "dump", "--format=json"], { cwd: REPO_ROOT });
+  const dump = lefthookDump();
   expectGateSuccess(dump);
   const parsed: unknown = JSON.parse(dump.stdout);
   if (!isObject(parsed)) throw new Error("lefthook dump: expected an object");
@@ -529,7 +531,7 @@ describe("running the hooks in a temporary repository", { timeout: 120_000 }, ()
 // line, because the plan declares no YAML library. Each check looks inside one job's block.
 // ---------------------------------------------------------------------------------------------
 
-const CI_PATH = join(REPO_ROOT, ".github", "workflows", "ci.yml");
+const CI_PATH = workflowPath("ci.yml");
 
 function ciText(): string {
   return readFileSync(CI_PATH, "utf8");
@@ -636,7 +638,7 @@ describe("CI workflow", { timeout: 120_000 }, () => {
 // advisory is reported even when no one pushes. Its failure shows as a failed workflow run.
 // ---------------------------------------------------------------------------------------------
 
-const DAILY_PATH = join(REPO_ROOT, ".github", "workflows", "security-daily.yml");
+const DAILY_PATH = workflowPath("security-daily.yml");
 
 describe("daily security workflow", { timeout: 120_000 }, () => {
   it("exists in the repository", () => {

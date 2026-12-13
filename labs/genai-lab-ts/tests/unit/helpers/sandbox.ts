@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, onTestFinished } from "vitest";
 
@@ -248,6 +248,77 @@ function setFlag(
 function childEnv(env: Record<string, string> | "inherit" | undefined): NodeJS.ProcessEnv {
   if (env === "inherit") return process.env;
   return (env ?? isolatedEnv()) as NodeJS.ProcessEnv;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Where the repository-level files live. In a standalone checkout this project is the git repository,
+// and .github/ sits next to mise.toml. In from-genai-to-agentic-ai it is the subdirectory
+// labs/genai-lab-ts: GitHub only reads the root .github/, so its workflows are there under a `lab-`
+// prefix (lab-ci.yml, lab-security-daily.yml) and its Dependabot entry names this directory.
+// ---------------------------------------------------------------------------------------------
+
+/** The root of the git repository that holds this project. */
+export const GIT_ROOT = (() => {
+  const result = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+  });
+  const top = result.status === 0 ? result.stdout.trim() : "";
+  return top === "" ? REPO_ROOT : resolve(top);
+})();
+
+/** This project's path inside the git repository; "" when the project is the repository. */
+export const PROJECT_SUBDIRECTORY = relative(GIT_ROOT, REPO_ROOT).split("\\").join("/");
+
+/** True when this project sits inside a larger repository. */
+export const IS_NESTED = PROJECT_SUBDIRECTORY !== "";
+
+export const GITHUB_DIRECTORY = join(GIT_ROOT, ".github");
+
+/** The file-name prefix of this project's workflows: none standalone, `lab-` when nested. */
+export const WORKFLOW_PREFIX = IS_NESTED ? "lab-" : "";
+
+/** The `directory:` value of this project's npm entry in dependabot.yml. */
+export const DEPENDABOT_DIRECTORY = IS_NESTED ? `/${PROJECT_SUBDIRECTORY}` : "/";
+
+/** The absolute path of one of this project's workflows, by its standalone name (ci.yml). */
+export function workflowPath(standaloneName: string): string {
+  return join(GITHUB_DIRECTORY, "workflows", `${WORKFLOW_PREFIX}${standaloneName}`);
+}
+
+/** Every workflow file that belongs to this project. */
+export function workflowFiles(): Array<{ name: string; path: string; text: string }> {
+  const directory = join(GITHUB_DIRECTORY, "workflows");
+  return readdirSync(directory)
+    .filter((name) => /\.ya?ml$/.test(name) && name.startsWith(WORKFLOW_PREFIX))
+    .sort()
+    .map((name) => {
+      const path = join(directory, name);
+      return { name, path, text: readFileSync(path, "utf8") };
+    });
+}
+
+/** The files that start tasks without mise knowing about it: the lefthook config and the workflows. */
+export function automationFiles(): Array<{ path: string; text: string }> {
+  return [
+    { path: "lefthook.yml", text: readFileSync(join(REPO_ROOT, "lefthook.yml"), "utf8") },
+    ...workflowFiles().map(({ name, text }) => ({ path: `.github/workflows/${name}`, text })),
+  ];
+}
+
+/**
+ * `lefthook dump` for this project's own lefthook.yml.
+ *
+ * lefthook looks for its config at the root of the git repository, not in the working directory.
+ * When this project sits in a subdirectory of a larger repository (labs/genai-lab-ts in
+ * from-genai-to-agentic-ai), that root has no lefthook.yml, so the file is named explicitly.
+ * In a standalone checkout the variable names the file lefthook would have found anyway.
+ */
+export function lefthookDump(): CommandResult {
+  return runCommand([resolveTool("lefthook"), "dump", "--format=json"], {
+    cwd: REPO_ROOT,
+    env: { ...isolatedEnv(), LEFTHOOK_CONFIG: join(REPO_ROOT, "lefthook.yml") },
+  });
 }
 
 /** Runs a command without a shell. The default environment is isolatedEnv(); pass "inherit" for the parent's. */

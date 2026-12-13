@@ -22,7 +22,13 @@ import {
 import { formatSyntaxKind } from "typescript/ast/utils";
 import { API } from "typescript/sync";
 import { afterAll, describe, expect, it } from "vitest";
-import { expectGateSuccess, resolveTool, runCommand, taskRun } from "./helpers/sandbox";
+import {
+  automationFiles,
+  expectGateSuccess,
+  resolveTool,
+  runCommand,
+  taskRun,
+} from "./helpers/sandbox";
 
 /**
  * Static checks of the `hello` task and `scripts/hello.ts` (spec 002, 5.3, 5.7, 5.8, 5.9; spec 006, 3.3, 4.2,
@@ -110,20 +116,6 @@ function reach(name: string, tasks = new Set<string>(), commands: string[] = [])
     }
   }
   return { tasks, commands };
-}
-
-/** Tracked and untracked (not ignored) files of the repository. */
-function repositoryFiles(): string[] {
-  const result = runCommand([
-    resolveTool("git"),
-    "ls-files",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-    "-z",
-  ]);
-  expectGateSuccess(result);
-  return result.stdout.split("\0").filter((file) => file !== "");
 }
 
 // The explain() check parses scripts/hello.ts with the TypeScript compiler API that the `typescript` package
@@ -664,14 +656,14 @@ describe("hello task", { timeout: 120_000 }, () => {
   });
 
   it("is not referenced by the git hooks or the CI workflows (5.9)", () => {
-    const files = repositoryFiles().filter(
-      (file) => file === "lefthook.yml" || /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file),
-    );
-    expect(files, "lefthook.yml and the workflows must be found").toContain("lefthook.yml");
+    const files = automationFiles();
+    expect(
+      files.map((entry) => entry.path),
+      "lefthook.yml and the workflows must be found",
+    ).toContain("lefthook.yml");
     expect(files.length).toBeGreaterThan(1);
 
-    for (const file of files) {
-      const text = readText(file);
+    for (const { path: file, text } of files) {
       expect(text, `${file} mentions the hello task`).not.toMatch(/mise run hello/);
       expect(text, `${file} mentions the hello script`).not.toContain("scripts/hello");
     }

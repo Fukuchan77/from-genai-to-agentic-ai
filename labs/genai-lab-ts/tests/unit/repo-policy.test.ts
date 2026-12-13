@@ -1,9 +1,18 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import playwrightConfig from "../../playwright.config";
 import vitestConfig from "../../vitest.config";
-import { expectGateSuccess, isolatedEnv, resolveTool, runCommand } from "./helpers/sandbox";
+import {
+  DEPENDABOT_DIRECTORY,
+  expectGateSuccess,
+  GITHUB_DIRECTORY,
+  IS_NESTED,
+  isolatedEnv,
+  resolveTool,
+  runCommand,
+  workflowFiles,
+} from "./helpers/sandbox";
 
 /**
  * Static rules of the repository (C12 "repo-policy"). Values are read from tool output or
@@ -279,15 +288,22 @@ describe("repo policy", { timeout: 120_000 }, () => {
     });
 
     it("turns neither on in a task, a hook, package.json or a workflow (spec 001 3.8)", () => {
-      const workflows = readdirSync(join(REPO_ROOT, ".github/workflows"))
-        .filter((name) => /\.ya?ml$/.test(name))
-        .map((name) => `.github/workflows/${name}`);
+      const workflows = workflowFiles().map(({ name, text }) => ({
+        path: `.github/workflows/${name}`,
+        text,
+      }));
       expect(workflows.length, "no workflow to check").toBeGreaterThan(0);
-      const files = ["mise.toml", "package.json", "lefthook.yml", ...workflows];
+      const files = [
+        ...["mise.toml", "package.json", "lefthook.yml"].map((path) => ({
+          path,
+          text: readText(path),
+        })),
+        ...workflows,
+      ];
       // Both spellings of each flag: --passWithNoTests and --pass-with-no-tests, --allowOnly and --allow-only.
       const flag = /pass-?with-?no-?tests|allow-?only/i;
-      const found = files.flatMap((path) =>
-        readText(path)
+      const found = files.flatMap(({ path, text }) =>
+        text
           .split("\n")
           .flatMap((line, index) => (flag.test(line) ? [`${path}:${index + 1}`] : [])),
       );
@@ -313,12 +329,7 @@ describe("repo policy", { timeout: 120_000 }, () => {
   describe("CI workflows", () => {
     /** Every workflow file under .github/workflows, as text. */
     function workflows(): Array<{ path: string; text: string }> {
-      const result = git(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]);
-      expectGateSuccess(result);
-      return result.stdout
-        .split("\0")
-        .filter((file) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file))
-        .map((path) => ({ path, text: readText(path) }));
+      return workflowFiles().map(({ name, text }) => ({ path: `.github/workflows/${name}`, text }));
     }
 
     it("has at least one workflow to check", () => {
@@ -353,7 +364,7 @@ describe("repo policy", { timeout: 120_000 }, () => {
      * the plan declares no YAML library.
      */
     function updateEntries(): string[] {
-      const lines = readText(".github/dependabot.yml").split("\n");
+      const lines = readFileSync(join(GITHUB_DIRECTORY, "dependabot.yml"), "utf8").split("\n");
       const start = lines.findIndex((line) => /^updates:\s*$/.test(line));
       if (start === -1) return [];
       const entries: string[][] = [];
@@ -365,8 +376,23 @@ describe("repo policy", { timeout: 120_000 }, () => {
       return entries.map((entry) => entry.join("\n"));
     }
 
+    /**
+     * The entries that belong to this project. Standalone that is every entry. Nested in a larger
+     * repository, dependabot.yml is shared, so only the entry whose directory is this project's counts:
+     * the repository's own github-actions entry (workflows live at the root) is that repository's.
+     */
+    function projectEntries(): string[] {
+      if (!IS_NESTED) return updateEntries();
+      return updateEntries().filter((text) =>
+        new RegExp(`^\\s+directory:\\s*"${DEPENDABOT_DIRECTORY}"\\s*$`, "m").test(text),
+      );
+    }
+
+    /** The ecosystems this project declares itself. */
+    const ECOSYSTEMS = IS_NESTED ? ["npm"] : ["npm", "github-actions"];
+
     function entryFor(ecosystem: string): string {
-      const entry = updateEntries().find((text) =>
+      const entry = projectEntries().find((text) =>
         new RegExp(`package-ecosystem:\\s*"?${ecosystem}"?\\s*$`, "m").test(text),
       );
       if (entry === undefined) throw new Error(`dependabot.yml has no "${ecosystem}" entry`);
@@ -374,20 +400,22 @@ describe("repo policy", { timeout: 120_000 }, () => {
     }
 
     it("declares version 2 and exactly the npm and github-actions ecosystems (10.11)", () => {
-      expect(readText(".github/dependabot.yml")).toMatch(/^version: 2\s*$/m);
-      const ecosystems = updateEntries().map(
+      expect(readFileSync(join(GITHUB_DIRECTORY, "dependabot.yml"), "utf8")).toMatch(
+        /^version: 2\s*$/m,
+      );
+      const ecosystems = projectEntries().map(
         (text) => /package-ecosystem:\s*"?([\w-]+)"?/.exec(text)?.[1],
       );
-      expect(ecosystems.sort()).toEqual(["github-actions", "npm"]);
+      expect(ecosystems.sort()).toEqual([...ECOSYSTEMS].sort());
     });
 
-    it.each(["npm", "github-actions"])("checks %s weekly at the repository root (10.11)", (eco) => {
+    it.each(ECOSYSTEMS)("checks %s weekly at the project root (10.11)", (eco) => {
       const entry = entryFor(eco);
-      expect(entry).toMatch(/^\s+directory:\s*"\/"\s*$/m);
+      expect(entry).toMatch(new RegExp(`^\\s+directory:\\s*"${DEPENDABOT_DIRECTORY}"\\s*$`, "m"));
       expect(entry).toMatch(/^\s+schedule:\s*\n\s+interval:\s*"?weekly"?\s*$/m);
     });
 
-    it.each(["npm", "github-actions"])(
+    it.each(ECOSYSTEMS)(
       "waits at least a day after a release before proposing it for %s (10.12)",
       (eco) => {
         const match = /^\s+cooldown:\s*\n\s+default-days:\s*(\d+)\s*$/m.exec(entryFor(eco));
@@ -396,7 +424,7 @@ describe("repo policy", { timeout: 120_000 }, () => {
       },
     );
 
-    it.each(["npm", "github-actions"])(
+    it.each(ECOSYSTEMS)(
       "writes commits as `build(deps):`, as the repository's version bumps require (%s)",
       (eco) => {
         const entry = entryFor(eco);

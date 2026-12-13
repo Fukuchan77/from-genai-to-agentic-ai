@@ -6,6 +6,7 @@ import {
   createTempGitRepo,
   expectGateFailure,
   expectGateSuccess,
+  lefthookDump,
   resolveTool,
   runCommand,
   taskArgv,
@@ -37,7 +38,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** The `secrets` job of pre-commit, as the merged configuration that lefthook really uses. */
 function secretsJob(): Record<string, unknown> {
-  const dump = runCommand([resolveTool("lefthook"), "dump", "--format=json"], { cwd: REPO_ROOT });
+  const dump = lefthookDump();
   expectGateSuccess(dump);
   const config: unknown = JSON.parse(dump.stdout);
   if (!isRecord(config)) throw new Error("lefthook dump: expected an object");
