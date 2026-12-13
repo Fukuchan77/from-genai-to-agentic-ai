@@ -19,8 +19,8 @@ import type { ArxivPaper } from "./arxiv/types";
 import type { Budget } from "./budget";
 import { ARXIV_ID_WITH_VERSION, createResearchTools } from "./tools";
 
-// The three sub-agents of plan C9. Each is a tool for the Supervisor with an input schema; inside,
-// it runs its own guarded agent and gives back one short summary, never its transcript (Req 4.4).
+// The three sub-agents. Each is a tool for the Supervisor with an input schema; inside,
+// it runs its own guarded agent and gives back one short summary, never its transcript.
 // A failure is a result (a name and a reason), not an exception, so the Supervisor can go on (4.6).
 
 export const SUBAGENT_KINDS = ["search", "reading", "market"] as const;
@@ -43,7 +43,7 @@ export const DEFAULT_SUBAGENT_LIMITS: LoopLimits = Object.freeze({
 
 const EVENT_TASK_CHARACTERS = 200;
 
-/** Who an Agent Inspector event belongs to (Req 4.9). */
+/** Who an Agent Inspector event belongs to. */
 export type ResearchAgentName = "supervisor" | SubagentKind;
 export type ResearchEventKind = "call" | "tool" | "summary" | "card" | "error";
 
@@ -64,7 +64,7 @@ export type SubagentResult =
 	| { readonly status: "failed"; readonly agent: SubagentKind; readonly reason: string }
 	| { readonly status: "budget-exhausted"; readonly agent: SubagentKind; readonly reason: string };
 
-/** The papers a research run fetched: the set its report's citations are checked against (Req 4.5). */
+/** The papers a research run fetched: the set its report's citations are checked against. */
 export interface PaperCollector {
 	add(papers: readonly ArxivPaper[]): void;
 	all(): readonly ArxivPaper[];
@@ -205,8 +205,8 @@ interface ChildTask {
 }
 
 /**
- * The tool the Supervisor calls to run one sub-agent (plan C9). The call takes a call and the
- * remaining tokens from the shared budget first and does not run when either is gone (CL-17). The
+ * The tool the Supervisor calls to run one sub-agent. The call takes a call and the
+ * remaining tokens from the shared budget first and does not run when either is gone. The
  * child's own limit is what is left, and what it used is taken off the budget whatever the outcome.
  */
 export function createSubagent(

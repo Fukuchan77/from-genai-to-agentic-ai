@@ -114,7 +114,7 @@ function failingFetcher(status: number): HttpFetcher {
 }
 
 describe("POST /api/summarize", () => {
-	it("streams growing data-summary parts, then the final summary, then data-summary-meta (Req 4.5, 4.8)", async () => {
+	it("streams growing data-summary parts, then the final summary, then data-summary-meta", async () => {
 		setPlatformForTesting(await mockPlatform());
 
 		const response = await POST(
@@ -145,7 +145,7 @@ describe("POST /api/summarize", () => {
 		expect(types).not.toContain("error");
 	});
 
-	it("maps chapters of a YouTube transcript into the summary parts (Req 4.10)", async () => {
+	it("maps chapters of a YouTube transcript into the summary parts", async () => {
 		setPlatformForTesting(await mockPlatform());
 
 		const response = await POST(
@@ -172,7 +172,7 @@ describe("POST /api/summarize", () => {
 		expect(chunks.map((chunk) => chunk.type)).toContain("data-summary-meta");
 	});
 
-	it("sends data-summary-restart on a regeneration and moves later parts to a new id (Req 4.4)", async () => {
+	it("sends data-summary-restart on a regeneration and moves later parts to a new id", async () => {
 		setPlatformForTesting(await mockPlatform());
 
 		// m1-3/validation-retry answers an invalid object every time: three attempts, then an error.
@@ -195,7 +195,7 @@ describe("POST /api/summarize", () => {
 		});
 	});
 
-	it("answers 422 source-unavailable with the reason and never calls the LLM when the fetch fails (Req 4.7)", async () => {
+	it("answers 422 source-unavailable with the reason and never calls the LLM when the fetch fails", async () => {
 		const { model, gateway } = spyGateway();
 		const base = await mockPlatform();
 		setPlatformForTesting({
@@ -224,7 +224,7 @@ describe("POST /api/summarize", () => {
 		["m1-private", "private"],
 		["m1-fetch-failed", "fetch-failed"],
 	])(
-		"answers 422 for a video without usable captions (%s) before any LLM call (Req 4.11)",
+		"answers 422 for a video without usable captions (%s) before any LLM call",
 		async (videoId, reason) => {
 			const { model, gateway } = spyGateway();
 			const base = await mockPlatform();
@@ -254,7 +254,7 @@ describe("POST /api/summarize", () => {
 		expect(model.doStreamCalls).toHaveLength(0);
 	});
 
-	it("rejects a malformed or unknown-field body with 400 before the model is resolved (Req 4.7)", async () => {
+	it("rejects a malformed or unknown-field body with 400 before the model is resolved", async () => {
 		const { gateway } = spyGateway();
 		const base = await mockPlatform();
 		setPlatformForTesting({ ...base, gateway });
@@ -308,7 +308,7 @@ describe("POST /api/summarize", () => {
 		expect(response.status).toBe(413);
 	});
 
-	it("applies the rate limit in live mode only (Req 3.11)", async () => {
+	it("applies the rate limit in live mode only", async () => {
 		const base = await mockPlatform();
 		const limiter = { check: vi.fn(() => ({ allowed: false as const, retryAfterSeconds: 7 })) };
 		setPlatformForTesting({ ...base, mode: "live", limiter });
@@ -367,7 +367,7 @@ describe("POST /api/summarize", () => {
 		expect(model.doStreamCalls[0]?.abortSignal?.aborted).toBe(true);
 	});
 
-	it("matches the generated SSE fixture used by the E2E specs (Req 1.17)", async () => {
+	it("matches the generated SSE fixture used by the E2E specs", async () => {
 		setPlatformForTesting(await mockPlatform());
 
 		const response = await POST(
@@ -377,9 +377,9 @@ describe("POST /api/summarize", () => {
 		verifyOrWriteFixture("summarize-transcript.sse", await response.text());
 	});
 
-	it("matches the generated SSE fixture of a streamed article summary used by the E2E specs (Req 1.17)", async () => {
+	it("matches the generated SSE fixture of a streamed article summary used by the E2E specs", async () => {
 		// The article scenario streams the summary in small chunks, so the fixture holds the growing
-		// partial objects the summary card renders (Req 4.5).
+		// partial objects the summary card renders.
 		setPlatformForTesting(await mockPlatform());
 
 		const response = await POST(

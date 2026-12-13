@@ -3,7 +3,7 @@ import type { z } from "zod";
 import { PlatformError } from "../errors";
 import { StructuredOutputError, type StructuredUsage } from "./errors";
 
-/** Regenerations allowed after the first attempt fails (CL-2: 3 attempts in total). */
+/** Regenerations allowed after the first attempt fails (3 attempts in total). */
 export const DEFAULT_MAX_REGENERATIONS = 2;
 
 export interface GenerateValidatedParams<T> {
@@ -80,7 +80,7 @@ function promptWithFeedback(prompt: string, issues: readonly string[] | undefine
 
 /**
  * Generates an object with `generateText` + `Output.object` and regenerates it when the output
- * breaks the schema or the extra `validate` (plan C3). The retry prompt carries the previous
+ * breaks the schema or the extra `validate`. The retry prompt carries the previous
  * attempt's problems. Provider errors and aborts are not retried; after an abort no further attempt
  * starts. Throws `StructuredOutputError` once every attempt has failed.
  */

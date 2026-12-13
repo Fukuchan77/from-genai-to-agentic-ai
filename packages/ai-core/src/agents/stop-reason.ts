@@ -1,6 +1,6 @@
 import type { StopConditionName, StopConditionRecord } from "./stop-conditions";
 
-/** The closed vocabulary of why an agent loop stopped (Req 6.2). */
+/** The closed vocabulary of why an agent loop stopped. */
 export const STOP_REASONS = Object.freeze([
 	"completed",
 	"step-limit",

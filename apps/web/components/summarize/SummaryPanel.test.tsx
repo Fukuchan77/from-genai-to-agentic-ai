@@ -110,7 +110,7 @@ describe("selectSummaryView", () => {
 		expect(view).toMatchObject({ summary: { title: "b" }, restarted: false });
 	});
 
-	it("discards the provisional summary of an earlier attempt after a restart (Req 4.4)", () => {
+	it("discards the provisional summary of an earlier attempt after a restart", () => {
 		const view = selectSummaryView([
 			message([summaryPart(1, { title: "old" }), restartPart(2)]),
 		] as never);

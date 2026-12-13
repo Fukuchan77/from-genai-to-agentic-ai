@@ -1,7 +1,7 @@
 # Structure
 
 コードの配置パターンを記す永続知識。ファイルツリーの列挙ではなく、パターンと例を書く。
-全ファイルの計画は `specs/001-agentic-ai-platform/plan.md` の File Structure Plan にある。
+全ファイルの計画は の File Structure Plan にある。
 
 > **状態（2026-10-29）**: M1〜M3（W1〜W8）の `apps/web`・`packages/ai-core`・`packages/eval-suite`・`tooling/`・
 > `scripts/`・`docs/` は実装済み。M4 の領域（`harness/` など）は未作成。
@@ -36,7 +36,7 @@ packages/ai-core/src/agents/
 | `docs/` | 日本語の解説。`modules/<id>-<slug>.md`、`phases/phase-N.md`、`modules/_template.md` |
 | `docker/sandbox/` | データ分析サンドボックスのイメージ定義（`mise run sandbox:build`）。サンプルデータの投入は `mise run seed:samples` |
 | `infra/`、`compose.yaml` | ローカル依存サービス（Compose のプロファイル `db` / `trace`） |
-| `specs/` | milestone 単位の spec（`00N-<name>/`）と、カリキュラムの確定版（`curriculum/`） |
+| | milestone 単位の spec（`00N-<name>/`）と、カリキュラムの確定版（`curriculum/`） |
 
 後続 milestone は、この骨格に領域を足す（M2 は `ai-core/src/{structured,rag,workflows,patterns}/`、M3 は
 `ai-core/src/{files,mcp,sandbox,analysis,research,helpdesk,requirements,marketing}/`、M4 は

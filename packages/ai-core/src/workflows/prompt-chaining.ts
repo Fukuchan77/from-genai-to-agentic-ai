@@ -1,4 +1,4 @@
-/** One stage of a prompt chain (plan C11). `validate` returns the problems; an empty list is valid. */
+/** One stage of a prompt chain. `validate` returns the problems; an empty list is valid. */
 export interface ChainStep {
 	readonly name: string;
 	run(input: unknown, signal: AbortSignal | undefined): Promise<unknown>;
@@ -31,9 +31,9 @@ export interface PromptChainParams {
 }
 
 /**
- * Runs the steps in order, feeding each output to the next step (Req 3.1). The gate between steps
+ * Runs the steps in order, feeding each output to the next step. The gate between steps
  * is code: when a step's `validate` reports problems, no later step runs and the result names the
- * failed step (Req 3.2). A failed validation is a result, not an exception; an error thrown by a
+ * failed step. A failed validation is a result, not an exception; an error thrown by a
  * step, including an abort, propagates unchanged.
  */
 export async function runPromptChain(params: PromptChainParams): Promise<PromptChainResult> {

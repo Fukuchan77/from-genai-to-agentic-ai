@@ -156,7 +156,7 @@ function rejectingWith(thrown: unknown): () => Promise<EvalReport> {
   return () => Promise.reject(thrown);
 }
 
-describe("the choice is shown before the evaluation (4.1)", PER_TEST_TIMEOUT, () => {
+describe("the choice is shown before the evaluation", PER_TEST_TIMEOUT, () => {
   it("prints the provider and the model ID, then evaluates the chosen model once", async () => {
     const selected = ollamaChoice();
     const { deps, events, evaluated } = harness({ select: () => selected });
@@ -173,7 +173,7 @@ describe("the choice is shown before the evaluation (4.1)", PER_TEST_TIMEOUT, ()
   });
 });
 
-describe("the lines of a finished run (4.2)", PER_TEST_TIMEOUT, () => {
+describe("the lines of a finished run", PER_TEST_TIMEOUT, () => {
   it("prints one line for each case in order, then the totals and the usage", async () => {
     const selected = ollamaChoice();
     const report = reportOf([
@@ -266,7 +266,7 @@ describe("the lines of a finished run (4.2)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("the pass rate does not change the exit code (4.3)", PER_TEST_TIMEOUT, () => {
+describe("the pass rate does not change the exit code", PER_TEST_TIMEOUT, () => {
   it.each([
     { passed: 0, line: "passed: 0/8 (0%)" },
     { passed: 7, line: "passed: 7/8 (88%)" },
@@ -282,7 +282,7 @@ describe("the pass rate does not change the exit code (4.3)", PER_TEST_TIMEOUT, 
   });
 });
 
-describe("invalid model settings (4.4)", PER_TEST_TIMEOUT, () => {
+describe("invalid model settings", PER_TEST_TIMEOUT, () => {
   it("prints the fixed message of stage 6 and returns 1 without evaluating", async () => {
     const select = () =>
       selectModel((name: ModelEnvName) =>
@@ -348,7 +348,7 @@ function callFailure(
   return new EvalCallFailedError("report-on-date", new CallFailedError(reason, attempts, cause));
 }
 
-describe("a failed model call (4.5)", PER_TEST_TIMEOUT, () => {
+describe("a failed model call", PER_TEST_TIMEOUT, () => {
   it.each([
     {
       name: "Ollama cannot be reached",
@@ -443,7 +443,7 @@ describe("any other error", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("what an error holds is not printed (4.6, 9.5)", PER_TEST_TIMEOUT, () => {
+describe("what an error holds is not printed", PER_TEST_TIMEOUT, () => {
   it.each([
     {
       name: "the message and the cause of an error",

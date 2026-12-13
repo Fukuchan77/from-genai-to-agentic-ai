@@ -65,7 +65,7 @@ function RefusedTools({
 
 /**
  * The state of each MCP server, the tools it loaded and the ones it refused with the reason (plan
- * C14, Req 1.10, 1.15, 1.17). The server decided all of it; this only shows it. The region is
+ * C14). The server decided all of it; this only shows it. The region is
  * `aria-live="polite"` so a server that drops mid-session is announced.
  */
 export function ServerStatusList({ servers }: ServerStatusListProps) {

@@ -13,7 +13,7 @@ M1 では配置規約と共通 Vitest 設定を用意し、評価項目の本格
 
 M1 の例は `summary-quality.local.test.ts` とし、要約が要求された3件の要点を持つことを確認する。
 
-M2 では RAG の評価を足した（[002 spec](../../../../specs/002-rag-and-workflows/spec.md) Req 2.9、2.10、2.12）。
+M2 では RAG の評価を足した（002 spec、2.10、2.12）。
 
 | ファイル | 内容 |
 |---|---|
@@ -37,14 +37,14 @@ M2 の `tests/regression/rag-eval-set.db.test.ts` は、RAG の評価の**配管
 |---|---|---|
 | 保証すること | 評価の配管: 質問セットの検証、正解 ID の実在、recall の算術 | 手法の組み合わせの recall@k の差、Judge の判定、`local` モデルの構造化出力と脚注の遵守率、閾値の妥当性 |
 | 保証しないこと | **手法の効果の差と Judge の判定**。`mock` の埋め込みは意味を持たない | 実 Postgres での挙動（`*.pg.test.ts`）、Cohere の実呼び出し（手動のハンズオン） |
-| 失敗したら | 配管かデータ（コーパス、質問セット）が壊れている | モデルや手法の性質。値を `specs/002-rag-and-workflows/research.md`「M2 実測（W6）」に記録する |
+| 失敗したら | 配管かデータ（コーパス、質問セット）が壊れている | モデルや手法の性質。値を 「M2 実測（W6）」に記録する |
 
 `local` の評価は、数値を観察として出力し、手法の優劣そのものはアサートしない。アサートするのは、全質問が完走すること、配管が妥当なこと、固定のケースでの Judge の判定である。
 
-## M3 の評価（[003 spec](../../../../specs/003-domain-agents/spec.md)）
+## M3 の評価（003 spec）
 
 M3 では回帰（gate、`mock`）と能力（`local`）を次のように分けた。能力テストは数値を観察として表に出力し、優劣はアサートしない。結果は
-`specs/003-domain-agents/research.md` に記録する。
+ に記録する。
 
 | ファイル | レーン | 内容 |
 |---|---|---|
@@ -53,7 +53,7 @@ M3 では回帰（gate、`mock`）と能力（`local`）を次のように分け
 | `tests/regression/research-budget.test.ts` | gate | Supervisor の呼び出し回数の上限と共有トークン予算 |
 | `tests/regression/marketing-catalog.db.test.ts` | gate（PGlite） | レコメンドがカタログの商品 ID だけを返し、除去した件数を記録する |
 | `tests/regression/marketing-council.test.ts` | gate | 合議の既定のラウンド数（3）と `max-rounds`、モデレーターが大きいときの予算 |
-| `mcp-compare.local.test.ts` | `local` | 高水準ツール `findAndReadFiles` と低レベルの組み合わせのステップ数・トークン数（Req 1.12） |
+| `mcp-compare.local.test.ts` | `local` | 高水準ツール `findAndReadFiles` と低レベルの組み合わせのステップ数・トークン数 |
 | `analysis-fix.local.test.ts` | `local` + Docker | 実モデルが誤ったコードを修正して完走する割合。`local` レーンは Docker のソケットを遮断するため、通常の `mise run test:local` では理由付きでスキップされる（Ollama と Docker の両方を許すレーンが必要）|
 | `research-quality.local.test.ts` | `local` | Supervisor の呼び分け、引用の遵守、単一エージェントとのトークン使用量の比較 |
 | `council-agreement.local.test.ts` | `local` | 合議が上限内で合意に達する割合、単一エージェントとのトークン使用量の比較 |

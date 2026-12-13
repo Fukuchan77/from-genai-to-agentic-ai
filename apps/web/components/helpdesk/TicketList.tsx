@@ -107,7 +107,7 @@ function TicketItem({ ticket }: { readonly ticket: TicketSummary }) {
 }
 
 /**
- * The ticket history (plan C14, Req 2.4, 2.6, 2.7): the status, the answer of a resolved ticket,
+ * The ticket history: the status, the answer of a resolved ticket,
  * the reason an escalated ticket was not solved, and an `open` ticket stopped by the step limit
  * with the tasks it left. Text only: an answer is never read as markup. The list is a polite live
  * region, so a ticket that arrives or changes is announced.

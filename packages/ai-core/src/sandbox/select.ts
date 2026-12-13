@@ -24,7 +24,7 @@ export interface SelectSandboxParams {
 const BUILD_TASK = "mise run sandbox:build";
 
 /**
- * Picks where generated code runs (Req 3.8): the E2B key first, then the local container, and
+ * Picks where generated code runs: the E2B key first, then the local container, and
  * otherwise nothing. The result never contains the key. A pure function of its inputs.
  */
 export function selectSandboxProvider({ env, dockerProbe }: SelectSandboxParams): SandboxSelection {

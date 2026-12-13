@@ -13,7 +13,7 @@
 > | `.github/zizmor.yml` | 根の `.github/zizmor.yml`(しきい値は根の方針の 1 日。`security/` の依存は 3 日のまま) |
 > | `.gitleaks.toml` | 根の `.gitleaks.toml`(許可リストのパスは `security/` あり・なしの両方に一致) |
 >
-> 経緯は `specs/008-secure-dev-import/spec.md`、版方針の区分は学習(3 日クールダウンは `security/` の pnpm・uv・Dependabot で維持)です。
+> 経緯は、版方針の区分は学習(3 日クールダウンは `security/` の pnpm・uv・Dependabot で維持)です。
 > `mise` のコマンドは `security/` で実行します(`cd security && mise run gate`)。
 
 企業を狙ったサイバー攻撃・情報漏えいへの対策を、**理解（学習）→ 実装 → 検知** の順で身につけるための学習ロードマップと実装リファレンスです。

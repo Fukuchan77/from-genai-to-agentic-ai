@@ -27,13 +27,13 @@ import {
 	type SubagentResult,
 } from "./subagents";
 
-// The hierarchical research run of plan C9: a Supervisor agent that calls three sub-agents as tools,
-// writes the report, and has its citations checked before the report leaves (Req 4.1–4.10).
+// The hierarchical research run: a Supervisor agent that calls three sub-agents as tools,
+// writes the report, and has its citations checked before the report leaves.
 
 export interface ResearchLimits {
-	/** How many sub-agent calls the supervisor may make in all (Req 4.8). */
+	/** How many sub-agent calls the supervisor may make in all. */
 	readonly maxSubagentCalls: number;
-	/** The tokens the supervisor and the sub-agents may spend together (CL-17). */
+	/** The tokens the supervisor and the sub-agents may spend together. */
 	readonly maxTotalTokens: number;
 	/** The supervisor's own loop limits. Defaults to {@link supervisorLimits}. */
 	readonly supervisor?: LoopLimits;
@@ -42,7 +42,7 @@ export interface ResearchLimits {
 	readonly summaryCharacters?: number;
 }
 
-/** The tokens spent so far, by role, and the sub-agent calls made against the limit (Req 4.8, 4.10). */
+/** The tokens spent so far, by role, and the sub-agent calls made against the limit. */
 export interface ResearchUsage {
 	readonly usage: TokenBreakdown;
 	readonly calls: number;
@@ -58,14 +58,14 @@ export interface RunResearchParams {
 	readonly observer?: RunObserver | undefined;
 	readonly limits?: Partial<ResearchLimits> | undefined;
 	readonly externalContent?: ExternalContentLog | undefined;
-	/** Receives the Agent Inspector events as they happen (Req 4.9). */
+	/** Receives the Agent Inspector events as they happen. */
 	readonly onEvent?: ((event: ResearchEvent) => void) | undefined;
 	/** Told after each sub-agent ends and once more when the supervisor has, so the spend can be shown live. */
 	readonly onUsage?: ((usage: ResearchUsage) => void) | undefined;
 	readonly signal: AbortSignal;
 }
 
-/** An aspect of the research that could not be done, and why (Req 4.6). */
+/** An aspect of the research that could not be done, and why. */
 export interface ResearchMissing {
 	readonly agent: ResearchAgentName;
 	readonly reason: string;
@@ -76,7 +76,7 @@ export interface ResearchResult {
 	readonly report: string;
 	readonly warnings: readonly string[];
 	readonly missing: readonly ResearchMissing[];
-	/** Tokens by role (`supervisor`, `search`, `reading`, `market`) and in all (Req 4.10). */
+	/** Tokens by role (`supervisor`, `search`, `reading`, `market`) and in all. */
 	readonly usage: TokenBreakdown;
 	/** The sub-agent calls that were made (refused calls are not counted). */
 	readonly calls: number;
@@ -87,7 +87,7 @@ const SUPERVISOR_RESERVE_CAP = 20_000;
 /**
  * The part of the shared tokens held for the supervisor: half, at most 20,000. The supervisor is
  * recorded only when it ends, so the sub-agents are given what is left after this, and the whole
- * run stays inside `maxTotalTokens` (CL-17). `undefined` when there is too little to split.
+ * run stays inside `maxTotalTokens`. `undefined` when there is too little to split.
  */
 export function supervisorReserve(maxTotalTokens: number): number | undefined {
 	const reserve = Math.min(SUPERVISOR_RESERVE_CAP, Math.floor(maxTotalTokens / 2));
@@ -159,7 +159,7 @@ function assembledReport(theme: string, results: readonly SubagentResult[]): str
 }
 
 /**
- * Runs the research (Req 4.2). The supervisor calls the sub-agents one at a time (its tool set
+ * Runs the research. The supervisor calls the sub-agents one at a time (its tool set
  * has a latch, which also runs a step's calls in order, so the shared token budget is exact for
  * them). Failures and refused calls become `missing` and the report names them. Nothing the
  * supervisor writes counts unless a sub-agent returned something: with no result the answer is

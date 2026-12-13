@@ -1,6 +1,6 @@
 import type { RequirementItem, Requirements } from "./session";
 
-// Renders the requirement document (Req 5.6, plan C11): a pure function with a fixed chapter list.
+// Renders the requirement document: a pure function with a fixed chapter list.
 // Every string that comes from the learner or the model lands in the body only, as a single-line
 // list item, so it can neither forge a chapter nor change the headings.
 

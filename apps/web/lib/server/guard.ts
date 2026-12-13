@@ -3,7 +3,7 @@ import type { RunMode } from "@platform/ai-core/models";
 import type { Clock } from "@platform/ai-core/ports";
 import { GuardError, toErrorResponse } from "./errors";
 
-// RequestGuard (plan C14, Req 3.11): reject a request before any LLM call, cheapest check first.
+// RequestGuard: reject a request before any LLM call, cheapest check first.
 // Order: content type (415) -> body size (413) -> JSON + schema (400) -> message / text / image limits (400) ->
 // rate limit (429, `live` only). A rejected request never spends rate-limit quota.
 

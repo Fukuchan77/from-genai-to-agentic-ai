@@ -479,7 +479,7 @@ describe("getPlatform", () => {
 	});
 });
 
-// --- knowledge base (plan C13, Req 1.1) ---
+// --- knowledge base ---
 
 function fakeHandle(kind: RagDatabaseHandle["kind"]): RagDatabaseHandle & { closed: number } {
 	const handle = {
@@ -659,7 +659,7 @@ describe("getKnowledgeBase", () => {
 	});
 });
 
-describe("createPlatform rerank port (CL-6)", () => {
+describe("createPlatform rerank port", () => {
 	const inner = {
 		http: { fetch: vi.fn() } as unknown as HttpFetcher,
 		transcript: { fetchTranscript: vi.fn() } as unknown as TranscriptSource,
@@ -760,7 +760,7 @@ describe("resolveKnowledgeEmbedding", () => {
 	});
 });
 
-describe("mcpServerConfigs (plan C13, Req 1.7, 1.9)", () => {
+describe("mcpServerConfigs", () => {
 	const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "..");
 	const TOKEN = "ghp_test-token-for-platform";
 
@@ -881,7 +881,7 @@ describe("createMcpRegistry and getMcpRegistry", () => {
 	});
 });
 
-describe("getHelpdeskStore (plan C13, Req 2.6, 2.7)", () => {
+describe("getHelpdeskStore", () => {
 	async function withPlatform(env: Record<string, string>) {
 		setPlatformForTesting(
 			await createPlatform({ env, clock: createFakeClock(Date.parse("2026-10-18T00:00:00.000Z")) }),
@@ -1020,7 +1020,7 @@ describe("getHelpdeskStore seeds the FAQ in mock mode (W3 carry-over F-8)", () =
 	}, 60_000);
 });
 
-describe("getCatalogRepo (plan C13, Req 6.5, 6.6)", () => {
+describe("getCatalogRepo", () => {
 	async function withPlatform(env: Record<string, string>) {
 		setPlatformForTesting(await createPlatform({ env }));
 		setKnowledgeBaseForTesting(undefined);
@@ -1165,7 +1165,7 @@ describe("getCatalogRepo (plan C13, Req 6.5, 6.6)", () => {
 	}, 60_000);
 });
 
-describe("getSandboxSelection (plan C13, Req 3.7, 3.8, 3.10)", () => {
+describe("getSandboxSelection", () => {
 	const E2B_ENV = { ...LOCAL_ENV, E2B_API_KEY: "changeme-e2b" } as const;
 	const READY = { reachable: true, imagePresent: true } as const;
 	const DOWN = { reachable: false, imagePresent: false } as const;
@@ -1477,9 +1477,9 @@ describe("getSandboxSelection (plan C13, Req 3.7, 3.8, 3.10)", () => {
 	});
 });
 
-// --- arXiv client (plan C13, Req 4.3, 4.7) ---
+// --- arXiv client ---
 
-describe("createArxivClientFor and getArxivClient (plan C13, Req 4.3, 4.7)", () => {
+describe("createArxivClientFor and getArxivClient", () => {
 	const FEED = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/2401.01234v1</id><published>2024-01-02T00:00:00Z</published><title>Live Paper</title><summary>S</summary><author><name>A</name></author></entry></feed>`;
 
 	async function settle(): Promise<void> {

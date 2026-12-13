@@ -8,9 +8,9 @@ export interface DisabledToolView {
 }
 
 /**
- * Lists the tools the server did not register and the settings that would enable them (Req 5.4).
+ * Lists the tools the server did not register and the settings that would enable them.
  * Every name, reason and variable comes from the server's response metadata: no environment
- * variable name is written in client code (plan C16, checked by the client bundle scan).
+ * variable name is written in client code.
  */
 export function DisabledToolsNotice({ tools }: { readonly tools: readonly DisabledToolView[] }) {
 	if (tools.length === 0) return null;

@@ -11,8 +11,7 @@ import {
 } from "./helpers/repo-scan.ts";
 
 /**
- * Scan for the agent and dynamic-code patterns that stage 5 forbids (spec 005, requirement 8, plan C4,
- * ADR-9). Every agent is built by `createGuardedAgent` in `src/lib/ai/agent.ts`, and no code runs a string
+ * Scan for the agent and dynamic-code patterns that stage 5 forbids. Every agent is built by `createGuardedAgent` in `src/lib/ai/agent.ts`, and no code runs a string
  * as code, so a file under `src/`, `scripts/` or `tests/` that writes one of the three patterns below fails
  * `mise run verify`, whether the pattern sits in code or in a comment. The first pattern is the agent
  * constructor call, which only `src/lib/ai/agent.ts` may hold; the other two are the string-evaluation calls
@@ -51,7 +50,7 @@ interface AgentScan {
 
 // The fixture holds each pattern four times: in a code line (lines 5 to 7), in a line comment (8 to 10), in a
 // trailing comment (11 to 13) and in a block comment (15 to 17), so that a scan that skipped comments would
-// fail here (spec 005: a pattern in a comment also fails the scan). Lines 16 and 17 put extra spaces inside
+// fail here (a pattern in a comment also fails the scan). Lines 16 and 17 put extra spaces inside
 // the pattern, which the whitespace in the pattern must still match. Lines 19 to 25 hold only longer words
 // (`evaluate(`, `retrieval(`, `newFunctional`, `new ToolLoopAgentFactory`, `new Functional`, `renew ...`) and
 // must give no finding, so a pattern that lost a word boundary would fail here.
@@ -116,7 +115,7 @@ function findScan(
   );
 }
 
-describe("each scan finds its pattern where one is written (8.4)", { timeout: 2000 }, () => {
+describe("each scan finds its pattern where one is written", { timeout: 2000 }, () => {
   it.each(SCANS)(
     "reports the path, the line and the name of each $label in the fixture, in code and in comments",
     (scan) => {
@@ -127,7 +126,7 @@ describe("each scan finds its pattern where one is written (8.4)", { timeout: 20
   );
 });
 
-describe("the repository code holds none of the forbidden patterns (8.1, 8.2)", {
+describe("the repository code holds none of the forbidden patterns", {
   timeout: 2000,
 }, () => {
   it.each(SCANS)("finds no $label in src, scripts and tests, comments included", (scan) => {
@@ -135,7 +134,7 @@ describe("the repository code holds none of the forbidden patterns (8.1, 8.2)", 
     expect(findings, describeFindings(scan.title, findings)).toEqual([]);
   });
 
-  it("words the failure as one `path:line name` per finding, under the scan's own title (8.3)", () => {
+  it("words the failure as one `path:line name` per finding, under the scan's own title", () => {
     expect(describeFindings(EVAL_SCAN.title, EVAL_SCAN.fixtureFindings)).toBe(
       [
         "eval( found (never run a string as code):",
@@ -148,7 +147,7 @@ describe("the repository code holds none of the forbidden patterns (8.1, 8.2)", 
   });
 });
 
-describe("the scans reach the code they are about (8.6)", { timeout: 2000 }, () => {
+describe("the scans reach the code they are about", { timeout: 2000 }, () => {
   // Without this, a mistyped exclusion would make the empty lists above prove nothing.
   it.each(SCANS)(
     "reads a known file in each of src, scripts and tests, and skips only itself, the fixtures and its exception ($label)",
@@ -198,7 +197,7 @@ function withTree<T>(files: Readonly<Record<string, string>>, use: (root: string
 // The checks above run the helpers on the real repository, where the patterns have no capture group, no line
 // holds two matches, no hidden file exists and no path repeats an excluded prefix. A small tree built here has
 // them all, so a helper that drops one of these cases cannot pass unseen.
-describe("the scan helpers on a small tree (8.3, 8.6)", { timeout: 1000 }, () => {
+describe("the scan helpers on a small tree", { timeout: 1000 }, () => {
   it("reports the first capture group as the name, and each match of a line on its own", () => {
     withTree({ "src/a.ts": ["foo=1", "none", "foo=2 foo=3", "bar bar"].join("\n") }, (root) => {
       expect(findPattern(root, ["src/a.ts"], /foo=(\d)/g)).toEqual([

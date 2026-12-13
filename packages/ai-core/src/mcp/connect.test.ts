@@ -229,7 +229,7 @@ describe("connectMcpServers", () => {
 	});
 });
 
-describe("risk classes and the allow-list (Req 1.8, 1.16, 1.17)", () => {
+describe("risk classes and the allow-list", () => {
 	const tools: FixtureTool[] = [
 		{ name: "reader", annotations: READ_ONLY },
 		{ name: "writer", annotations: { readOnlyHint: false, destructiveHint: false } },
@@ -276,7 +276,7 @@ describe("risk classes and the allow-list (Req 1.8, 1.16, 1.17)", () => {
 		expect(() => reg.toolsFor("lost", { allow: { elsewhere: ["alpha"] } })).toThrow(ConfigError);
 	});
 
-	it("does not register a tool whose effective description breaks the CL-18 form, and says why", async () => {
+	it("does not register a tool whose effective description breaks the ACI description form, and says why", async () => {
 		const server = new McpServer({ name: "plain", version: "1.0.0" });
 		server.registerTool(
 			"plain_tool",
@@ -290,7 +290,7 @@ describe("risk classes and the allow-list (Req 1.8, 1.16, 1.17)", () => {
 		expect(reg.toolsFor("agent")).toEqual([]);
 	});
 
-	it("registers the same tool once the configuration overrides its description (CL-25)", async () => {
+	it("registers the same tool once the configuration overrides its description", async () => {
 		const server = new McpServer({ name: "plain", version: "1.0.0" });
 		server.registerTool(
 			"plain_tool",
@@ -321,7 +321,7 @@ describe("risk classes and the allow-list (Req 1.8, 1.16, 1.17)", () => {
 	});
 });
 
-describe("the 20-tool limit (Req 1.15)", () => {
+describe("the 20-tool limit", () => {
 	const names = (count: number) => Array.from({ length: count }, (_, index) => `tool${index}`);
 	const toolsFor = (count: number): FixtureTool[] =>
 		names(count).map((name) => ({ name, annotations: READ_ONLY }));
@@ -371,7 +371,7 @@ describe("the 20-tool limit (Req 1.15)", () => {
 	});
 });
 
-describe("a server that disconnects while the agent runs (Req 1.10)", () => {
+describe("a server that disconnects while the agent runs", () => {
 	it("tells the model the server's name and cause, marks the server unavailable and drops its tools", async () => {
 		const server = fixtureServer([{ name: "alpha", annotations: READ_ONLY }]);
 		const reg = await connect([configFor("flaky", ["alpha"])], { flaky: server });
@@ -454,7 +454,7 @@ describe("a server that disconnects while the agent runs (Req 1.10)", () => {
 	});
 });
 
-describe("the platform's own file server over MCP (CL-24)", () => {
+describe("the platform's own file server over MCP", () => {
 	let sandbox: string;
 	let root: string;
 	let outside: string;
@@ -547,7 +547,7 @@ describe("the platform's own file server over MCP (CL-24)", () => {
 	});
 });
 
-describe("the file server as a real child process (CL-3)", () => {
+describe("the file server as a real child process", () => {
 	let sandbox: string;
 	let root: string;
 

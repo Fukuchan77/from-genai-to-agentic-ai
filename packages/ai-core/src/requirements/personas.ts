@@ -6,7 +6,7 @@ import { generateValidated } from "../structured";
 
 // A workflow step (ADR-9): one structured-output call, no agent loop and no `ToolLoopAgent`.
 
-/** One assumed user of the product (Req 5.1). */
+/** One assumed user of the product. */
 export interface Persona {
 	/** Assigned by code (`persona-1`, ...), never taken from the model. Requirement items cite it. */
 	readonly id: string;
@@ -72,7 +72,7 @@ export interface GeneratePersonasParams {
 }
 
 /**
- * Generates `count` personas for the product overview with a structured-output call (Req 5.1).
+ * Generates `count` personas for the product overview with a structured-output call.
  * The output must hold exactly `count` personas; any other number is regenerated like a schema
  * violation. Ids are assigned here, in order. An invalid `count` or overview is rejected with
  * `invalid-request` before any model call; output that stays invalid after the regenerations

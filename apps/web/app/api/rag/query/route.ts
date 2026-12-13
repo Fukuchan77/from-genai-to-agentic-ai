@@ -11,7 +11,7 @@ import { type GuardPolicy, guardRequest } from "@/lib/server/guard";
 import { getKnowledgeBase, getPlatform, resolveKnowledgeEmbedding } from "@/lib/server/platform";
 import { toRagStreamError, writeRagEvents } from "@/lib/server/rag-stream";
 
-// POST /api/rag/query (plan C13, Req 1.4, 1.5, 1.7, 2.6, 2.8, 2.11): guard -> resolve the models
+// POST /api/rag/query: guard -> resolve the models
 // -> open the knowledge base -> stream the stage, trace, answer and result parts. Every rejection
 // that does not need the stream happens before any model call.
 
@@ -39,7 +39,7 @@ export async function POST(request: Request): Promise<Response> {
 			purpose: "chat",
 			...(body.modelId ? { modelId: body.modelId } : {}),
 		});
-		// HyDE and Multi-Query both need structured output: refuse before any model call (Req 2.1, 2.2).
+		// HyDE and Multi-Query both need structured output: refuse before any model call.
 		const structured =
 			methods.hyde || methods.multiQuery
 				? await platform.gateway.resolve({

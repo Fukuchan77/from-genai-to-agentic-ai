@@ -198,7 +198,7 @@ describe("POST /api/mcp/chat — rejections before any LLM call", () => {
 		expect(created.options).toHaveLength(0);
 	});
 
-	it("rejects an allow-list that asks for a write or destructive tool with 400 (Req 1.17)", async () => {
+	it("rejects an allow-list that asks for a write or destructive tool with 400", async () => {
 		await install();
 		for (const name of ["writeFile", "deleteFile"]) {
 			const response = await POST(chatRequest("x", { allow: { files: [name] } }));
@@ -293,7 +293,7 @@ describe("POST /api/mcp/chat — a run in mock mode", () => {
 		expect(JSON.stringify(chunks)).not.toContain("127.0.0.1");
 	});
 
-	it("gives the agent the think tool by default and leaves it out when think is false (Req 1.14)", async () => {
+	it("gives the agent the think tool by default and leaves it out when think is false", async () => {
 		await install();
 		await (await POST(chatRequest(M3_1_SAMPLE_TASKS.listAndRead))).text();
 		await (await POST(chatRequest(M3_1_SAMPLE_TASKS.listAndRead, { think: false }))).text();
@@ -342,7 +342,7 @@ describe("POST /api/mcp/chat — a run in mock mode", () => {
 		expect(Object.keys(created.options[0]?.tools ?? {})).toEqual(["readFile"]);
 	});
 
-	it("passes the request's abort signal to the agent (Req 4.9 style propagation)", async () => {
+	it("passes the request's abort signal to the agent (style propagation)", async () => {
 		await install();
 		const controller = new AbortController();
 		await (await POST(chatRequest(M3_1_SAMPLE_TASKS.listAndRead, {}, controller.signal))).text();

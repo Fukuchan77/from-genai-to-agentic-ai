@@ -1,4 +1,4 @@
--- Knowledge base schema (plan C4 / Data Model). Statements are separated by the
+-- Knowledge base schema. Statements are separated by the
 -- statement-breakpoint marker so the migrator can run them one at a time on any driver.
 CREATE EXTENSION IF NOT EXISTS vector;
 --> statement-breakpoint

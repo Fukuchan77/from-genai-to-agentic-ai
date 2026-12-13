@@ -20,8 +20,8 @@ const IGNORED_DIRECTORIES = new Set([
 	"node_modules",
 ]);
 
-// The root execution unit covers only `tooling/` and `scripts/`; each workspace is its own unit
-// (plan C18「テストの実行単位」), so the root walk skips the workspace directories at its top level.
+// The root execution unit covers only `tooling/` and `scripts/`; each workspace is its own unit,
+//so the root walk skips the workspace directories at its top level.
 const WORKSPACE_DIRECTORIES = new Set(["apps", "packages"]);
 
 type TestSuiteName = "gate" | "local" | "pg" | string;

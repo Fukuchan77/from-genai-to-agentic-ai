@@ -333,7 +333,7 @@ function scannedUnitTestFiles(): string[] {
   return scannedFiles(REPO_ROOT, ["tests/unit"], [SELF_PATH, SANDBOX_PATH], []);
 }
 
-describe("the scan of how unit tests start the manual scripts (5.1)", { timeout: 1000 }, () => {
+describe("the scan of how unit tests start the manual scripts", { timeout: 1000 }, () => {
   it.each([
     { code: 'const argv = taskArgv("hello");', found: 'taskArgv("hello")' },
     { code: 'runCommand(taskArgv("extract"), { env });', found: 'taskArgv("extract")' },

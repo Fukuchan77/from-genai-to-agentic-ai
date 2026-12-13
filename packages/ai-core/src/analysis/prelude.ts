@@ -11,7 +11,7 @@ export function helpersImportLine(): string {
 }
 
 /**
- * The Python the sandbox holds as `sandbox_helpers.py` (003 CL-19). `show_figure(alt)` and
+ * The Python the sandbox holds as `sandbox_helpers.py`. `show_figure(alt)` and
  * `show_table(df, caption)` print one marker line each; `output-parser.ts` takes those lines out of
  * stdout on the host. Both providers use this one path, instead of the E2B-only chart results. It
  * imports nothing but base64, io, json, math and matplotlib.

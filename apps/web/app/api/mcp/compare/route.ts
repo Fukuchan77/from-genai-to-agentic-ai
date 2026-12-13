@@ -22,7 +22,7 @@ import { toErrorResponse } from "@/lib/server/errors";
 import { type GuardPolicy, guardRequest } from "@/lib/server/guard";
 import { getMcpRegistry, getPlatform, type Platform } from "@/lib/server/platform";
 
-// POST /api/mcp/compare (plan C13, Req 1.12): the same task done with one high-level tool and with
+// POST /api/mcp/compare: the same task done with one high-level tool and with
 // low-level tools in combination. Each way is one guarded agent run, measured in steps and tokens;
 // `compareApproaches` turns the two measurements into the comparison. A run that did not finish is
 // reported as an error and no ratio is computed.

@@ -1,6 +1,6 @@
 import type { ScoredChunk } from "../store";
 
-/** Characters of a chunk body kept as a citation's excerpt (plan C8). */
+/** Characters of a chunk body kept as a citation's excerpt. */
 export const CITATION_EXCERPT_CHARACTERS = 200;
 
 /** Where in the source document a chunk came from. */
@@ -161,8 +161,8 @@ function toCitation({ chunk, similarity }: ScoredChunk, label: number, cited: bo
 }
 
 /**
- * Reconciles the footnotes `[n]` of an answer with the chunks the answer was generated from
- * (plan C8, Req 1.5 / 1.11). `n` is the 1-based position in `chunks`. A footnote outside
+ * Reconciles the footnotes `[n]` of an answer with the chunks the answer was generated from.
+ *`n` is the 1-based position in `chunks`. A footnote outside
  * `1..chunks.length` is removed from the answer and recorded in `removedCitations`; the others are
  * kept (full-width ones are written as `[n]`) and mark their chunk `cited`. Footnotes inside code
  * are not citations. Every chunk is returned, cited or not.

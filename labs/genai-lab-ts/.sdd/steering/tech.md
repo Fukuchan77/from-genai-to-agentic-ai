@@ -4,27 +4,27 @@
 MUST / MUST NOT の正本は [.sdd/memory/constitution.md](../memory/constitution.md)。ここでは
 その原則を「どう書くか」の形で示す。
 
-> 状態（2026-12-06 確認）: 段 1（spec 001）で足場を取り込み済み（`mise.toml`、
-> `package.json`、`lefthook.yml`、CI、`src/` / `tests/` の基盤）。段 2（spec 002）は PR #10 でマージ済みで、
+> 状態（2026-12-06 確認）: 段 1で足場を取り込み済み（`mise.toml`、
+> `package.json`、`lefthook.yml`、CI、`src/` / `tests/` の基盤）。段 2は PR #10 でマージ済みで、
 > AI SDK（`ai`）、Ollama 用の `@ai-sdk/openai-compatible`、`server-only`、`zod`（`ai` の peer）を導入した。
-> 段 3（spec 003）は PR #11 でマージ済み（2026-11-29）。`@ai-sdk/react`（`useChat`）と
+> 段 3は PR #11 でマージ済み（2026-11-29）。`@ai-sdk/react`（`useChat`）と
 > Tailwind CSS v4（`tailwindcss`、`@tailwindcss/turbopack`）を導入し、`zod` を `/api/chat` の本文の検証に使い始めた。
-> 段 4（spec 004、構造化出力）は PR #13 でマージ済み（2026-11-29）。依存は足さず、
+> 段 4（構造化出力）は PR #13 でマージ済み（2026-11-29）。依存は足さず、
 > `ai` の `Output.object` と `zod` をモデルの出力の検証に使い始めた。`ollama.ts` に `supportsStructuredOutputs: true` を足した。
-> 段 5（spec 005、ツールと承認）は PR #17 でマージ済み（2026-12-04、マージコミット `70be09c`）。依存は足さず、
+> 段 5（ツールと承認）は PR #17 でマージ済み（2026-12-04、マージコミット `70be09c`）。依存は足さず、
 > `ai` の `ToolLoopAgent`・`tool`・`isStepCount` と `zod` を、エージェントとツールの入力の検証に使い始めた。
 > `src/lib/ai/agent.ts`（`createGuardedAgent`）、`src/lib/ai/task-store.ts`、承認の往復を持つ手動のスクリプト
 > （`scripts/task-agent.ts`、`scripts/agent-session.ts`）と mise タスク `agent` を足した。
-> 段 6（spec 006、プロバイダの抽象化）は PR #21 でマージ済み（2026-12-05、マージコミット `11bbf1e`）。クラウドのプロバイダ 3 つの公式パッケージ `@ai-sdk/openai`・`@ai-sdk/anthropic`・
+> 段 6（プロバイダの抽象化）は PR #21 でマージ済み（2026-12-05、マージコミット `11bbf1e`）。クラウドのプロバイダ 3 つの公式パッケージ `@ai-sdk/openai`・`@ai-sdk/anthropic`・
 > `@ai-sdk/google` を足した（plan が宣言した依存で、exact pin）。`src/lib/ai/model.ts` が `AI_PROVIDER`・`AI_MODEL`・選んだ
 > プロバイダの API キーを Zod で一度だけ検証してモデルを作る唯一の置き場になり、チャットのルートと手動スクリプト 3 本はそこから
 > モデルを得る。`src/lib/ai/model-startup.ts` と `src/instrumentation.ts` は Web サーバーの起動時に同じ検証を一度行い、不正なら
 > 終了コード 1 で止める。`scripts/model-choice.ts` はスクリプトの共通部分。`zod` は環境変数の検証にも使い始めた。
-> 段 7（spec 007、テストと簡易評価）は PR #23 でマージ済み（2026-12-06、マージコミット `35d2055`）。分岐カバレッジの計測に
+> 段 7（テストと簡易評価）は PR #23 でマージ済み（2026-12-06、マージコミット `35d2055`）。分岐カバレッジの計測に
 > `@vitest/coverage-v8` を足した（plan が宣言した依存で、exact pin）。`zod` は評価セットの形の検査（`parseEvalSet`）にも使い始めた。
 > ルールで採点する簡易評価（`src/lib/ai/eval-*.ts`）と手動の mise タスク `eval`、子プロセスのネットワークの遮断（`runScriptTask`）、
 > 分岐カバレッジのしきい値と E2E smoke の時間上限をゲートに足した（下の Testing）。
-> 段 8（spec 008、安全性と卒業）は依存を足さずに完了。`src/lib/ai/limits.ts` を全上限・レート制限器・バイト長制限本文読み取り器の
+> 段 8（安全性と卒業）は依存を足さずに完了。`src/lib/ai/limits.ts` を全上限・レート制限器・バイト長制限本文読み取り器の
 > 唯一の置き場とし、`/api/chat` の 3 段階拒否順（`rate limit (429) → body size (413) → strict schema + 件数・文字数上限 (400)`）、
 > `extractTask`・`createGuardedAgent` の入力上限、プロンプトインジェクションの構造的防御境界テスト、卒業先リンクと `README.md` の
 > 全 8 段ロードマップ表を整備した。
@@ -39,7 +39,7 @@ MUST / MUST NOT の正本は [.sdd/memory/constitution.md](../memory/constitutio
 | Package manager | pnpm 12.22 以上 | `mise.toml` と `package.json#packageManager` を一致させる |
 | Language | TypeScript 7.1 beta（Go ネイティブ） | `strict`。stable / RC が出たら切り替える |
 | Framework | Next.js 16.5 canary（App Router / Turbopack）+ React 19.3 | RSC 既定 |
-| AI | Vercel AI SDK 7（`ai`、Ollama 用の `@ai-sdk/openai-compatible`、画面の `useChat` を持つ `@ai-sdk/react`、クラウドのプロバイダ 3 つ `@ai-sdk/openai`・`@ai-sdk/anthropic`・`@ai-sdk/google`） | テストは `ai/test` のモックモデル。`server-only` で AI 呼び出しのモジュールをサーバー専用にする。`@ai-sdk/react` は `ai` の版に exact に縛られるので、`ai` を上げるときは同じ更新で上げる（spec 003 ADR-1）。エージェント（`ToolLoopAgent`）は `createGuardedAgent`（`src/lib/ai/agent.ts`）だけが作る。プロバイダのモデルは `selectModel`（`src/lib/ai/model.ts`）だけが作り、3 つのパッケージを読み込むのもそのファイルだけ（下の Provider selection） |
+| AI | Vercel AI SDK 7（`ai`、Ollama 用の `@ai-sdk/openai-compatible`、画面の `useChat` を持つ `@ai-sdk/react`、クラウドのプロバイダ 3 つ `@ai-sdk/openai`・`@ai-sdk/anthropic`・`@ai-sdk/google`） | テストは `ai/test` のモックモデル。`server-only` で AI 呼び出しのモジュールをサーバー専用にする。`@ai-sdk/react` は `ai` の版に exact に縛られるので、`ai` を上げるときは同じ更新で上げる。エージェント（`ToolLoopAgent`）は `createGuardedAgent`（`src/lib/ai/agent.ts`）だけが作る。プロバイダのモデルは `selectModel`（`src/lib/ai/model.ts`）だけが作り、3 つのパッケージを読み込むのもそのファイルだけ（下の Provider selection） |
 | Validation | Zod 4.6 | システム境界で一度だけ検証。段 3 の `src/lib/ai/chat-request.ts` が `/api/chat` の本文を strict に検証する。段 4 の `TASK_SCHEMA`（`src/lib/ai/extract-task.ts`）がモデルの構造化出力を strict に検証する（SDK が一度だけ検証し、内部で再検証しない）。段 5 の `agent.ts` では、ツールの入力（`addTask` は `TASK_SCHEMA`、`listTasks` と `deleteTask` は `z.strictObject`）を SDK が実行の前に検証し、合わない呼び出しは実行も承認もされない。段 6 の `model.ts` は、モデルの設定（`AI_PROVIDER`・`AI_MODEL`・選んだプロバイダのキー）を 1 つのスキーマで検証する。`ai` と `@ai-sdk/openai-compatible` の peer でもある |
 | UI | Tailwind CSS v4（`tailwindcss`）を Turbopack のローダー `@tailwindcss/turbopack` で組み込む。shadcn/ui は未導入 | 段 3 で導入。`next.config.ts` の `turbopack.rules` に置き、`postcss` は使わない。`src/app/globals.css` は `@import "tailwindcss";` だけを持つ。shadcn/ui は UI の部品が増える段で導入する（段 5 は画面を変えず、導入しなかった） |
 | Lint / Format | Biome | 単一の規約 |
@@ -108,23 +108,23 @@ MUST / MUST NOT の正本は [.sdd/memory/constitution.md](../memory/constitutio
     `model-startup.ts` の `checkModelEnvAtStartup()` を動的に import して呼ぶ。`ModelConfigError` は固定の文を標準エラーに出して終了コード 1、
     ほかのエラーは投げ直し、成功では何も出さない。`process.exit` を持つモジュールを `instrumentation.ts` に直接書かないのは、Turbopack が
     Edge Runtime の警告を毎回出すため（ADR 6-4）。ルートは要求ごとに `selectModelFromEnv()` を呼び、結果を覚えない
-    （ADR-5）。設定を変えたら Web サーバーもスクリプトも再起動する（`.env.example` の案内と同じ）。
+。設定を変えたら Web サーバーもスクリプトも再起動する（`.env.example` の案内と同じ）。
   - スクリプトは `scripts/model-choice.ts` の `chooseModel` でモデルを得て、呼ぶ前にプロバイダとモデル ID を表示する（どちらも allowlist の
     値）。不正な設定は固定の文を標準エラーに出し、モデルを呼ばずに終了コード 1 で終わる。失敗の後の案内（`connectionHelp`）は、
     Ollama には起動と pull の手順を、クラウドにはキーの変数名を出す（キーの値は出さない）。
   - 学習者の環境の変数が E2E に届かないよう、`playwright.config.ts` の `webServer.env` は 5 つの変数を空の文字列にする（Next.js は
-    設定済みの変数を `.env.local` で上書きしない。ADR-8）。
+    設定済みの変数を `.env.local` で上書きしない。）。
   - 守らせる検査は `tests/unit/model-contract.test.ts` の走査と `tests/unit/model-startup.test.ts` など（structure.md の Single Points of
     Definition）。
 
 - **System prompt**: `generateText` には非推奨の `system` ではなく `instructions` で渡す。ラボの設定項目の名前は
-  `system` のままで、`callModel` が `instructions` に渡す（spec 002 ADR-2）。
+  `system` のままで、`callModel` が `instructions` に渡す。
 - **Scripts run by Node**: `scripts/*.ts` は Node の型の除去で直接実行する。消せる構文だけを使い、型だけの import は
   `import type`、相対 import は `.ts` 拡張子つき。`tsconfig.json` の `erasableSyntaxOnly`・`verbatimModuleSyntax`・
   `allowImportingTsExtensions` が `mise run typecheck` で守らせる。ただし型だけの相対 import の拡張子は typecheck が見ないので、
   `tests/unit/node-run-imports.test.ts` がスクリプトからたどれるすべてのファイルで確かめる（段 5 の振り返り、S28）。`server-only` を import するモジュールは
   `node --conditions=react-server` で読む（`mise run hello`、`mise run extract`、`mise run agent`）。Vitest は `server-only` だけを空のモジュールに
-  置き換える alias を持つ。この 3 つのタスクは `--env-file-if-exists=.env.local` も付けて動かし、`.env.local` があれば読み、シェルがすでに持つ値を優先する（段 6、ADR-7）。
+  置き換える alias を持つ。この 3 つのタスクは `--env-file-if-exists=.env.local` も付けて動かし、`.env.local` があれば読み、シェルがすでに持つ値を優先する（段 6、）。
 - **Dependency agent skills**: 依存が同梱する agent skill は承認しない（`pnpm-workspace.yaml` の `permissions`、
   `ai` は `skills: false`）。AI SDK の API は `node_modules/ai/docs/` の同梱文書で確かめる。
 - **Next.js canary**: Next.js のコードを書く前に、導入版の同梱文書 `node_modules/next/dist/docs/` の該当ガイドを読み、
@@ -180,7 +180,7 @@ MUST / MUST NOT の正本は [.sdd/memory/constitution.md](../memory/constitutio
     決定も `AgentConfigError`（`field` は `decisions`）で、モデルにもツールにも届かない。SDK の `tool-approval-response` は `resume`
     が組み、拒否に付く文は固定の英語（`DENIAL_REASON`）なので、呼び出し側が選べるのは決定だけ。
   - 履歴の改ざん（偽の要求と承認を両方書いた履歴）は検出しない。ブラウザに履歴を預ける形（チャット画面での承認）では署名
-    （`experimental_toolApprovalSecret`）が要る。段 5 は採っていない（spec 005 ADR-7）。
+    （`experimental_toolApprovalSecret`）が要る。段 5 は採っていない。
   - タスクのストアは `createTaskStore`（`src/lib/ai/task-store.ts`）。メモリだけで、ID は `task-1`、`task-2` … と連番にして使い直さず、
     `list()` は写しを返す。import は `import type { Task }` だけで、時計・環境変数・ネットワークに触れない。
   - 手動の入口は `mise run agent`（`scripts/task-agent.ts`）。承認の往復は `scripts/agent-session.ts` の `runAgentSession` が、
@@ -249,6 +249,6 @@ MUST / MUST NOT の正本は [.sdd/memory/constitution.md](../memory/constitutio
 - 段 8 以降、`/api/chat` は rate limit → body size → strict schema の順でモデル呼び出し前に拒否し、
   件数・文字数・バイト数・レート・反復回数に明示的な上限を持つ（400 / 413 / 429）。
 - ライブラリの API・版・モデル ID に関する主張は、公式ドキュメントと実インストール・実行で確かめて
-  段のブランチの `research.md` の Evidence に残す（マージ前に要点を `docs/design/` へ移す）。記憶や ZIP ガイドの記述を根拠にしない。
+  段のブランチの の Evidence に残す（マージ前に要点を `docs/design/` へ移す）。記憶や ZIP ガイドの記述を根拠にしない。
 - 分岐カバレッジのしきい値と E2E の時間上限は、`vitest.config.ts` の `coverage.thresholds.branches` と
   `mise.toml` の `e2e` の `--global-timeout` に置く（憲章 1.2.0）。値はこのファイルに書かない。

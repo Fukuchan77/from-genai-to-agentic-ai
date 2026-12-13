@@ -364,7 +364,7 @@ describe("POST /api/rag/agent: the agent run", () => {
 });
 
 describe("POST /api/rag/agent: generated SSE fixtures used by the E2E specs", () => {
-	it("matches the generated SSE fixture of a run that searches and cites (Req 1.17)", async () => {
+	it("matches the generated SSE fixture of a run that searches and cites", async () => {
 		await ingestCorpus();
 		await installPlatform();
 
@@ -374,7 +374,7 @@ describe("POST /api/rag/agent: generated SSE fixtures used by the E2E specs", ()
 		verifyOrWriteFixture("rag-agent-search.sse", await response.text());
 	});
 
-	it("matches the generated SSE fixture of a run that answers without searching (Req 1.17)", async () => {
+	it("matches the generated SSE fixture of a run that answers without searching", async () => {
 		await ingestCorpus();
 		await installPlatform();
 

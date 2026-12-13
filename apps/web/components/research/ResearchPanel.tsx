@@ -12,7 +12,7 @@ import { AgentInspector, type InspectorEvent, type ResearchEventData } from "./A
 import { ReportView, type ResearchResultData } from "./ReportView";
 import { type ResearchUsageData, UsageBreakdown } from "./UsageBreakdown";
 
-/** The data parts `/api/research` streams (plan C13, "ストリームのパート"). */
+/** The data parts `/api/research` streams. */
 type ResearchDataParts = {
 	"research-event": ResearchEventData;
 	"research-usage": ResearchUsageData;
@@ -37,7 +37,7 @@ export interface ResearchView {
 }
 
 /**
- * Folds the newest assistant message into what the screen shows (plan C14, Req 4.9). Event parts
+ * Folds the newest assistant message into what the screen shows. Event parts
  * are appended in arrival order under an incrementing id; usage and result are state parts, so the
  * latest of each wins.
  */
@@ -124,7 +124,7 @@ function statusText(options: {
 }
 
 /**
- * The hierarchical research screen (plan C14, Req 4.2, 4.8, 4.9): a theme form with example
+ * The hierarchical research screen: a theme form with example
  * themes and the sub-agent call limit, and the Agent Inspector, the usage and the report. The
  * server checks the request and the citations; this panel only takes input and shows the parts.
  */

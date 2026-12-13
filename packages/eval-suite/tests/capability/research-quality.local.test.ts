@@ -1,9 +1,9 @@
-// Capability (plan C16, Req 4.2, 4.5; constitution principle 1): a real local model is observed
+// Capability: a real local model is observed
 // running the hierarchical research Supervisor on three differently shaped questions. It records
 // (a) which sub-agents the Supervisor calls for each question, (b) how often the final report cites
 // only papers that were actually found, and (c) the tokens and steps of Supervisor + sub-agents
-// against ONE agent given the same tools and limits. It prints a Markdown table to paste into
-// `specs/003-domain-agents/research.md`.
+// against ONE agent given the same tools and limits. It prints a Markdown table to paste into.
+//
 //
 // It runs only under `mise run test:local` with Ollama; everywhere else `describeLocal` reports it
 // as skipped with the reason. The numbers are model behaviour, so they are never part of the gate
@@ -221,7 +221,7 @@ async function runSingle(
 	};
 }
 
-/** Zero means the provider reported nothing: unavailable, never estimated (Req 4.10). */
+/** Zero means the provider reported nothing: unavailable, never estimated. */
 function knownTokens(total: number): number | undefined {
 	return total > 0 ? total : undefined;
 }

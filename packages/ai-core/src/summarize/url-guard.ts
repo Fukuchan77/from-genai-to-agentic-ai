@@ -6,7 +6,7 @@
  *
  * Limit: names are not resolved (the HttpFetcher port has no DNS step), so a public name whose DNS
  * record points to a private address (including DNS rebinding) is not caught here. The server-side
- * HttpFetcher (W4 task 20.1) applies the same address rules to the resolved address at connect time.
+ * HttpFetcher applies the same address rules to the resolved address at connect time.
  */
 
 const ALLOWED_PROTOCOLS = new Set(["http:", "https:"]);

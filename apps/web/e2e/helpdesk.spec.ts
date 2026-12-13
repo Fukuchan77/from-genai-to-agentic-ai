@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { fillUntilEnabled } from "./support/form";
 import { errorReply, jsonReply, mockApi, streamReply } from "./support/mock-api";
 
-// Plan C14, C19, Req 2.5: the /helpdesk screen end to end. The page is rendered by the real
+// Plan C14, C19: the /helpdesk screen end to end. The page is rendered by the real
 // server; every browser call goes through `mockApi` and gets a stream the Route Handler produced.
 
 const INQUIRY = "共有プリンターを追加したいのですが、一覧に表示されません。どうすればよいですか。";

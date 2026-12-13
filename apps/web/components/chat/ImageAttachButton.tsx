@@ -31,7 +31,7 @@ function readAsDataUrl(file: File): Promise<string> {
 	});
 }
 
-/** Image attachment (Req 3.9): enabled only for a model that accepts image input. */
+/** Image attachment: enabled only for a model that accepts image input. */
 export function ImageAttachButton({
 	supported,
 	attachment,

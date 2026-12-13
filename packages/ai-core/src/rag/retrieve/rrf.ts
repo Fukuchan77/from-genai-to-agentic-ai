@@ -10,7 +10,7 @@ function compareIds(left: string, right: string): number {
 }
 
 /**
- * Reciprocal Rank Fusion (plan C7): each ranking gives an id `1 / (k + rank)` with a 1-based
+ * Reciprocal Rank Fusion: each ranking gives an id `1 / (k + rank)` with a 1-based
  * rank, and the contributions are summed per id. An id appears once in the result, and an id
  * repeated inside one ranking counts at its first position only. Results are ordered by score,
  * ties by id in code unit order, so the output does not depend on the order of the rankings:

@@ -11,7 +11,7 @@ import { GuardError, toErrorResponse, toStreamErrorText } from "@/lib/server/err
 import { createConversationPolicy, guardRequest, isImageMediaType } from "@/lib/server/guard";
 import { getPlatform } from "@/lib/server/platform";
 
-// POST /api/chat (plan C15, Req 3.1-3.11): guard -> resolve model -> adapt history -> stream.
+// POST /api/chat: guard -> resolve model -> adapt history -> stream.
 
 export const dynamic = "force-dynamic";
 
@@ -71,7 +71,7 @@ export async function POST(request: Request): Promise<Response> {
 				today: new Date(platform.clock.now()).toISOString().slice(0, 10),
 			}),
 			messages: modelMessages,
-			// Same `num_ctx` as the agent and summaries, so Ollama never reloads the model (plan C11).
+			// Same `num_ctx` as the agent and summaries, so Ollama never reloads the model.
 			...ollamaRuntimeOptions(entry),
 			abortSignal: request.signal,
 			// The SDK's default logs the raw error; failures are reported through the stream instead.

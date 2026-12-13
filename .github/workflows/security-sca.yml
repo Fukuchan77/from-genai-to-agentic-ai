@@ -1,4 +1,4 @@
-# SCA of security/ (moved from secure-dev-roadmap's own ci setup, spec 017 C2).
+# SCA of security/ (moved from secure-dev-roadmap's own ci setup,  C2).
 # 依存関係の脆弱性監査（SCA）。PR と毎週の定期実行
 # docs/03-supply-chain-sca.md
 name: security-sca

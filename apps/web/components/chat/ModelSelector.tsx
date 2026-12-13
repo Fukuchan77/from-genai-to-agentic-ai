@@ -16,7 +16,7 @@ export interface ModelSelectorProps {
 	readonly disabled?: boolean;
 }
 
-/** Model picker (Req 3.2). The options come from the server's `availableModels()`. */
+/** Model picker. The options come from the server's `availableModels()`. */
 export function ModelSelector({ models, value, onValueChange, disabled }: ModelSelectorProps) {
 	return (
 		<div className="flex flex-col gap-1.5">

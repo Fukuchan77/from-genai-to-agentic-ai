@@ -141,7 +141,7 @@ describe("streamRagQuery", () => {
 		expect(text.join("")).toBe("答えは [1] です。");
 	});
 
-	it("sends the intermediate results as retrieval proceeds, each trace including the previous ones (Req 2.11)", async () => {
+	it("sends the intermediate results as retrieval proceeds, each trace including the previous ones", async () => {
 		await seedChunks(3);
 		const events = await collect(streamRagQuery(deps(createTextStreamModel("答え [1]")), REQUEST));
 		const traces = events.flatMap((event) => (event.type === "trace" ? [event.trace] : []));

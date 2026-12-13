@@ -28,7 +28,7 @@ function countOf(value: McpAllowList): number {
 }
 
 /**
- * The allow-list editor (plan C14, Req 1.8, 1.15). The learner can only narrow what the server
+ * The allow-list editor. The learner can only narrow what the server
  * loaded, so the checkboxes cover the loaded tools. The count against the 20-tool limit is shown,
  * and once it is reached the unselected tools are turned off so the request stays one the server
  * accepts. The server still validates every request.

@@ -109,7 +109,7 @@ function git(args: readonly string[]) {
 // Child processes run mise, git and tsc.
 describe("repo policy", { timeout: 120_000 }, () => {
   describe("versions and supply chain", () => {
-    /** The dependency names declared before stage 3. Stage 3 adds only the names in plan C1. */
+    /** The dependency names declared before stage 3. Stage 3 adds only the names the design lists. */
     const STAGE2_DEPENDENCIES = [
       "@ai-sdk/openai-compatible",
       "ai",
@@ -136,7 +136,7 @@ describe("repo policy", { timeout: 120_000 }, () => {
       return Object.keys(deps).sort();
     }
 
-    it("pins every dependency in package.json to an exact version (1.2)", () => {
+    it("pins every dependency in package.json to an exact version", () => {
       const pkg = readJson("package.json");
       for (const field of ["dependencies", "devDependencies"]) {
         const deps = pkg[field];
@@ -167,8 +167,8 @@ describe("repo policy", { timeout: 120_000 }, () => {
       );
     });
 
-    it("declares no shadcn/ui package or component package (10.4)", () => {
-      // Names that shadcn/ui and its components depend on (spec 003 10.4, ADR 3-1). A name matches by
+    it("declares no shadcn/ui package or component package", () => {
+      // Names that shadcn/ui and its components depend on (ADR 3-1). A name matches by
       // exact spelling, or by the @radix-ui/ scope.
       const banned = [
         "shadcn",
@@ -184,7 +184,7 @@ describe("repo policy", { timeout: 120_000 }, () => {
       expect(offenders).toEqual([]);
     });
 
-    it("pins the five tools in mise.toml to exact versions (1.1)", () => {
+    it("pins the five tools in mise.toml to exact versions", () => {
       const tools = repoMiseTools();
       for (const name of ["node", "pnpm", "lefthook", "gitleaks", "osv-scanner"]) {
         const entries = tools.get(name) ?? [];
@@ -203,7 +203,7 @@ describe("repo policy", { timeout: 120_000 }, () => {
       expect(existsSync(join(REPO_ROOT, "mise.node27.toml"))).toBe(false);
     });
 
-    it("keeps the 24h release-age gate and the install-script gates explicit (1.4, 1.5)", () => {
+    it("keeps the 24h release-age gate and the install-script gates explicit", () => {
       const lines = yamlLines("pnpm-workspace.yaml");
       expect(lines).toContain("minimumReleaseAge: 1440");
       expect(lines).toContain("minimumReleaseAgeStrict: true");
@@ -211,13 +211,13 @@ describe("repo policy", { timeout: 120_000 }, () => {
       expect(lines.some((line) => line.startsWith("minimumReleaseAgeExclude"))).toBe(false);
     });
 
-    it("does not allow the install script of sharp (1.5)", () => {
+    it("does not allow the install script of sharp", () => {
       const allowBuilds = yamlBlock(yamlLines("pnpm-workspace.yaml"), "allowBuilds");
       expect(allowBuilds).toContain("sharp: false");
       expect(allowBuilds).not.toContain("sharp: true");
     });
 
-    it("refuses the agent skill that the `ai` package ships (spec 002, ADR-9)", () => {
+    it("refuses the agent skill that the `ai` package ships (ADR-9)", () => {
       // Instructions bundled by a dependency are third-party input; the repository's own agent guidance
       // lives in AGENTS.md. `pnpm approve '!ai'` writes `permissions: { ai: { skills: false } }`.
       const permissions = yamlBlock(yamlLines("pnpm-workspace.yaml"), "permissions");
@@ -232,7 +232,7 @@ describe("repo policy", { timeout: 120_000 }, () => {
       expect(entry).toEqual(["skills: false"]);
     });
 
-    it("uses the same pnpm version in package.json packageManager and in mise (1.6)", () => {
+    it("uses the same pnpm version in package.json packageManager and in mise", () => {
       const packageManager = stringField(readJson("package.json"), "packageManager");
       const pnpm = repoMiseTools().get("pnpm") ?? [];
       expect(pnpm, "pnpm must come from this repository's mise config").toHaveLength(1);
@@ -241,7 +241,7 @@ describe("repo policy", { timeout: 120_000 }, () => {
   });
 
   describe("lint, format and type settings", () => {
-    it("has no ESLint or Prettier configuration at the root (2.1)", () => {
+    it("has no ESLint or Prettier configuration at the root", () => {
       const result = git(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]);
       expectGateSuccess(result);
       const rootFiles = result.stdout
@@ -254,7 +254,7 @@ describe("repo policy", { timeout: 120_000 }, () => {
       expect(pkg.prettier).toBeUndefined();
     });
 
-    it("sets the three Biome rules to error (2.2)", () => {
+    it("sets the three Biome rules to error", () => {
       const biome = readJson("biome.json");
       const linter = biome.linter;
       if (!isRecord(linter) || !isRecord(linter.rules)) throw new Error("biome.json: linter.rules");
@@ -266,7 +266,7 @@ describe("repo policy", { timeout: 120_000 }, () => {
       expect(suspicious.noExplicitAny).toBe("error");
     });
 
-    it("enables TypeScript strict mode (2.3)", () => {
+    it("enables TypeScript strict mode", () => {
       const result = runCommand([resolveTool("tsc"), "--showConfig"], { cwd: REPO_ROOT });
       expectGateSuccess(result);
       const config: unknown = JSON.parse(result.stdout);
@@ -282,12 +282,12 @@ describe("repo policy", { timeout: 120_000 }, () => {
     // left every gate green (the one mutation raised to the user). These tests pin
     // the two settings that vitest.config.ts writes out and the AGENTS.md rule "never enable
     // `passWithNoTests`".
-    it("keeps passWithNoTests and allowOnly off in vitest.config.ts (spec 001 3.8)", () => {
+    it("keeps passWithNoTests and allowOnly off in vitest.config.ts", () => {
       expect(vitestConfig.test?.passWithNoTests).toBe(false);
       expect(vitestConfig.test?.allowOnly).toBe(false);
     });
 
-    it("turns neither on in a task, a hook, package.json or a workflow (spec 001 3.8)", () => {
+    it("turns neither on in a task, a hook, package.json or a workflow", () => {
       const workflows = workflowFiles().map(({ name, text }) => ({
         path: `.github/workflows/${name}`,
         text,
@@ -312,7 +312,7 @@ describe("repo policy", { timeout: 120_000 }, () => {
   });
 
   describe("layout", () => {
-    it("keeps *.test.ts and *.spec.ts only under tests/unit and tests/e2e (9.8)", () => {
+    it("keeps *.test.ts and *.spec.ts only under tests/unit and tests/e2e", () => {
       const result = git(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]);
       expectGateSuccess(result);
       const files = result.stdout.split("\0").filter((file) => file !== "");
@@ -336,7 +336,7 @@ describe("repo policy", { timeout: 120_000 }, () => {
       expect(workflows().length).toBeGreaterThan(0);
     });
 
-    it("pins every `uses:` to a 40-character commit SHA (10.8)", () => {
+    it("pins every `uses:` to a 40-character commit SHA", () => {
       for (const { path, text } of workflows()) {
         const uses = [...text.matchAll(/^\s*(?:-\s*)?uses:\s*(\S+)/gm)].map(
           (match) => match[1] ?? "",
@@ -348,7 +348,7 @@ describe("repo policy", { timeout: 120_000 }, () => {
       }
     });
 
-    it("refers to no secret other than GITHUB_TOKEN, so no AI provider key reaches CI (10.10)", () => {
+    it("refers to no secret other than GITHUB_TOKEN, so no AI provider key reaches CI", () => {
       for (const { path, text } of workflows()) {
         const secrets = [...text.matchAll(/secrets\.([A-Za-z0-9_]+)/g)].map((match) => match[1]);
         for (const secret of secrets) {
@@ -399,7 +399,7 @@ describe("repo policy", { timeout: 120_000 }, () => {
       return entry;
     }
 
-    it("declares version 2 and exactly the npm and github-actions ecosystems (10.11)", () => {
+    it("declares version 2 and exactly the npm and github-actions ecosystems", () => {
       expect(readFileSync(join(GITHUB_DIRECTORY, "dependabot.yml"), "utf8")).toMatch(
         /^version: 2\s*$/m,
       );
@@ -409,14 +409,14 @@ describe("repo policy", { timeout: 120_000 }, () => {
       expect(ecosystems.sort()).toEqual([...ECOSYSTEMS].sort());
     });
 
-    it.each(ECOSYSTEMS)("checks %s weekly at the project root (10.11)", (eco) => {
+    it.each(ECOSYSTEMS)("checks %s weekly at the project root", (eco) => {
       const entry = entryFor(eco);
       expect(entry).toMatch(new RegExp(`^\\s+directory:\\s*"${DEPENDABOT_DIRECTORY}"\\s*$`, "m"));
       expect(entry).toMatch(/^\s+schedule:\s*\n\s+interval:\s*"?weekly"?\s*$/m);
     });
 
     it.each(ECOSYSTEMS)(
-      "waits at least a day after a release before proposing it for %s (10.12)",
+      "waits at least a day after a release before proposing it for %s",
       (eco) => {
         const match = /^\s+cooldown:\s*\n\s+default-days:\s*(\d+)\s*$/m.exec(entryFor(eco));
         expect(match, `${eco} needs cooldown.default-days`).not.toBeNull();
@@ -496,7 +496,7 @@ describe("repo policy", { timeout: 120_000 }, () => {
       return webServer.env ?? {};
     }
 
-    it("sets each of the five provider variables to an empty string (6.1, 6.2)", () => {
+    it("sets each of the five provider variables to an empty string", () => {
       const emptyNames = Object.entries(webServerEnv())
         .filter(([, value]) => value === "")
         .map(([name]) => name);
@@ -528,21 +528,21 @@ describe("repo policy", { timeout: 120_000 }, () => {
       return result.stdout.split("\0").filter((file) => /\.[cm]?[jt]sx?$/.test(file));
     }
 
-    it.each(pages)("%s is a Server Component with no client directive (3.8, 9.2)", (path) => {
+    it.each(pages)("%s is a Server Component with no client directive", (path) => {
       expect(readText(path)).not.toMatch(CLIENT_DIRECTIVE);
     });
 
-    it.each(pages)("%s does not call AI or read the environment (9.1)", (path) => {
+    it.each(pages)("%s does not call AI or read the environment", (path) => {
       const source = readText(path);
       expect(source).not.toContain("process.env");
       expect(source).not.toMatch(/from\s+["'](ai|@ai-sdk\/[^"']*)["']/);
     });
 
-    it("renders the chat screen as a child of the page, in the Server Component (3.8)", () => {
+    it("renders the chat screen as a child of the page, in the Server Component", () => {
       expect(readText("src/app/page.tsx")).toContain("<Chat />");
     });
 
-    it('has "use client" in src/app/chat.tsx and in no other file under src/ (3.8)', () => {
+    it('has "use client" in src/app/chat.tsx and in no other file under src/', () => {
       const files = sourceFiles();
       expect(files, "git must list the source files").toContain("src/app/chat.tsx");
       const withDirective = files.filter((file) => CLIENT_DIRECTIVE.test(readText(file)));
@@ -551,7 +551,7 @@ describe("repo policy", { timeout: 120_000 }, () => {
   });
 
   describe("secret files", () => {
-    it("has an .env.example that holds variable names only (13.5)", () => {
+    it("has an .env.example that holds variable names only", () => {
       const lines = readText(".env.example")
         .split("\n")
         .filter((line) => line.trim() !== "" && !line.trim().startsWith("#"));
@@ -574,11 +574,11 @@ describe("repo policy", { timeout: 120_000 }, () => {
       "mise.local.toml",
       ".vitest/",
       ".build/",
-    ])("git ignores %s (13.6)", (path) => {
+    ])("git ignores %s", (path) => {
       expectGateSuccess(git(["check-ignore", "-q", "--", path]));
     });
 
-    it("does not ignore .env.example, which must stay tracked (13.5, 13.6)", () => {
+    it("does not ignore .env.example, which must stay tracked", () => {
       const result = git(["check-ignore", "-q", "--", ".env.example"]);
       expect(result.spawnError).toBeNull();
       expect(result.status, "git check-ignore exits 1 when the path is not ignored").toBe(1);

@@ -315,7 +315,7 @@ describe("POST /api/research: a run in mock mode", () => {
 		expect(last.maxCalls).toBe(8);
 	});
 
-	it("goes on when arXiv cannot be reached and records the searches as gaps (Req 4.7)", async () => {
+	it("goes on when arXiv cannot be reached and records the searches as gaps", async () => {
 		await installPlatform();
 		setArxivClientForTesting({
 			search: async () => {
@@ -334,7 +334,7 @@ describe("POST /api/research: a run in mock mode", () => {
 		expect(parts.some((part) => part.type === "error")).toBe(false);
 	});
 
-	it("writes an event to the stream before the next LLM call finishes (Req 4.9)", async () => {
+	it("writes an event to the stream before the next LLM call finishes", async () => {
 		let release: () => void = () => {};
 		const gate = new Promise<void>((resolve) => {
 			release = resolve;

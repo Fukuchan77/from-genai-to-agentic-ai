@@ -1,4 +1,4 @@
-// Capability (plan C16, Req 2.9, 2.2): which retrieval method finds the labelled chunks more often,
+// Capability: which retrieval method finds the labelled chunks more often,
 // measured with real local models (Ollama embeddings and the default local chat model). It runs only under
 // `mise run test:local`; everywhere else `describeLocal` reports it as skipped with the reason, so
 // the gate never counts it as passed. The corpus is ingested into a throwaway in-memory PGlite,
@@ -204,7 +204,7 @@ describeLocal("RAG retrieval methods on local models", (it) => {
 			);
 			if (!rerank) {
 				console.info(
-					"Rerank combinations skipped: COHERE_API_KEY is not set (Rerank is optional, Req 2.6).",
+					"Rerank combinations skipped: COHERE_API_KEY is not set (Rerank is optional).",
 				);
 			}
 			console.info(

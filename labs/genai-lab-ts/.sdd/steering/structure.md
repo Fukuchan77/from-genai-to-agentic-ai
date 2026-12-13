@@ -2,13 +2,13 @@
 
 コードの置き方のパターン。ファイルツリーを列挙せず、パターンと例を残す。
 
-> 状態（2026-12-06 確認）: 段 1（spec 001）で足場を取り込み、段 2（spec 002、PR #10 でマージ済み）で
-> `src/lib/ai/basics.ts` と `scripts/hello.ts` を足し、段 3（spec 003、PR #11 でマージ済み）で
-> チャット画面とルートを足し、段 4（spec 004、PR #13 でマージ済み）で構造化出力の抽出関数とスクリプト、禁止 API の
-> 走査テストを足し、段 5（spec 005、ツールと承認、PR #17 でマージ済み）でガード付きの
-> エージェントとタスクのストア、承認の往復を持つ手動のスクリプト、エージェントの走査テストを足し、段 6（spec 006、プロバイダの
-> 抽象化、PR #21 でマージ済み）でプロバイダとモデルの選択、起動時の検証、スクリプトの共通部分、環境変数・プロバイダ生成の走査テストを足し、段 7（spec 007、テストと簡易評価、PR #23 でマージ済み）で簡易評価のモジュールと
-> スクリプト、子プロセスの遮断の補助、ゲートの値の検査を足し、段 8（spec 008、安全性と卒業）で
+> 状態（2026-12-06 確認）: 段 1で足場を取り込み、段 2（PR #10 でマージ済み）で
+> `src/lib/ai/basics.ts` と `scripts/hello.ts` を足し、段 3（PR #11 でマージ済み）で
+> チャット画面とルートを足し、段 4（PR #13 でマージ済み）で構造化出力の抽出関数とスクリプト、禁止 API の
+> 走査テストを足し、段 5（ツールと承認、PR #17 でマージ済み）でガード付きの
+> エージェントとタスクのストア、承認の往復を持つ手動のスクリプト、エージェントの走査テストを足し、段 6（プロバイダの
+> 抽象化、PR #21 でマージ済み）でプロバイダとモデルの選択、起動時の検証、スクリプトの共通部分、環境変数・プロバイダ生成の走査テストを足し、段 7（テストと簡易評価、PR #23 でマージ済み）で簡易評価のモジュールと
+> スクリプト、子プロセスの遮断の補助、ゲートの値の検査を足し、段 8（安全性と卒業）で
 > `src/lib/ai/limits.ts`、`/api/chat` の 429 / 413 / 400 防御、段 4・5 入力上限、プロンプトインジェクション境界テスト、
 > 卒業先リンクと `README.md` ロードマップ表を足した。下表を
 > 実物と照合した。`src/app/` は `layout.tsx`、`page.tsx`（Server Component）、
@@ -48,7 +48,7 @@ tests/unit/agent-approval.test.ts      # 合格判定テスト（解説から参
 | `scripts/` | 実行用の小さなスクリプトとリポジトリ検査（例: `check-model-ids.mjs`）。段 7 の `eval.ts` は `mise run eval` で評価を動かし、表示と終了コードは `eval-session.ts` が決める（モデルも環境変数も持たず、依存を引数で受け取る）。`hello.ts`・`extract-task.ts`・`task-agent.ts` は `AI_PROVIDER` / `AI_MODEL` が選ぶ実モデル（既定は Ollama）を呼ぶ手動の実行例で、それぞれ `mise run hello`・`mise run extract`・`mise run agent` からだけ動かし、`verify`・フック・CI は実行しない。`agent-session.ts` は `task-agent.ts` の承認の往復で、モデルも端末も持たずに依存を引数で受け取る（単体テストが偽の依存で動かす）。`model-choice.ts`（段 6）は 4 本のスクリプト（段 7 の `eval.ts` を含む）の共通部分で、`chooseModel`（`selectModelFromEnv` を引数で受け取り、モデルを呼ぶ前にプロバイダとモデル ID を表示する。不正な設定は固定の文を出して `null` を返す）と `connectionHelp`（失敗の後の案内をプロバイダごとに選ぶ）を持つ。環境変数は読まない。4 本の mise タスクは `.env.local` を `--env-file-if-exists` で読む |
 | `docs/stages/` | 段ごとの解説（`1-dev-environment-and-gates.md`〜`8-safety-and-next-steps.md`） |
 | `docs/design/` | 設計の背景: 設計判断（`decisions.md`）、依存の方針（`dependency-policy.md`）、教訓（`lessons.md`）。学習者は読まなくてよい |
-| `specs/`（段のブランチだけ） | 作業中の段の spec・plan・tasks など。マージ前に要点を `docs/design/` へ移して消す（憲章 原則 2） |
+| （段のブランチだけ） | 作業中の段の spec・plan・tasks など。マージ前に要点を `docs/design/` へ移して消す（憲章 原則 2） |
 | `.github/workflows/` | `ci.yml`（verify）、`security-daily.yml` |
 
 ルート直下の設定ファイル（`mise.toml`、`package.json`、`pnpm-workspace.yaml`、`lefthook.yml`、
@@ -69,7 +69,7 @@ tests/unit/agent-approval.test.ts      # 合格判定テスト（解説から参
 
 ## Naming Conventions
 
-- **spec**: `specs/<NNN>-<slug>/`（段のブランチだけに置く作業ファイル）。NNN は段番号（001〜008）、計画外の作業は 009 以降を順に使う。
+- **spec**: （段のブランチだけに置く作業ファイル）。NNN は段番号（001〜008）、計画外の作業は 009 以降を順に使う。
 - **解説**: `docs/stages/<n>-<slug>.md`。`n` は先頭ゼロなしの段番号、`slug` は spec と揃える。
 - **ソース・テスト**: kebab-case のファイル名（`extract-task.ts`、`agent-approval.test.ts`）。
   テストは `<subject>.test.ts`。
@@ -101,7 +101,7 @@ tests/unit/agent-approval.test.ts      # 合格判定テスト（解説から参
 
 ## Where Things Go
 
-- 新しい段 → `docs/design/` の設計判断 + `docs/stages/<n>-<slug>.md` + `src/` の実装 + `tests/` の合格テスト（作業中は `specs/<NNN>-<slug>/` を使い、マージ前に消す）
+- 新しい段 → `docs/design/` の設計判断 + `docs/stages/<n>-<slug>.md` + `src/` の実装 + `tests/` の合格テスト（作業中は を使い、マージ前に消す）
 - 新しい AI ロジック → `src/lib/ai/<concept>.ts`（責務ごとに 1 ファイル）
 - 新しいルート / ページ → `src/app/`（ルートハンドラは境界で Zod 検証する）
 - リポジトリ全体の規約検査（禁止 API・モデル ID の走査など）→ `scripts/` か `tests/unit/` の走査テスト

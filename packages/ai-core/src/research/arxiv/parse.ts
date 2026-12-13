@@ -128,7 +128,7 @@ function paperOf(entry: Node): ArxivPaper {
 }
 
 /**
- * Parses an arXiv Atom feed into papers (plan C8). No entries is an empty list, not an error; an
+ * Parses an arXiv Atom feed into papers. No entries is an empty list, not an error; an
  * arXiv error feed, a DOCTYPE, malformed XML or an entry without a usable id, title or date throws
  * `ArxivFeedError`, so the client can retry or give up.
  */

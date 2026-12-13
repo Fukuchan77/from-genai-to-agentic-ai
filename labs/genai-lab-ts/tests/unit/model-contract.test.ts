@@ -30,7 +30,7 @@ import { resolveTool, runCommand, taskArgv } from "./helpers/sandbox";
 
 /**
  * Contract of the model selection that a behavior test cannot show. This part checks the
- * dependency declaration: the three cloud provider packages that plan C9 declares are in
+ * dependency declaration: the three cloud provider packages that the design declares are in
  * `dependencies`, each pinned to an exact version. No version number is used as an expected value
  * (constitution principle 9); the numbers live in `package.json` and `pnpm-lock.yaml` only.
  *
@@ -50,7 +50,7 @@ import { resolveTool, runCommand, taskArgv } from "./helpers/sandbox";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..");
 
-/** The packages plan C9 declares, one per cloud provider. */
+/** The packages the design declares, one per cloud provider. */
 const PROVIDER_PACKAGES = ["@ai-sdk/openai", "@ai-sdk/anthropic", "@ai-sdk/google"] as const;
 
 /**
@@ -72,7 +72,7 @@ function readDependencies(): Record<string, unknown> {
   return dependencies;
 }
 
-describe("provider package declarations (spec 006, 9.1)", { timeout: 1000 }, () => {
+describe("provider package declarations", { timeout: 1000 }, () => {
   it("declares the three cloud provider packages in dependencies", () => {
     const declared = Object.keys(readDependencies());
     const missing = PROVIDER_PACKAGES.filter((name) => !declared.includes(name));
@@ -171,7 +171,7 @@ function zodObjectCalls(source: string): number {
   });
 }
 
-describe("server-only mark of model.ts (5.1)", { timeout: 120_000 }, () => {
+describe("server-only mark of model.ts", { timeout: 120_000 }, () => {
   it('has `import "server-only"` as a statement of its own', () => {
     expect(hasServerOnlyMark(readModel())).toBe(true);
   });
@@ -211,7 +211,7 @@ describe("server-only mark of model.ts (5.1)", { timeout: 120_000 }, () => {
   });
 });
 
-describe("model.ts writes no model ID and has one schema (1.8, 2.8)", { timeout: 1000 }, () => {
+describe("model.ts writes no model ID and has one schema", { timeout: 1000 }, () => {
   it("has no allowlisted model ID as a string literal", () => {
     expect(modelIdLiterals(readModel())).toEqual([]);
   });
@@ -516,7 +516,7 @@ const FIXTURE_CREATIONS: readonly Finding[] = [
   { path: FIXTURE_PATH, line: 23, name: '"@ai-sdk/google"' },
 ];
 
-describe("each scan finds the forms in the fixture and leaves the others alone (7.8)", {
+describe("each scan finds the forms in the fixture and leaves the others alone", {
   timeout: 1000,
 }, () => {
   // The fixture is read with no exception applied, so a missing or empty fixture fails on the mismatch, not on a read error.
@@ -535,7 +535,7 @@ describe("each scan finds the forms in the fixture and leaves the others alone (
 
 // The first scan of the repository parses every code file through the compiler API (about 0.1 s alone), and
 // the other tests of these blocks reuse the result; the limit leaves room for a loaded machine.
-describe("provider creation is written only in model.ts (5.3)", { timeout: 5000 }, () => {
+describe("provider creation is written only in model.ts", { timeout: 5000 }, () => {
   it("calls no provider factory and loads no provider package outside model.ts", () => {
     const findings = findCreations(guardedFiles());
     expect(
@@ -590,7 +590,7 @@ describe("provider creation is written only in model.ts (5.3)", { timeout: 5000 
   });
 });
 
-describe("environment reads are in model.ts only (5.2, 6.3)", { timeout: 5000 }, () => {
+describe("environment reads are in model.ts only", { timeout: 5000 }, () => {
   it("reaches no environment object in src or scripts outside model.ts, and in instrumentation.ts none but process.env.NEXT_RUNTIME", () => {
     const findings = findReaches(reachFiles());
     expect(
@@ -619,7 +619,7 @@ describe("environment reads are in model.ts only (5.2, 6.3)", { timeout: 5000 },
   });
 });
 
-describe("the scans reach the code they are about (5.2, 5.3)", { timeout: 1000 }, () => {
+describe("the scans reach the code they are about", { timeout: 1000 }, () => {
   // Without this, a mistyped directory or extension would make the empty lists above prove nothing.
   it("scans B and C cover the code in src, scripts and tests, this file included and the fixtures left out", () => {
     const files = guardedFiles();
@@ -658,7 +658,7 @@ function reachNames(path: string, source: string): string[] {
   return reportedReaches(path, scanSource(source, "ts").reaches).map(({ name }) => name);
 }
 
-describe("instrumentation.ts may read process.env.NEXT_RUNTIME and nothing else (5.2)", {
+describe("instrumentation.ts may read process.env.NEXT_RUNTIME and nothing else", {
   timeout: 1000,
 }, () => {
   // These run on text as if it were that file, so that each form is checked whatever the file holds today.
@@ -710,7 +710,7 @@ describe("instrumentation.ts may read process.env.NEXT_RUNTIME and nothing else 
   });
 });
 
-describe("the syntax scans read code and nothing else (5.2)", { timeout: 1000 }, () => {
+describe("the syntax scans read code and nothing else", { timeout: 1000 }, () => {
   it("does not count a word in a comment or in a string", () => {
     const source = [
       "// process.env.AI_PROVIDER and const { env } = process",
@@ -858,7 +858,7 @@ function envExampleProblems(text: string): string[] {
   return problems;
 }
 
-describe(".env.example lists the five variables by name only (5.6)", { timeout: 1000 }, () => {
+describe(".env.example lists the five variables by name only", { timeout: 1000 }, () => {
   it("holds the five names with no value, no OLLAMA_BASE_URL, and an AI_MODEL description that points to the allowlist", () => {
     expect(envExampleProblems(readFileSync(join(REPO_ROOT, ENV_EXAMPLE_PATH), "utf8"))).toEqual([]);
   });
@@ -966,7 +966,7 @@ function findOllamaModelCalls(files: readonly string[]): Finding[] {
   );
 }
 
-describe("createOllamaModel is called in model.ts only (4.3)", { timeout: 5000 }, () => {
+describe("createOllamaModel is called in model.ts only", { timeout: 5000 }, () => {
   it("finds each call in the fixture by line, and leaves the import and the reference alone", () => {
     expect(findOllamaModelCalls([FIXTURE_PATH])).toEqual([
       { path: FIXTURE_PATH, line: 42, name: "createOllamaModel(" },
@@ -991,7 +991,7 @@ describe("createOllamaModel is called in model.ts only (4.3)", { timeout: 5000 }
 });
 
 const ROUTE_PATH = "src/app/api/chat/route.ts";
-/** The mise tasks of the manual scripts that call a model (`eval` is spec 007). */
+/** The mise tasks of the manual scripts that call a model (`eval` is). */
 const MANUAL_MODEL_TASKS = ["hello", "extract", "agent", "eval"] as const;
 
 /**
@@ -1045,7 +1045,7 @@ function entryImports(source: string): {
 }
 
 // Reading the four tasks starts `mise tasks ls` four times (well under a second each).
-describe("the five entries get their model from selectModelFromEnv (4.1, 4.2)", {
+describe("the five entries get their model from selectModelFromEnv", {
   timeout: 10_000,
 }, () => {
   it("finds five distinct entries: the route, and four scripts under scripts/ that exist", () => {

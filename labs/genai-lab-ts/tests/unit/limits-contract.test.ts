@@ -224,7 +224,7 @@ function duplicateLimitDeclarations(source: string, extension: "ts" | "tsx" = "t
   );
 }
 
-describe("limits.ts invariants and positive finite integers (1.1, 1.2, 1.3)", {
+describe("limits.ts invariants and positive finite integers", {
   timeout: 1000,
 }, () => {
   it("keeps every numeric limit a positive finite integer, frozen objects immutable, and defaults <= ceilings", () => {
@@ -268,7 +268,7 @@ describe("limits.ts invariants and positive finite integers (1.1, 1.2, 1.3)", {
   });
 });
 
-describe("limits.ts server-only mark (1.4, 8.7)", { timeout: 120_000 }, () => {
+describe("limits.ts server-only mark", { timeout: 120_000 }, () => {
   it('has a standalone `import "server-only";` statement', () => {
     expect(hasServerOnlyImport(readSource(LIMITS_PATH))).toBe(true);
     expect(hasServerOnlyImport("export const X = 1;")).toBe(false);
@@ -301,7 +301,7 @@ describe("limits.ts server-only mark (1.4, 8.7)", { timeout: 120_000 }, () => {
   });
 });
 
-describe("limits.ts isolation and single point of definition (1.4, 1.5, 5.5, 8.7)", {
+describe("limits.ts isolation and single point of definition", {
   timeout: 1000,
 }, () => {
   it("contains no model IDs, env/global/network refs, or node:/ai/@ai-sdk imports", () => {

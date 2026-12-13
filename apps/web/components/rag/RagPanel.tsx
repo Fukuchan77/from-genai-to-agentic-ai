@@ -19,7 +19,7 @@ import { MethodSwitches, type RagSettings, type SettingsLimits } from "./MethodS
 import { StageProgress, type StageState } from "./StageProgress";
 import { TraceView } from "./TraceView";
 
-/** The data parts `/api/rag/query` streams (plan C13, "ストリームのパート"). */
+/** The data parts `/api/rag/query` streams. */
 type RagDataParts = {
 	"rag-stage": { stage: RagStage; status: "running" | "done" | "skipped"; detail?: string };
 	"rag-trace": RetrievalTrace;
@@ -64,7 +64,7 @@ export interface RagView {
 }
 
 /**
- * Folds the newest assistant message into what the screen shows (plan C14). Stage parts share an
+ * Folds the newest assistant message into what the screen shows. Stage parts share an
  * id per stage and the trace and result have one id each, so the newest of each wins; the text is
  * the last text part (the pipeline streams one, an agent writes one per step and the last is the
  * answer) until the server's settled answer replaces it.
@@ -173,7 +173,7 @@ function statusText(options: {
 }
 
 /**
- * The RAG question screen (plan C14, Req 1.5, 1.10, 2.7, 2.8, 2.11): a question form, the method
+ * The RAG question screen: a question form, the method
  * switches, and the answer with its stages, citations and intermediate results. The server settles
  * citations (`data-rag-result`, `messageMetadata.rag`); this panel only shows them.
  */

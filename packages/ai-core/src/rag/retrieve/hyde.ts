@@ -24,7 +24,7 @@ export interface HypotheticalAnswerResult {
 }
 
 /**
- * HyDE (plan C7): asks the model for a passage that would answer the question. The caller embeds
+ * HyDE: asks the model for a passage that would answer the question. The caller embeds
  * the passage instead of the question, so the vector search compares answer-like text with
  * document text. Provider errors and aborts are rethrown unchanged.
  */

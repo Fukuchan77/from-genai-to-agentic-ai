@@ -4,7 +4,7 @@ import { generateValidated, StructuredOutputError } from "../structured";
 
 // A workflow step (ADR-9): one structured-output call, no agent loop and no `ToolLoopAgent`.
 
-/** What is known about the shopper so far (Req 6.4). `budgetYen` is `null` until they name one. */
+/** What is known about the shopper so far. `budgetYen` is `null` until they name one. */
 export interface Profile {
 	readonly interests: readonly string[];
 	readonly budgetYen: number | null;
@@ -87,7 +87,7 @@ function mergeItems(
 }
 
 /**
- * Merges newly extracted values into the profile (Req 6.4). A new budget overwrites the old one,
+ * Merges newly extracted values into the profile. A new budget overwrites the old one,
  * while a missing or `null` value keeps it. Lists append the new items after the existing ones,
  * skipping duplicates (compared after NFKC normalization, case-insensitively, so the first
  * spelling stays) and dropping the oldest items beyond `MAX_PROFILE_ITEMS`. Pure; always returns a
@@ -134,7 +134,7 @@ export interface ExtractProfileParams {
 
 /**
  * Extracts interests, budget and concerns from the conversation with a structured-output call and
- * merges them into `previous` (Req 6.4, `mergeProfile`).
+ * merges them into `previous` (`mergeProfile`).
  *
  * When the extraction fails (the output stays invalid after the regenerations), it returns
  * `previous` itself, the very same object, so the caller detects "nothing to update on screen"

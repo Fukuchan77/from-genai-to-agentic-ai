@@ -13,10 +13,10 @@ import { type GuardPolicy, guardRequest } from "@/lib/server/guard";
 import { getPlatform } from "@/lib/server/platform";
 import { getSessionRegistry } from "@/lib/server/sessions";
 
-// POST /api/requirements/sessions (plan C13, Req 5.1, 5.2): guard (413 -> 400 -> 429) -> resolve a
+// POST /api/requirements/sessions: guard (413 -> 400 -> 429) -> resolve a
 // model with structured output (400 capability-unsupported) -> personas (one structured-output
 // call; 502 output-invalid after three bad outputs) -> the first round's questions -> the interview
-// session in the shared registry (CL-11) -> JSON. The session exists only once everything has
+// session in the shared registry -> JSON. The session exists only once everything has
 // succeeded, so a failed start leaves nothing behind. The id is handed out by the server.
 
 export const dynamic = "force-dynamic";

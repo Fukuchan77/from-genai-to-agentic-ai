@@ -1,6 +1,6 @@
 import { PlatformError } from "../../errors";
 
-// Retrieval accuracy arithmetic (plan C10, Req 2.9). Pure functions over chunk IDs, so the
+// Retrieval accuracy arithmetic. Pure functions over chunk IDs, so the
 // definitions stay independent of how a retrieval method produced the list.
 
 /** The part of an `EvalQuestion` that scoring needs. */

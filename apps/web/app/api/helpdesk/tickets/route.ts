@@ -4,7 +4,7 @@ import { toErrorResponse } from "@/lib/server/errors";
 import { ticketJson } from "@/lib/server/helpdesk-json";
 import { getHelpdeskStore } from "@/lib/server/platform";
 
-// GET /api/helpdesk/tickets (plan C13, Req 2.6, 2.7): the tickets, newest first, at most 50, with an
+// GET /api/helpdesk/tickets: the tickets, newest first, at most 50, with an
 // optional `status` filter. A read of the database only: no model is called.
 
 export const dynamic = "force-dynamic";

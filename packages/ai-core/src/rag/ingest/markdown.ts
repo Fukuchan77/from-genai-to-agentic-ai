@@ -1,4 +1,4 @@
-/** One heading-delimited part of a Markdown document (plan C5, Req 1.2). */
+/** One heading-delimited part of a Markdown document. */
 export interface MarkdownSection {
 	/** Heading texts from the outermost to this section's own heading; empty before the first heading. */
 	readonly headingPath: readonly string[];

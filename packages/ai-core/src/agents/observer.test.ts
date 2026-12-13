@@ -45,7 +45,7 @@ describe("createNamedObserver", () => {
 	});
 });
 
-describe("createExternalContentLog (CL-10)", () => {
+describe("createExternalContentLog", () => {
 	it("publishes the closed set of kinds", () => {
 		expect(EXTERNAL_CONTENT_KINDS).toEqual(["arxiv-abstract", "file-content", "mcp-response"]);
 	});

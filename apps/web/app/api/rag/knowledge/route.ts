@@ -7,7 +7,7 @@ import {
 import { toErrorResponse } from "@/lib/server/errors";
 import { getKnowledgeBase, getPlatform, type Platform } from "@/lib/server/platform";
 
-// GET /api/rag/knowledge (plan C13, Req 1.1, 2.12): the state of the knowledge base, the
+// GET /api/rag/knowledge: the state of the knowledge base, the
 // embedding model, the files that can be ingested, and whether the Rerank stage can run. It calls
 // no LLM, so there is no body to guard and no rate limit; the only failures are an unreachable
 // Postgres or Ollama (503).
@@ -19,7 +19,7 @@ interface RerankAvailability {
 	reason?: "api-key-missing";
 }
 
-// `mock` always has the lexical stand-in; `local` and `live` need a Cohere key (Req 2.6).
+// `mock` always has the lexical stand-in; `local` and `live` need a Cohere key.
 function rerankAvailability(platform: Platform): RerankAvailability {
 	if (platform.mode === "mock" || platform.config.credentials.cohere) return { available: true };
 	return { available: false, reason: "api-key-missing" };

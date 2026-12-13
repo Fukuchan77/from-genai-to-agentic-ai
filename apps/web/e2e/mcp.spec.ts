@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { fillUntilEnabled } from "./support/form";
 import { jsonReply, mapEvents, mockApi, streamReply } from "./support/mock-api";
 
-// Plan C14, C19, Req 1.3, 1.10: the /mcp screen end to end. The page is rendered by the real
+// Plan C14, C19: the /mcp screen end to end. The page is rendered by the real
 // server (its initial server list is the real one); every browser call goes through `mockApi`.
 
 const MESSAGE = "許可ルートのファイルを一覧して、いちばん上のファイルの内容を教えてください。";

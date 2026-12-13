@@ -136,7 +136,7 @@ function detailOf(issue: z.core.$ZodIssue): string {
 }
 
 /**
- * Builds the text the model sees when its tool input fails validation (CL-2): which parameter is
+ * Builds the text the model sees when its tool input fails validation: which parameter is
  * wrong, what is expected, what it means and a valid example. It never repeats the received values
  * and carries no Zod dump or stack trace.
  */

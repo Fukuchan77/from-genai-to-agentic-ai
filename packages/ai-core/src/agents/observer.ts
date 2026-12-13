@@ -19,7 +19,7 @@ export function createNamedObserver(
 	return { onRunEnd: (summary) => handler({ agent, summary }) };
 }
 
-/** The kinds of external content a run can take in (003 CL-10). Judgement is 004's job. */
+/** The kinds of external content a run can take in. Judgement is 004's job. */
 export const EXTERNAL_CONTENT_KINDS = ["arxiv-abstract", "file-content", "mcp-response"] as const;
 export type ExternalContentKind = (typeof EXTERNAL_CONTENT_KINDS)[number];
 
@@ -43,8 +43,8 @@ export interface ExternalContentLog {
 }
 
 /**
- * The hook where tools report that external content entered the run (CL-10). It keeps the kind and
- * the source only; M3 does not act on it. 004 Req 4.8 reads it to judge taint.
+ * The hook where tools report that external content entered the run. It keeps the kind and
+ * the source only; M3 does not act on it. 004 reads it to judge taint.
  */
 export function createExternalContentLog(): ExternalContentLog {
 	const log: ExternalContentIngestion[] = [];

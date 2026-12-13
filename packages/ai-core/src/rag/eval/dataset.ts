@@ -2,10 +2,10 @@ import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { PlatformError, type PlatformErrorCode } from "../../errors";
 
-// The labelled question set behind the retrieval and answer-quality evaluations (plan C10,
-// Req 2.12): a question, the chunks that answer it, and a reference answer.
+// The labelled question set behind the retrieval and answer-quality evaluations:
+// a question, the chunks that answer it, and a reference answer.
 
-/** A set smaller than this cannot separate retrieval methods (Req 2.12). */
+/** A set smaller than this cannot separate retrieval methods. */
 export const MIN_EVAL_QUESTIONS = 20;
 
 const nonBlank = z.string().refine((value) => value.trim().length > 0, "must not be blank");

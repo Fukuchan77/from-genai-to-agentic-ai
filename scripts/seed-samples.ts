@@ -1,8 +1,8 @@
-// `mise run seed:samples`: seeds the sample data the M3 modules use (003 Req 2.9, C16).
+// `mise run seed:samples`: seeds the sample data the M3 modules use (003, C16).
 //
 //   node --env-file-if-exists=.env.local scripts/seed-samples.ts [--reset]
 //
-// Node strips the types and starts this file directly (CL-3: no `tsx`). The package sources import
+// Node strips the types and starts this file directly (no `tsx`). The package sources import
 // each other without file extensions, which Node does not resolve, so a resolve hook that tries
 // `.ts` and `/index.ts` is registered first and the sources are imported afterwards.
 //

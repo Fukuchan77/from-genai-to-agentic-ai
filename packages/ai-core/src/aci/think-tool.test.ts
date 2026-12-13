@@ -30,7 +30,7 @@ describe("createThinkTool", () => {
 		expect(think?.risk).toBe("read-only");
 	});
 
-	it("has a description that passes the CL-18 check", () => {
+	it("has a description that passes the ACI description check", () => {
 		const think = createThinkTool({ enabled: true });
 		if (!think) throw new Error("expected a think tool");
 

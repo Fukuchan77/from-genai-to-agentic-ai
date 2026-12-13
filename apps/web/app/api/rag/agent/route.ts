@@ -15,7 +15,7 @@ import { GuardError, toErrorResponse, toStreamErrorText } from "@/lib/server/err
 import { createConversationPolicy, guardRequest } from "@/lib/server/guard";
 import { getKnowledgeBase, getPlatform, resolveKnowledgeEmbedding } from "@/lib/server/platform";
 
-// POST /api/rag/agent (plan C9, C13, Req 1.9-1.11): the same shape as /api/agent/tools, with one
+// POST /api/rag/agent: the same shape as /api/agent/tools, with one
 // tool, `searchKnowledgeBase`. The agent decides whether, what and how often to search; "did it
 // search" and the citations come from the run record, not from the agent's own account.
 

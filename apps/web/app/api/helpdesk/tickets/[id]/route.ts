@@ -2,7 +2,7 @@ import { toErrorResponse, toNotFoundResponse } from "@/lib/server/errors";
 import { revisionJson, ticketJson } from "@/lib/server/helpdesk-json";
 import { getHelpdeskStore } from "@/lib/server/platform";
 
-// GET /api/helpdesk/tickets/[id] (plan C13, Req 2.3, 2.6, 2.7): the ticket and every revision of its
+// GET /api/helpdesk/tickets/[id]: the ticket and every revision of its
 // plan with the diff of each replan. An id that is not a ticket id cannot exist, so it is a 404 like
 // an unknown one, and it never reaches the database.
 

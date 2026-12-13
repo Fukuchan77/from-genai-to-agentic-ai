@@ -1,4 +1,4 @@
-// Capability observation (plan C16, Req 1.12): how a real local model behaves when the same
+// Capability observation: how a real local model behaves when the same
 // question is answered with one high-level tool (`findAndReadFiles`) versus a low-level
 // combination (`searchFiles` + `readFile`) over the same sample workspace. It runs only under
 // `mise run test:local`; elsewhere `describeLocal` reports it as skipped with the reason.

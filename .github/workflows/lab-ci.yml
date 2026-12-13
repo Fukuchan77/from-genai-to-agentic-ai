@@ -1,4 +1,4 @@
-# CI of labs/genai-lab-ts (spec 017 C1, hub ADR-0014). The lab was a repository of its own; this is its
+# CI of labs/genai-lab-ts (C1, hub ADR-0014). The lab was a repository of its own; this is its
 # ci.yml, moved to the repository root because GitHub only reads workflows from there. The steps are the
 # lab's own, run inside labs/genai-lab-ts (defaults.run.working-directory and the mise-action input).
 # Tests under labs/genai-lab-ts/tests/unit/ read this file (hooks-config.test.ts), so a change here is

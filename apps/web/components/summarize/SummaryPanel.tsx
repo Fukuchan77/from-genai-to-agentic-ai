@@ -32,7 +32,7 @@ export interface SummaryView {
 /**
  * Reduces the newest assistant message to what the screen shows. Each attempt writes under its own
  * part id (`summary-<attempt>`); a `data-summary-restart` makes the later attempt the active one,
- * so whatever the discarded attempt streamed is never shown (Req 4.4, 4.5).
+ * so whatever the discarded attempt streamed is never shown.
  */
 export function selectSummaryView(messages: readonly SummaryMessage[]): SummaryView {
 	const message = messages.findLast((candidate) => candidate.role === "assistant");
@@ -101,7 +101,7 @@ function statusText(options: {
 }
 
 /**
- * The summarize screen (plan C17). `useChat` receives the data parts; the request body is the
+ * The summarize screen. `useChat` receives the data parts; the request body is the
  * strict `{ id, input, modelId }` of `summarizeRequestSchema`, not a message list.
  */
 export function SummaryPanel({ models, defaultModelId }: SummaryPanelProps) {

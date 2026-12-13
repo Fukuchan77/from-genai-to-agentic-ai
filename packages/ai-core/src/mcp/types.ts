@@ -1,7 +1,7 @@
 import type { FatalErrorCode } from "../aci/fatal";
 import type { ToolRisk } from "../aci/types";
 
-/** Names a caller of `McpRegistry.toolsFor`, so each agent gets its own allow-list (Req 1.8). */
+/** Names a caller of `McpRegistry.toolsFor`, so each agent gets its own allow-list. */
 export type AgentId = string;
 
 /** Server ID → the tool names an agent may load from that server. */
@@ -28,18 +28,18 @@ export interface McpServerConfig {
 	/** The tool names that may be loaded from this server. Empty loads nothing. */
 	readonly allow: readonly string[];
 	/**
-	 * Tool name → description in the CL-18 form. It replaces the server's own description, which does
-	 * not follow that form (CL-25). Only repository code sets it.
+	 * Tool name → description in the ACI description form. It replaces the server's own description, which does
+	 * not follow that form. Only repository code sets it.
 	 */
 	readonly descriptions?: Readonly<Record<string, string>> | undefined;
 	/**
 	 * Whether `_meta["agentic-ai/error"]` in a tool result can end the run. Only the platform's own
-	 * server sets it (CL-24).
+	 * server sets it.
 	 */
 	readonly trustErrorMeta: boolean;
 	/**
 	 * What the learner reads when a tool of this server ends the run, by error code. The client builds
-	 * it from this configuration, never from the server's text (CL-24); a code without an entry gets a
+	 * it from this configuration, never from the server's text; a code without an entry gets a
 	 * generic sentence that names the server.
 	 */
 	/**

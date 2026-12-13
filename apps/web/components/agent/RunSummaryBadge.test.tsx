@@ -15,7 +15,7 @@ const RUN: AgentRunSummary = {
 };
 
 describe("RunSummaryBadge", () => {
-	it("shows stop reason, steps, tokens, elapsed time and the called tools in order (Req 5.6, 6.2)", () => {
+	it("shows stop reason, steps, tokens, elapsed time and the called tools in order", () => {
 		render(<RunSummaryBadge run={RUN} />);
 
 		expect(screen.getByText("完了")).toBeTruthy();

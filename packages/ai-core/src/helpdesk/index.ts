@@ -1,4 +1,4 @@
-// Public API of `@platform/ai-core/helpdesk` (plan C10). Server-only: it pulls in the agent runtime
+// Public API of `@platform/ai-core/helpdesk`. Server-only: it pulls in the agent runtime
 // (`run.ts`) and the database layer (`ticket-store.ts`, `seed.ts`).
 export { CREDENTIAL_KINDS, type CredentialKind, detectCredentialShapes } from "./credentials";
 export {

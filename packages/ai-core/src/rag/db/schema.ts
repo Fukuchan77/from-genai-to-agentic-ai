@@ -68,7 +68,7 @@ export const ragChunks = pgTable(
 
 /** Status of a help-desk ticket; a ticket only moves from `open` to one of the other two. */
 export const HELPDESK_TICKET_STATUSES = ["open", "resolved", "escalated"] as const;
-/** Why an `open` ticket stopped running (003 CL-14). */
+/** Why an `open` ticket stopped running. */
 export const HELPDESK_STOPPED_REASONS = ["step-limit", "aborted"] as const;
 
 // 0002_helpdesk.sql. Timestamps are set by the application's Clock, so there is no default.
@@ -108,7 +108,7 @@ export const helpdeskPlanRevisions = pgTable(
 );
 
 // 0003_marketing.sql. The id pattern is the key that recommendations are checked against (003
-// CL-15), so it is a database CHECK as well as a seed convention.
+// so it is a database CHECK as well as a seed convention.
 export const marketingProducts = pgTable(
 	"marketing_products",
 	{

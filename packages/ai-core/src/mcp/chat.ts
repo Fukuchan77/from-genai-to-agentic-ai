@@ -13,7 +13,7 @@ export const MCP_CHAT_INSTRUCTIONS = [
 	"- ファイルの書き込みや削除はできません。頼まれたときは、できないことを伝えます。",
 ].join("\n");
 
-/** What each compared run is asked to do (Req 1.12). Both runs get the same sentence. */
+/** What each compared run is asked to do. Both runs get the same sentence. */
 export const MCP_COMPARE_TASKS: Readonly<Record<McpCompareTaskId, string>> = Object.freeze({
 	"list-and-read":
 		"許可ルートの中から「README」を含むファイルを探して、その内容を読み、要点を 1 文で答えてください。",

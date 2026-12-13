@@ -6,7 +6,7 @@ gitleaks git --staged --redact
 mise run check:model-ids
 
 # labs/genai-lab-ts is its own pnpm root and the root Biome config skips `labs`, so its staged files
-# get the lab's own Biome and model-ID checks (spec 007 R6). A lab without installed dependencies fails
+# get the lab's own Biome and model-ID checks. A lab without installed dependencies fails
 # here on purpose, as the lab's own hook did: a check that cannot run must not pass.
 if git diff --cached --name-only --diff-filter=ACMR | grep -q '^labs/genai-lab-ts/'; then
 	(cd labs/genai-lab-ts && pnpm exec biome check . && node scripts/check-model-ids.mjs)

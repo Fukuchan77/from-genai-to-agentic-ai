@@ -16,8 +16,7 @@ import { createOllamaModel } from "@/lib/ai/ollama";
 import { resolveTool, runCommand } from "./helpers/sandbox";
 
 /**
- * Contract of `src/lib/ai/extract-task.ts` that a behavior test cannot show (spec 004, 1.1, 1.3, 1.9,
- * 2.9, 5.5): the compile-time shape of the settings, the imports of the module, the `server-only` mark,
+ * Contract of `src/lib/ai/extract-task.ts` that a behavior test cannot show: the compile-time shape of the settings, the imports of the module, the `server-only` mark,
  * the type of a task and the use of `Output.object`. The `@ts-expect-error` lines are checked by
  * `mise run typecheck`, which is part of `mise run verify`: a directive that is no longer needed is
  * itself a type error.
@@ -49,8 +48,8 @@ function model(): MockLanguageModelV4 {
   });
 }
 
-describe("types of the settings and the model (1.1, 1.2, 1.3)", { timeout: 1000 }, () => {
-  it("rejects keys that are not settings at compile time (1.3)", () => {
+describe("types of the settings and the model", { timeout: 1000 }, () => {
+  it("rejects keys that are not settings at compile time", () => {
     const mock = model();
 
     // The calls are never run: each directive covers one line with one extra key, so no other type
@@ -72,7 +71,7 @@ describe("types of the settings and the model (1.1, 1.2, 1.3)", { timeout: 1000 
     expect(rejects).toHaveLength(5);
   });
 
-  it("requires text and referenceDate at compile time (1.3)", () => {
+  it("requires text and referenceDate at compile time", () => {
     const mock = model();
 
     // The calls are never run: the type error is the check.
@@ -86,14 +85,14 @@ describe("types of the settings and the model (1.1, 1.2, 1.3)", { timeout: 1000 
     expect(rejects).toHaveLength(2);
   });
 
-  it("accepts a call that leaves maxRetries out (1.2)", async () => {
+  it("accepts a call that leaves maxRetries out", async () => {
     // No directive here: if maxRetries became required, `mise run typecheck` fails on this line.
     const result = await extractTask(model(), { text: "t", referenceDate: "2026-12-04" });
 
     expect(result.task.priority).toBe("low");
   });
 
-  it("takes a model object, not a string model ID, at compile time (1.1, 1.3)", () => {
+  it("takes a model object, not a string model ID, at compile time", () => {
     // The call is never run: a string would make the SDK build an AI Gateway model, which needs the
     // network and a key. The text is not shaped like a model ID, so check:model-ids does not match it.
     const rejects = () =>
@@ -104,7 +103,7 @@ describe("types of the settings and the model (1.1, 1.2, 1.3)", { timeout: 1000 
   });
 });
 
-describe("imports of extract-task.ts (1.1)", () => {
+describe("imports of extract-task.ts", () => {
   /** Specifiers of `import ... from "x"`, `import "x"`, `export ... from "x"`, `import("x")` and `require("x")`. */
   function importedSpecifiers(): string[] {
     const source = readSource();
@@ -138,7 +137,7 @@ describe("imports of extract-task.ts (1.1)", () => {
   });
 });
 
-describe("server-only mark (1.9)", { timeout: 120_000 }, () => {
+describe("server-only mark", { timeout: 120_000 }, () => {
   it("imports server-only itself, not only through ./basics.ts", () => {
     // ./basics.ts imports server-only too, so the child-process runs below would still fail if this
     // module dropped its own mark. The source check closes that gap.
@@ -175,7 +174,7 @@ describe("server-only mark (1.9)", { timeout: 120_000 }, () => {
   });
 });
 
-describe("the type of a task comes from the schema (2.9)", () => {
+describe("the type of a task comes from the schema", () => {
   it("makes Task the inferred type of TASK_SCHEMA, with the three fields of the requirement", () => {
     expectTypeOf<Task>().toEqualTypeOf<z.infer<typeof TASK_SCHEMA>>();
     expectTypeOf<Task>().toEqualTypeOf<{
@@ -202,7 +201,7 @@ describe("the type of a task comes from the schema (2.9)", () => {
   });
 });
 
-describe("structured output goes through Output.object (5.5)", () => {
+describe("structured output goes through Output.object", () => {
   it("passes Output.object({ schema: TASK_SCHEMA }) as the output of generateText", () => {
     const source = readSource();
 
@@ -220,7 +219,7 @@ function readSupportsStructuredOutputs(model: ModelObject): unknown {
   return "supportsStructuredOutputs" in model ? model.supportsStructuredOutputs : undefined;
 }
 
-describe("the Ollama model sends the JSON schema (6.1, 9.4)", { timeout: 1000 }, () => {
+describe("the Ollama model sends the JSON schema", { timeout: 1000 }, () => {
   it("has supportsStructuredOutputs set to true, so that responseFormat reaches Ollama with its schema", () => {
     // Only creates the model object: nothing is sent, so the test stays offline (ADR 4-7). Without the
     // flag the provider keeps its default (false), drops the schema and warns.

@@ -1,6 +1,6 @@
 import type { PlanRevision, Ticket } from "@platform/ai-core/helpdesk";
 
-// The JSON the help-desk read endpoints send (plan C13). Each field is copied by name, with dates as
+// The JSON the help-desk read endpoints send. Each field is copied by name, with dates as
 // ISO strings and a field present only when it applies, so the response is the same shape whatever
 // the store returns.
 

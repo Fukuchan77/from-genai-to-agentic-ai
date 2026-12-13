@@ -1,4 +1,4 @@
-// Public API of `@platform/ai-core/models` (plan C5, C6).
+// Public API of `@platform/ai-core/models`.
 // Client components may import only the types below with `import type` (they come from
 // `types.ts` and `gateway.ts` interfaces and contain no Zod); every value export is server-only,
 // because the gateway pulls in the provider SDKs, the mock runtime and `node:*` modules.

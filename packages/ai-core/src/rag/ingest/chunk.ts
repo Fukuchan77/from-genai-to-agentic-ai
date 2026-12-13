@@ -21,7 +21,7 @@ export interface LoadedPdfDocument extends LoadedDocumentBase {
 	readonly pages: readonly string[];
 }
 
-/** A document read from disk, before chunking (plan C5). */
+/** A document read from disk, before chunking. */
 export type LoadedDocument = LoadedMarkdownDocument | LoadedPdfDocument;
 
 export interface Chunk {

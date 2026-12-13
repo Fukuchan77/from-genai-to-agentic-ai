@@ -48,7 +48,7 @@ function deepFreeze<Value>(value: Value): Value {
   return value;
 }
 
-describe("scoreTask: the result (1.1)", PER_TEST_TIMEOUT, () => {
+describe("scoreTask: the result", PER_TEST_TIMEOUT, () => {
   it("names the three rules in a fixed order", () => {
     expect(RULE_NAMES).toEqual(["priority-match", "due-date-match", "title-words"]);
   });
@@ -80,7 +80,7 @@ describe("scoreTask: the result (1.1)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("scoreTask: the priority rule (1.2)", PER_TEST_TIMEOUT, () => {
+describe("scoreTask: the priority rule", PER_TEST_TIMEOUT, () => {
   it.each(["low", "medium", "high"] as const)("passes the expected priority %s", (priority) => {
     const scored = scoreTask(task({ priority }), evalCase({ priority }));
 
@@ -111,7 +111,7 @@ describe("scoreTask: the priority rule (1.2)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("scoreTask: the due date rule (1.3, 1.4)", PER_TEST_TIMEOUT, () => {
+describe("scoreTask: the due date rule", PER_TEST_TIMEOUT, () => {
   it.each([
     { name: "the same date", expected: "2026-12-11", actual: "2026-12-11", passed: true },
     { name: "no date on both sides", expected: null, actual: null, passed: true },
@@ -130,7 +130,7 @@ describe("scoreTask: the due date rule (1.3, 1.4)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("scoreTask: the title rule (1.5, 1.6)", PER_TEST_TIMEOUT, () => {
+describe("scoreTask: the title rule", PER_TEST_TIMEOUT, () => {
   function titleRule(title: string, titleWords: readonly string[]) {
     return ruleOf(scoreTask(task({ title }), evalCase({ titleWords })), "title-words");
   }
@@ -171,7 +171,7 @@ describe("scoreTask: the title rule (1.5, 1.6)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("scoreTask: the verdict of the case (1.7)", PER_TEST_TIMEOUT, () => {
+describe("scoreTask: the verdict of the case", PER_TEST_TIMEOUT, () => {
   // The all-pass verdict is in "the result". Here exactly one rule fails and the other two pass.
   it.each([
     { rule: "priority-match", wrong: { priority: "low" }, rules: [false, true, true] },
@@ -185,7 +185,7 @@ describe("scoreTask: the verdict of the case (1.7)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("scoreTask: the same result and untouched inputs (1.8)", PER_TEST_TIMEOUT, () => {
+describe("scoreTask: the same result and untouched inputs", PER_TEST_TIMEOUT, () => {
   it("returns the same result for the same input", () => {
     const input = task({ title: "Send the QUOTE" });
     const against = evalCase();
@@ -205,7 +205,7 @@ describe("scoreTask: the same result and untouched inputs (1.8)", PER_TEST_TIMEO
   });
 });
 
-describe("scoreTask: no title, word or sentence in the result (1.9, 9.5)", PER_TEST_TIMEOUT, () => {
+describe("scoreTask: no title, word or sentence in the result", PER_TEST_TIMEOUT, () => {
   // One marker per thing that may not be copied: the title, the sentence, a word found and a word missed.
   const TITLE_MARKER = "TITLE-MARKER-3b7a";
   const TEXT_MARKER = "TEXT-MARKER-91cd";

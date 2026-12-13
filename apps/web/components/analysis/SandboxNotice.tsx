@@ -6,7 +6,7 @@ export type SandboxStatus =
 	| { readonly kind: "e2b" | "docker" | "mock" }
 	| { readonly kind: "disabled"; readonly reason: string; readonly guidance: string };
 
-/** The body of `GET /api/analysis/status` (plan C13). */
+/** The body of `GET /api/analysis/status`. */
 export interface AnalysisStatusResponse {
 	readonly sandbox: SandboxStatus;
 	readonly upload: UploadLimits;
@@ -19,9 +19,9 @@ const kindLabels = {
 } as const;
 
 /**
- * Says which sandbox runs the generated code, or why the analysis is disabled and what to set up
- * (Req 3.8). The reason and the guidance come from the server as they are: no setting name is
- * written in client code (plan C16, checked by the client bundle scan).
+ * Says which sandbox runs the generated code, or why the analysis is disabled and what to set up.
+ *The reason and the guidance come from the server as they are: no setting name is
+ * written in client code.
  */
 export function SandboxNotice({ sandbox }: { readonly sandbox: SandboxStatus }) {
 	if (sandbox.kind === "disabled") {

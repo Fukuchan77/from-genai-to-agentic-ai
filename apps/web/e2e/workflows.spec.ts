@@ -7,7 +7,7 @@ function alerts(page: Page) {
 	return page.getByRole("alert").filter({ hasText: /\S/ });
 }
 
-// Plan C14, C19, Req 3.9, 4.1: the /workflows screen against the generated Evaluator-Optimizer run
+// Plan C14, C19: the /workflows screen against the generated Evaluator-Optimizer run
 // (`mise run e2e:fixtures`). The run in the fixture misses the pass score, so the screen has to
 // show the history and say plainly that the criterion was not met.
 

@@ -74,7 +74,7 @@ export interface SinglePathResult {
 }
 
 /**
- * Single-Path Plan Generator (Req 4.4): one ordered plan, run step by step. Each step sees the
+ * Single-Path Plan Generator: one ordered plan, run step by step. Each step sees the
  * results of the steps before it. A failing step ends the run; nothing after it runs.
  */
 export async function planSinglePath(params: SinglePathParams): Promise<SinglePathResult> {

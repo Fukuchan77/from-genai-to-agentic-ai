@@ -1,4 +1,4 @@
-// Public API of the retrieval area (plan C7); re-exported from `@platform/ai-core/rag`.
+// Public API of the retrieval area; re-exported from `@platform/ai-core/rag`.
 
 export type { HypotheticalAnswerParams, HypotheticalAnswerResult } from "./hyde";
 export { generateHypotheticalAnswer } from "./hyde";

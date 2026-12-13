@@ -101,11 +101,11 @@ function auditIgnoreProblems(yaml: string): string[] {
 }
 
 describe("security task configuration", { timeout: 120_000 }, () => {
-  it("runs security:osv then security:audit, in that order and nothing else (4.1)", () => {
+  it("runs security:osv then security:audit, in that order and nothing else", () => {
     expect(taskRun("security").map(referencedTask)).toEqual(["security:osv", "security:audit"]);
   });
 
-  it("fails on high advisories and does not hide registry errors (4.2, 4.4)", () => {
+  it("fails on high advisories and does not hide registry errors", () => {
     const command = commandOf("security:audit");
     expect(command).toContain("pnpm audit");
     expect(command).toContain("--audit-level=high");
@@ -116,7 +116,7 @@ describe("security task configuration", { timeout: 120_000 }, () => {
     expect(command).not.toContain(";");
   });
 
-  it("scans pnpm-lock.yaml with osv-scanner and cannot turn a failure into success (4.3)", () => {
+  it("scans pnpm-lock.yaml with osv-scanner and cannot turn a failure into success", () => {
     const command = commandOf("security:osv");
     expect(command).toMatch(/^osv-scanner\s+scan\s+source\b/);
     expect(command).toContain("--lockfile=pnpm-lock.yaml");
@@ -124,7 +124,7 @@ describe("security task configuration", { timeout: 120_000 }, () => {
     expect(command).not.toContain(";");
   });
 
-  describe("recording an exclusion (4.5)", () => {
+  describe("recording an exclusion", () => {
     const GOOD_OSV = [
       "[[IgnoredVulns]]",
       'id = "GHSA-aaaa-bbbb-cccc"',
@@ -235,7 +235,7 @@ function descriptionOf(name: string): string {
 }
 
 describe("auxiliary tasks", { timeout: 120_000 }, () => {
-  it("runtime prints the seven tool versions, in order, and compares none of them (5.1, 5.2)", () => {
+  it("runtime prints the seven tool versions, in order, and compares none of them", () => {
     const commands = commandsOf("runtime");
     // Compare only the program and its first argument, so the next check can tell a changed command
     // apart from a wrapped one (a pipe, a comparison, a masked exit code).
@@ -254,7 +254,7 @@ describe("auxiliary tasks", { timeout: 120_000 }, () => {
     }
   });
 
-  it("outdated lists tool updates, then npm updates, and writes nothing (5.3, 5.4)", () => {
+  it("outdated lists tool updates, then npm updates, and writes nothing", () => {
     const commands = commandsOf("outdated");
     expect(commands).toEqual(["mise outdated", "pnpm outdated"]);
     const writers = new Set([
@@ -278,13 +278,13 @@ describe("auxiliary tasks", { timeout: 120_000 }, () => {
     }
   });
 
-  it("outdated says in its description that pnpm outdated exits 1 when there are candidates (5.3)", () => {
+  it("outdated says in its description that pnpm outdated exits 1 when there are candidates", () => {
     const description = descriptionOf("outdated");
     expect(description).toMatch(/exit/i);
     expect(description).toMatch(/\b1\b/);
   });
 
-  it("setup installs from the lockfile, installs the browser, then registers the hooks (13.3)", () => {
+  it("setup installs from the lockfile, installs the browser, then registers the hooks", () => {
     expect(commandsOf("setup")).toEqual([
       "pnpm install --frozen-lockfile",
       "pnpm exec playwright install chromium webkit",
@@ -292,7 +292,7 @@ describe("auxiliary tasks", { timeout: 120_000 }, () => {
     ]);
   });
 
-  it("keeps all three out of verify, which must stay offline (3.6)", () => {
+  it("keeps all three out of verify, which must stay offline", () => {
     const reached = tasksReachedByVerify();
     for (const name of ["runtime", "outdated", "setup"]) {
       expect(reached.has(name), `${name} must not be reachable from verify`).toBe(false);
@@ -362,11 +362,11 @@ function jobsOf(config: HookConfig, hook: string): HookJob[] {
 }
 
 describe("git hooks configuration", { timeout: 120_000 }, () => {
-  it("asserts that lefthook is installed, so a missing lefthook fails the hook (7.7)", () => {
+  it("asserts that lefthook is installed, so a missing lefthook fails the hook", () => {
     expect(hookConfig().assertInstalled).toBe(true);
   });
 
-  it("runs four pre-commit jobs in parallel (7.2)", () => {
+  it("runs four pre-commit jobs in parallel", () => {
     const config = hookConfig();
     expect(config.hooks["pre-commit"]?.parallel).toBe(true);
     expect(jobsOf(config, "pre-commit").map((job) => job.name)).toEqual([
@@ -377,26 +377,26 @@ describe("git hooks configuration", { timeout: 120_000 }, () => {
     ]);
   });
 
-  it("checks the staged files with Biome without failing on files it does not handle (7.2)", () => {
+  it("checks the staged files with Biome without failing on files it does not handle", () => {
     const biome = jobsOf(hookConfig(), "pre-commit").find((job) => job.name === "biome");
     expect(biome?.run).toBe(
       "pnpm exec biome check --staged --no-errors-on-unmatched --files-ignore-unknown=true",
     );
   });
 
-  it("runs the whole type check and the model-ID check through mise, not on a file glob (7.2, 7.8)", () => {
+  it("runs the whole type check and the model-ID check through mise, not on a file glob", () => {
     const jobs = jobsOf(hookConfig(), "pre-commit");
     expect(jobs.find((job) => job.name === "typecheck")?.run).toBe("mise run typecheck");
     expect(jobs.find((job) => job.name === "model-ids")?.run).toBe("mise run check:model-ids");
   });
 
-  it("has a commit-msg job that runs the Conventional Commits check on the message file (7.4)", () => {
+  it("has a commit-msg job that runs the Conventional Commits check on the message file", () => {
     expect(jobsOf(hookConfig(), "commit-msg")).toEqual([
       { name: "conventional", run: "node scripts/check-commit-msg.mjs {1}" },
     ]);
   });
 
-  it("runs pre-push one job after another, cheapest first, stopping at the first failure (7.5, 7.6)", () => {
+  it("runs pre-push one job after another, cheapest first, stopping at the first failure", () => {
     const config = hookConfig();
     expect(config.hooks["pre-push"]?.piped).toBe(true);
     expect(jobsOf(config, "pre-push")).toEqual([
@@ -407,7 +407,7 @@ describe("git hooks configuration", { timeout: 120_000 }, () => {
     ]);
   });
 
-  it("only refers to mise tasks that exist (7.8)", () => {
+  it("only refers to mise tasks that exist", () => {
     const config = hookConfig();
     const referenced = Object.values(config.hooks)
       .flatMap((hook) => hook.jobs)
@@ -421,7 +421,7 @@ describe("git hooks configuration", { timeout: 120_000 }, () => {
     }
   });
 
-  it("gives the secrets job the same flags as the check:secrets task, plus --staged (7.8, 8.5)", () => {
+  it("gives the secrets job the same flags as the check:secrets task, plus --staged", () => {
     const secrets = jobsOf(hookConfig(), "pre-commit").find((job) => job.name === "secrets");
     expect(secrets?.run).toBeDefined();
     const flags = (secrets?.run ?? "").split(/\s+/);
@@ -434,7 +434,7 @@ describe("git hooks configuration", { timeout: 120_000 }, () => {
     expect(task).toContain("--ignore-gitleaks-allow");
   });
 
-  it("uses the same audit threshold in the hook as in the security task (7.8)", () => {
+  it("uses the same audit threshold in the hook as in the security task", () => {
     // The hook calls the mise task, so the threshold can only live in one place.
     expect(commandOf("security:audit")).toContain("--audit-level=high");
     const pnpmAudit = jobsOf(hookConfig(), "pre-push").find((job) => job.name === "pnpm-audit");
@@ -485,7 +485,7 @@ describe("running the hooks in a temporary repository", { timeout: 120_000 }, ()
     writeFileSync(hookPath, hook.replaceAll(lefthook, join(dir, "no-such-lefthook")));
   }
 
-  it("registers the three hook files with lefthook install (7.1)", () => {
+  it("registers the three hook files with lefthook install", () => {
     const dir = createTempGitRepo();
     // The real configuration, as it is, so a missing hook section would show here.
     copyFileSync(join(REPO_ROOT, "lefthook.yml"), join(dir, "lefthook.yml"));
@@ -497,12 +497,12 @@ describe("running the hooks in a temporary repository", { timeout: 120_000 }, ()
     }
   });
 
-  it("control: with the tools on PATH the same staged file passes (7.3, 7.7)", () => {
+  it("control: with the tools on PATH the same staged file passes", () => {
     const dir = repoWithHook();
     expectGateSuccess(runPreCommitHook(dir, isolatedEnv()));
   });
 
-  it("fails, naming gitleaks, when the job's tool is not on PATH (7.7)", () => {
+  it("fails, naming gitleaks, when the job's tool is not on PATH", () => {
     const dir = repoWithHook();
     // pathDirs [] leaves only /usr/bin:/bin. lefthook itself is still found through the absolute path
     // that `lefthook install` wrote into the hook, so it is the job's tool that is missing.
@@ -511,7 +511,7 @@ describe("running the hooks in a temporary repository", { timeout: 120_000 }, ()
     expect(result.status, "lefthook turns the job's 127 into 1").toBe(1);
   });
 
-  it("fails with a clear message when lefthook itself cannot be found (7.7)", () => {
+  it("fails with a clear message when lefthook itself cannot be found", () => {
     const dir = repoWithHook();
     breakEmbeddedLefthookPath(dir);
     const result = runPreCommitHook(dir, isolatedEnv({ pathDirs: [] }));
@@ -519,7 +519,7 @@ describe("running the hooks in a temporary repository", { timeout: 120_000 }, ()
     expect(result.status).toBe(1);
   });
 
-  it("control: without the assertion, the same missing lefthook passes silently (7.7)", () => {
+  it("control: without the assertion, the same missing lefthook passes silently", () => {
     const dir = repoWithHook({ assertInstalled: false });
     breakEmbeddedLefthookPath(dir);
     expectGateSuccess(runPreCommitHook(dir, isolatedEnv({ pathDirs: [] })));
@@ -558,7 +558,7 @@ function runSteps(block: string): string[] {
 }
 
 describe("CI workflow", { timeout: 120_000 }, () => {
-  it("runs on push to main and exp/**, when ci.yml calls it for a pull request, and by hand (10.1, 10.3)", () => {
+  it("runs on push to main and exp/**, when ci.yml calls it for a pull request, and by hand", () => {
     const text = ciText();
     expect(text).toMatch(/^ {2}push:\s*\n {4}branches:\s*\[main, "exp\/\*\*"\]/m);
     // Pull requests reach this file through the root ci.yml (`lab` job), so the lab result sits under
@@ -569,7 +569,7 @@ describe("CI workflow", { timeout: 120_000 }, () => {
     expect(text).toMatch(/^ {2}workflow_dispatch:\s*$/m);
   });
 
-  it("grants nothing at the top and only `contents: read` to each job (10.9)", () => {
+  it("grants nothing at the top and only `contents: read` to each job", () => {
     const text = ciText();
     expect(text).toMatch(/^permissions: \{\}\s*$/m);
     expect(jobBlock(text, "verify"), "verify needs its own permissions").toMatch(
@@ -577,7 +577,7 @@ describe("CI workflow", { timeout: 120_000 }, () => {
     );
   });
 
-  it("runs verify and security in the required verify job (10.1)", () => {
+  it("runs verify and security in the required verify job", () => {
     const steps = runSteps(jobBlock(ciText(), "verify"));
     expect(steps).toContain("mise run verify");
     expect(steps).toContain("mise run security");
@@ -585,7 +585,7 @@ describe("CI workflow", { timeout: 120_000 }, () => {
 
   // Spec 003, 8.5 (ADR 1-8): the E2E specs without `@smoke` run in the required verify job, once,
   // after the network checks and before the check that no tracked file changed.
-  it("runs e2e:all once in the verify job, after security and before the git status check (8.5)", () => {
+  it("runs e2e:all once in the verify job, after security and before the git status check", () => {
     const steps = runSteps(jobBlock(ciText(), "verify"));
     const e2eAll = steps.indexOf("mise run e2e:all");
     const security = steps.indexOf("mise run security");
@@ -618,11 +618,11 @@ describe("CI workflow", { timeout: 120_000 }, () => {
     expect(text).not.toContain("continue-on-error");
   });
 
-  it("checks out the full history in the verify job, for the history scan (10.6)", () => {
+  it("checks out the full history in the verify job, for the history scan", () => {
     expect(jobBlock(ciText(), "verify")).toMatch(/^ {10}fetch-depth: 0\s*$/m);
   });
 
-  it("installs only from the lockfile, in the CI job (10.7)", () => {
+  it("installs only from the lockfile, in the CI job", () => {
     const text = ciText();
     const installs = [...text.matchAll(/pnpm install\b.*$/gm)].map((match) => match[0]);
     expect(installs.length, "the verify job installs dependencies").toBeGreaterThanOrEqual(1);
@@ -648,14 +648,14 @@ describe("daily security workflow", { timeout: 120_000 }, () => {
     expect(existsSync(DAILY_PATH), "security-daily.yml is missing").toBe(true);
   });
 
-  it("runs every day on a schedule, and by hand (10.5)", () => {
+  it("runs every day on a schedule, and by hand", () => {
     const text = readFileSync(DAILY_PATH, "utf8");
     // `* * *` after the time: every day of the month, every month, every weekday.
     expect(text).toMatch(/^ {2}schedule:\s*\n {4}- cron: "\d+ \d+ \* \* \*"\s*$/m);
     expect(text).toMatch(/^ {2}workflow_dispatch:\s*$/m);
   });
 
-  it("runs the security task and nothing that writes to the repository (10.5)", () => {
+  it("runs the security task and nothing that writes to the repository", () => {
     const steps = runSteps(jobBlock(readFileSync(DAILY_PATH, "utf8"), "security"));
     expect(steps).toContain("mise run security");
     for (const step of steps) {
@@ -665,13 +665,13 @@ describe("daily security workflow", { timeout: 120_000 }, () => {
     }
   });
 
-  it("grants nothing at the top and contents: read to its job (10.9)", () => {
+  it("grants nothing at the top and contents: read to its job", () => {
     const text = readFileSync(DAILY_PATH, "utf8");
     expect(text).toMatch(/^permissions: \{\}\s*$/m);
     expect(jobBlock(text, "security")).toMatch(/^ {4}permissions:\s*\n {6}contents: read\s*$/m);
   });
 
-  it("does not keep the checkout's credentials on disk, since the scan needs none (10.9)", () => {
+  it("does not keep the checkout's credentials on disk, since the scan needs none", () => {
     expect(jobBlock(readFileSync(DAILY_PATH, "utf8"), "security")).toMatch(
       /^ {10}persist-credentials: false\s*$/m,
     );

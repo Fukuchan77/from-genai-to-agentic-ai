@@ -1,4 +1,4 @@
-// Public API of `@platform/ai-core/analysis` (plan C7). The sandbox is reached through the
+// Public API of `@platform/ai-core/analysis`. The sandbox is reached through the
 // `SandboxSession` port only; the providers live in `@platform/ai-core/sandbox`.
 export {
 	ANALYSIS_INSTRUCTIONS,

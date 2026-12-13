@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Spec 001 Req 3.12(d): the app has no authentication, so every way of starting it listens on
+// The app has no authentication, so every way of starting it listens on
 // 127.0.0.1 except the explicit `dev:lan` opt-in. Removing `-H 127.0.0.1` from a script or from the
 // E2E server command fails here instead of silently exposing the API to the LAN (security review
 // 2026-12-10 #3; the Playwright server was the one the first fix missed).
@@ -15,7 +15,7 @@ const scripts = (
 ).scripts;
 const playwrightConfig = readFileSync(join(WEB_ROOT, "playwright.config.ts"), "utf8");
 
-describe("launch contract (Req 3.12(d))", () => {
+describe("launch contract (.12(d))", () => {
 	it.each(["dev", "start"])("pins `%s` to 127.0.0.1", (name) => {
 		expect(scripts[name]).toMatch(/(?:^|\s)-H 127\.0\.0\.1(?:\s|$)/u);
 	});

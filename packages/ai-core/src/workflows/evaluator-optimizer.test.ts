@@ -97,7 +97,7 @@ describe("evaluateAndOptimize", () => {
 		expect(result).toMatchObject({ passed: false, final: "draft-2", bestIteration: 2 });
 	});
 
-	it("returns the earliest iteration among tied best scores (CL-4)", async () => {
+	it("returns the earliest iteration among tied best scores", async () => {
 		const result = await evaluateAndOptimize({
 			task: "t",
 			generate: generator().generate,

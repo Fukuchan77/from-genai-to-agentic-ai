@@ -18,7 +18,7 @@ function configOf(env: { GITHUB_TOKEN?: string | undefined }) {
 	return result;
 }
 
-describe("githubServerConfig (CL-4, Req 1.9)", () => {
+describe("githubServerConfig", () => {
 	it("returns token-missing when GITHUB_TOKEN is not set, empty or blank", () => {
 		expect(githubServerConfig({})).toEqual({ reason: "token-missing" });
 		expect(githubServerConfig({ GITHUB_TOKEN: undefined })).toEqual({ reason: "token-missing" });
@@ -62,7 +62,7 @@ describe("githubServerConfig (CL-4, Req 1.9)", () => {
 		expect(configOf({ GITHUB_TOKEN: TOKEN }).trustErrorMeta).toBe(false);
 	});
 
-	it("allows only read-only tools (Req 1.17)", () => {
+	it("allows only read-only tools", () => {
 		const config = configOf({ GITHUB_TOKEN: TOKEN });
 		expect([...config.allow].sort()).toEqual([...GITHUB_READ_ONLY_TOOLS].sort());
 		for (const name of config.allow) {
@@ -71,7 +71,7 @@ describe("githubServerConfig (CL-4, Req 1.9)", () => {
 		}
 	});
 
-	it("has an override description in the CL-18 form for every allowed tool, naming its inputs", () => {
+	it("has an override description in the ACI description form for every allowed tool, naming its inputs", () => {
 		const config = configOf({ GITHUB_TOKEN: TOKEN });
 		expect(config.descriptions).toBeDefined();
 		for (const name of config.allow) {
@@ -96,7 +96,7 @@ describe("githubServerConfig (CL-4, Req 1.9)", () => {
 	});
 });
 
-describe("filesServerConfig (CL-3, CL-24)", () => {
+describe("filesServerConfig", () => {
 	const SERVER_FILE = "/repo/packages/ai-core/src/files/stdio.ts";
 
 	it("starts the platform's own server with the current Node, no loader, and the root in MCP_FS_ROOT", () => {
@@ -148,7 +148,7 @@ describe("filesServerConfig (CL-3, CL-24)", () => {
 		expect(config.fatalMessages?.["not-allowed"]).toContain("/work/ws");
 	});
 
-	it("needs no override descriptions: the platform's own tools already follow the CL-18 form", () => {
+	it("needs no override descriptions: the platform's own tools already follow the ACI description form", () => {
 		expect(
 			filesServerConfig({ root: "/work/ws", serverFile: SERVER_FILE }).descriptions,
 		).toBeUndefined();

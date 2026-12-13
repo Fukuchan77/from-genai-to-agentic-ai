@@ -15,7 +15,7 @@ import { type Clock, systemClock } from "../ports/clock";
 import { EMBEDDING_DIMENSIONS, type RagDatabase, ragChunks, ragDocuments, ragMeta } from "./db";
 import { assertKnowledgeBaseCompatible, type KnowledgeBaseMeta } from "./embedding";
 
-// Every SQL statement of the knowledge base lives in this file (plan C6), so the driver-specific
+// Every SQL statement of the knowledge base lives in this file, so the driver-specific
 // parts stay in `rag/db/` and the rest of `rag/` never sees a query.
 
 const META_ROW_ID = "kb";

@@ -53,7 +53,7 @@ function filesOf(info: KnowledgeInfo, source: Source): readonly string[] {
 }
 
 /**
- * The ingest panel (plan C14, Req 1.1, 2.7): choose a server-side folder and files, ingest them,
+ * The ingest panel: choose a server-side folder and files, ingest them,
  * and see what was ingested and what was skipped. Emptying the knowledge base (`reset`) goes
  * through a native modal `<dialog>` whose focus starts on Cancel; Escape closes it without sending.
  */

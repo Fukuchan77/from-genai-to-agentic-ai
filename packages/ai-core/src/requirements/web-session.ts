@@ -4,13 +4,13 @@ import type { Question } from "./interview";
 import type { Persona } from "./personas";
 import type { InterviewState } from "./session";
 
-// The shape of an interview session in the web app's registry (plan CL-8, CL-11), shared by the
+// The shape of an interview session in the web app's registry, shared by the
 // three requirements routes: `sessions` creates it, `[id]/messages` advances it and `[id]/document`
 // reads it. `ai-core` cannot import the registry (it lives in `apps/web`), so the accessor takes the
 // registry getter as an argument and only this module knows the name, the idle limit and the value.
 
 export const REQUIREMENTS_SESSION_REGISTRY = "requirements";
-/** 10 minutes of inactivity (plan CL-8), counted with the injected `Clock`. */
+/** 10 minutes of inactivity, counted with the injected `Clock`. */
 export const REQUIREMENTS_SESSION_IDLE_MS = 600_000;
 
 /** What the registry holds for one interview. The routes replace fields as the interview goes on. */

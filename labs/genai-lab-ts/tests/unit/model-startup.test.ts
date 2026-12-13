@@ -27,8 +27,7 @@ import {
 vi.mock("@/lib/ai/model", { spy: true });
 
 /**
- * Acceptance tests of the check that runs when the Web server starts (spec 006, requirements 3.1, 3.2, 3.5,
- * 3.6, 5.1, 5.5 and 7.5; plan C3, ADR-4).
+ * Acceptance tests of the check that runs when the Web server starts.
  *
  * The first part gives `checkModelEnvAtStartup` fake dependencies, so that it neither reads the process
  * environment nor ends the test process: the error that the fake `select` throws is the real
@@ -111,7 +110,7 @@ const REJECTED_SETTINGS: readonly (readonly [string, EnvValues])[] = [
   ["a missing key", { AI_PROVIDER: "google" }],
 ];
 
-describe("a configuration error ends the start with one sentence (3.2, 3.5, 5.5, 7.5)", {
+describe("a configuration error ends the start with one sentence", {
   timeout: 1000,
 }, () => {
   it.each(REJECTED_SETTINGS)(
@@ -174,7 +173,7 @@ describe("a configuration error ends the start with one sentence (3.2, 3.5, 5.5,
   });
 });
 
-describe("any other error is thrown again as it is (3.2, ADR-4)", { timeout: 1000 }, () => {
+describe("any other error is thrown again as it is", { timeout: 1000 }, () => {
   it.each([
     ["an Error", new Error(`failed with ${PROVIDER_MARKER}`)],
     ["a TypeError", new TypeError("not a function")],
@@ -193,7 +192,7 @@ describe("any other error is thrown again as it is (3.2, ADR-4)", { timeout: 100
   });
 });
 
-describe("valid settings print nothing and do not exit (3.6)", { timeout: 1000 }, () => {
+describe("valid settings print nothing and do not exit", { timeout: 1000 }, () => {
   it("calls select once and calls neither err nor exit", () => {
     const fake = fakeDeps(() => ({ provider: "ollama" }));
 
@@ -221,7 +220,7 @@ describe("valid settings print nothing and do not exit (3.6)", { timeout: 1000 }
   });
 });
 
-describe("the default dependencies (ADR-4)", { timeout: 1000 }, () => {
+describe("the default dependencies", { timeout: 1000 }, () => {
   it("print with console.error and end with process.exit", () => {
     const error = configError({ AI_PROVIDER: PROVIDER_MARKER });
     const print = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -274,7 +273,7 @@ function withSourceFile<T>(source: string, use: (file: SourceFile) => T): T {
   return use(lease.sourceFile);
 }
 
-describe("server-only mark of model-startup.ts (5.1)", { timeout: 120_000 }, () => {
+describe("server-only mark of model-startup.ts", { timeout: 120_000 }, () => {
   // The module imports `model.ts`, which has its own mark, so the child process alone cannot tell whether
   // `model-startup.ts` holds one: the syntax check does (a mark in a comment or a string is not a statement).
   it('has `import "server-only"` as a statement of its own', () => {
@@ -741,7 +740,7 @@ const NEXT_BIN = join(REPO_ROOT, "node_modules", "next", "dist", "bin", "next");
 const START_LIMIT_MS = 30_000;
 const DOUBLE_START_SENTENCE = "Another next dev server is already running";
 
-describe("an invalid AI_PROVIDER ends next dev before it takes a request (3.1, 3.2, 3.5, 7.6)", {
+describe("an invalid AI_PROVIDER ends next dev before it takes a request", {
   timeout: 120_000,
 }, () => {
   it("exits non-zero within 30 s with the sentence and the name, without the value, and answers no GET /", async ({
@@ -798,7 +797,7 @@ describe("an invalid AI_PROVIDER ends next dev before it takes a request (3.1, 3
     expect(probed.stoppedBy, "the probe ran until its input ended").toBe("stdin");
     expect(probed.attempts, "the probe made attempts").toBeGreaterThanOrEqual(1);
 
-    // The measured time goes to the record of the run (the task notes keep it, spec 006 non-functional requirements).
+    // The measured time goes to the record of the run (the task notes keep it,  non-functional requirements).
     await annotate(
       `next dev ${outcome.ended ? "ended" : "was stopped"} after ${Math.round(result.durationMs)} ms; the probe made ${probed.attempts} attempts and saw ${JSON.stringify(probed.statuses)}`,
     );

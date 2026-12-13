@@ -2,7 +2,7 @@ import { DEFAULT_INTERVIEW } from "../config/defaults";
 import { PlatformError } from "../errors";
 
 /**
- * Interview state and its transitions (Req 5.3, 5.5, CL-11). Every function here is pure: it
+ * Interview state and its transitions. Every function here is pure: it
  * returns a new state and never mutates its input. The state is persona-independent, so the
  * interview, document and registry code can all depend on it.
  */
@@ -115,7 +115,7 @@ export function mergeRequirements(current: Requirements, extracted: Requirements
 /**
  * Records one answer. `extracted` is what the extraction found in it; `undefined` or an empty
  * result means the answer links to no requirement (small talk), and the requirements stay the
- * same object. Rejected after completion (Req 5.3, the route maps this to 409).
+ * same object. Rejected after completion (the route maps this to 409).
  */
 export function recordAnswer(
 	state: InterviewState,
@@ -135,9 +135,9 @@ export function isRoundLimitReached(state: InterviewState): boolean {
 }
 
 /**
- * Closes the current round with the sufficiency verdict (Req 5.5). A sufficient verdict completes
+ * Closes the current round with the sufficiency verdict. A sufficient verdict completes
  * the interview; otherwise it stays open until the round limit, where it completes with
- * `forcedEnd` and the latest `missing` list for the document's unconfirmed chapter (Req 5.6).
+ * `forcedEnd` and the latest `missing` list for the document's unconfirmed chapter.
  */
 export function closeRound(state: InterviewState, verdict: RoundVerdict): InterviewState {
 	assertOpen(state);

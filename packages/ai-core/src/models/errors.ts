@@ -1,7 +1,7 @@
 import { PlatformError } from "../errors";
 import type { Capability, ModelId, ModelPurpose, ProviderId, RunMode } from "./types";
 
-/** A selected provider has no credentials; raised before any LLM call (Req 2.6). */
+/** A selected provider has no credentials; raised before any LLM call. */
 export class ProviderCredentialsMissingError extends PlatformError {
 	readonly provider: ProviderId;
 	readonly envVars: readonly string[];
@@ -23,7 +23,7 @@ export type OllamaUnavailableReason =
 	| "invalid-response"
 	| "model-missing";
 
-/** Ollama cannot serve the request in `local` mode; the message tells how to fix it (Req 2.7). */
+/** Ollama cannot serve the request in `local` mode; the message tells how to fix it. */
 export class OllamaUnavailableError extends PlatformError {
 	readonly baseUrl: string;
 	readonly reason: OllamaUnavailableReason;
@@ -63,7 +63,7 @@ function ollamaMessage(
 	return `${problem}。\`ollama serve\` で Ollama を起動し、OLLAMA_BASE_URL を確認してください。`;
 }
 
-/** The model does not support a capability the caller requires; raised before the call (Req 2.9). */
+/** The model does not support a capability the caller requires; raised before the call. */
 export class CapabilityUnsupportedError extends PlatformError {
 	readonly capability: Capability;
 	readonly modelId: ModelId;

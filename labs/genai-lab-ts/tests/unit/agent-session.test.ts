@@ -29,7 +29,7 @@ import {
  * stop a rewrite that is written to evade them.
  */
 
-// The fake `connectionHelp` (task 4.4): fixed lines for no response and for a 404, none for any other
+// The fake `connectionHelp`: fixed lines for no response and for a 404, none for any other
 // status. The real lines per provider are tested in `model-choice.test.ts`; here only their passage matters.
 const HELP_NO_RESPONSE: readonly string[] = ["HELP_NO_RESPONSE_LINE_1", "HELP_NO_RESPONSE_LINE_2"];
 const HELP_404: readonly string[] = ["HELP_404_LINE"];
@@ -164,7 +164,7 @@ async function runSession(agent: GuardedAgent, options: SessionOptions = {}) {
   return { exitCode, out, err, questions, helpCalls };
 }
 
-describe("isApproval (9.3)", { timeout: 1000 }, () => {
+describe("isApproval", { timeout: 1000 }, () => {
   it.each([["y"], ["Y"], [" yes "], ["YES"], ["Yes"], ["\ty\n"]])("approves %j", (answer) => {
     expect(isApproval(answer), `isApproval(${JSON.stringify(answer)})`).toBe(true);
   });
@@ -186,7 +186,7 @@ describe("isApproval (9.3)", { timeout: 1000 }, () => {
   });
 });
 
-describe("describePending (9.3)", { timeout: 1000 }, () => {
+describe("describePending", { timeout: 1000 }, () => {
   it("names the tool and shows the validated input of an addTask call", () => {
     const text = describePending(addPending("a1"));
 
@@ -214,7 +214,7 @@ describe("describePending (9.3)", { timeout: 1000 }, () => {
   });
 });
 
-describe("the approval round trip (9.3)", { timeout: 1000 }, () => {
+describe("the approval round trip", { timeout: 1000 }, () => {
   it("asks once per pending call and resumes with each answer as its decision", async () => {
     const first = awaiting([addPending("a1"), deletePending("d1", "task-1")]);
     const { agent, starts, resumes } = fakeAgent([first, completed()]);
@@ -286,7 +286,7 @@ describe("input that ends at the question (9.3, task 4.3)", { timeout: 1000 }, (
     expect(exitCode, "the exit code still follows the stop reason").toBe(0);
     expect(err.length, "the error output says the input ended").toBeGreaterThan(0);
     expect(err.join("\n")).toMatch(/input/i);
-    expect(err.join("\n"), "the tool input stays out of the error output (9.8)").not.toContain(
+    expect(err.join("\n"), "the tool input stays out of the error output").not.toContain(
       ARG_MARKER,
     );
   });
@@ -311,7 +311,7 @@ describe("input that ends at the question (9.3, task 4.3)", { timeout: 1000 }, (
   });
 });
 
-describe("no terminal (9.4)", { timeout: 1000 }, () => {
+describe("no terminal", { timeout: 1000 }, () => {
   it("denies every pending call without asking, and says so on the error line", async () => {
     const { agent, resumes } = fakeAgent([
       awaiting([addPending("a1", MARKED_TASK), deletePending("d1", "task-1")]),
@@ -389,7 +389,7 @@ describe("the limit on approval rounds (ADR-10)", { timeout: 1000 }, () => {
   });
 });
 
-describe("exit code and stop reason (9.5)", { timeout: 1000 }, () => {
+describe("exit code and stop reason", { timeout: 1000 }, () => {
   it("ends with 0 and nothing on the error output when the run completed", async () => {
     const { agent } = fakeAgent([completed()]);
 
@@ -430,7 +430,7 @@ describe("exit code and stop reason (9.5)", { timeout: 1000 }, () => {
   });
 });
 
-describe("when the model cannot be reached (9.7; spec 006, 4.6, 4.7)", { timeout: 1000 }, () => {
+describe("when the model cannot be reached", { timeout: 1000 }, () => {
   // `connectionHelp` picks the lines for the chosen provider (Ollama: how to start it and pull the model). The
   // session prints what it gives, in order, after the stop reason, and nothing of the failure itself.
   it.each([
@@ -480,7 +480,7 @@ describe("when the model cannot be reached (9.7; spec 006, 4.6, 4.7)", { timeout
   });
 });
 
-describe("a rejection of the agent is not a stop (9.5)", { timeout: 1000 }, () => {
+describe("a rejection of the agent is not a stop", { timeout: 1000 }, () => {
   const REJECTION = "REJECTION_MARKER_2b6e";
   const rejecting = async (): Promise<never> => {
     throw new Error(REJECTION);
@@ -510,7 +510,7 @@ describe("a rejection of the agent is not a stop (9.5)", { timeout: 1000 }, () =
   });
 });
 
-describe("what is shown at the end (9.1)", { timeout: 1000 }, () => {
+describe("what is shown at the end", { timeout: 1000 }, () => {
   const TASKS: readonly StoredTask[] = [
     { id: "task-1", title: "Write the report", priority: "high", dueDate: "2026-12-01" },
     { id: "task-3", title: "Call Bob", priority: "low", dueDate: null },
@@ -600,7 +600,7 @@ describe("what is shown at the end (9.1)", { timeout: 1000 }, () => {
   });
 });
 
-describe("what is never shown (9.8)", { timeout: 1000 }, () => {
+describe("what is never shown", { timeout: 1000 }, () => {
   it("shows the tool input in the question and nowhere else when the run completes", async () => {
     const { agent } = fakeAgent([
       awaiting([addPending("a1", MARKED_TASK)], [{ role: "user", content: HISTORY_MARKER }]),

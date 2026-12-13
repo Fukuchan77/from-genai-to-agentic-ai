@@ -29,8 +29,8 @@ function model(): MockLanguageModelV4 {
   });
 }
 
-describe("types of the settings and the model (1.2, 1.3)", () => {
-  it("rejects keys that are not settings at compile time, and does not forward them at run time (1.2)", async () => {
+describe("types of the settings and the model", () => {
+  it("rejects keys that are not settings at compile time, and does not forward them at run time", async () => {
     const mock = model();
 
     // Each directive covers one line with one extra key, so no other type error can hide behind it.
@@ -53,7 +53,7 @@ describe("types of the settings and the model (1.2, 1.3)", () => {
     expect(JSON.stringify(checked.doGenerateCalls[0]?.prompt)).not.toContain("SNEAKED");
   });
 
-  it("requires a prompt at compile time (1.2)", () => {
+  it("requires a prompt at compile time", () => {
     const mock = model();
     // The call is never run: the type error is the check.
     const rejects = () =>
@@ -63,7 +63,7 @@ describe("types of the settings and the model (1.2, 1.3)", () => {
     expect(typeof rejects).toBe("function");
   });
 
-  it("takes a model object, not a string model ID, at compile time (1.1, 1.3)", () => {
+  it("takes a model object, not a string model ID, at compile time", () => {
     // The call is never run: a string would make the SDK build an AI Gateway model, which needs the
     // network and a key. The text is not shaped like a model ID, so check:model-ids does not match it.
     const rejects = () =>
@@ -74,7 +74,7 @@ describe("types of the settings and the model (1.2, 1.3)", () => {
   });
 });
 
-describe("imports of basics.ts (1.1)", () => {
+describe("imports of basics.ts", () => {
   it("imports only server-only and ai", () => {
     const source = readFileSync(join(REPO_ROOT, BASICS_PATH), "utf8");
     // `import ... from "x"`, `import "x"`, `export ... from "x"` and dynamic `import("x")`.
@@ -90,7 +90,7 @@ describe("imports of basics.ts (1.1)", () => {
   });
 });
 
-describe("server-only mark (1.9)", { timeout: 120_000 }, () => {
+describe("server-only mark", { timeout: 120_000 }, () => {
   /** Imports basics.ts in a child Node process. The child runs Node's type stripping, as hello does. */
   function importBasics(extraArgs: readonly string[]) {
     return runCommand(

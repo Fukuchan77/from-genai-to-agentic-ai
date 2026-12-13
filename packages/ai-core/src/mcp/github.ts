@@ -7,13 +7,13 @@ import type { McpServerConfig } from "./types";
 export const GITHUB_SERVER_ID = "github";
 export const FILES_SERVER_ID = "files";
 
-/** GitHub's hosted MCP server (CL-4). Spike S-6 took this from GitHub's documentation, not a live call. */
+/** GitHub's hosted MCP server. Spike S-6 took this from GitHub's documentation, not a live call. */
 export const GITHUB_ENDPOINT = "https://api.githubcopilot.com/mcp/";
 
 /**
  * The read-only tools of the hosted server that the default allow-list loads. The names come from
  * GitHub's documentation (spike S-6); whether each one carries `readOnlyHint: true` is confirmed only
- * in the hands-on run, and a tool without it is not registered (ADR-7).
+ * in the hands-on run, and a tool without it is not registered.
  */
 export const GITHUB_READ_ONLY_TOOLS = Object.freeze([
 	"get_file_contents",
@@ -33,7 +33,7 @@ export const GITHUB_TOOL_INPUTS: Readonly<Record<string, readonly string[]>> = O
 });
 
 /**
- * Descriptions in the CL-18 form that replace the server's own (CL-25). Each names the tool's
+ * Descriptions in the ACI description form that replace the server's own. Each names the tool's
  * documented inputs, so the input-meaning check passes whether or not the server describes them.
  */
 const GITHUB_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze({
@@ -73,7 +73,7 @@ const GITHUB_AUTH_MESSAGE =
 	"GitHub が認証を拒否しました。環境変数 GITHUB_TOKEN の値と、読み取り専用の権限を確認してください。";
 
 /**
- * The hosted GitHub server over HTTP with `GITHUB_TOKEN` as a bearer token (Req 1.9). Without a
+ * The hosted GitHub server over HTTP with `GITHUB_TOKEN` as a bearer token. Without a
  * token there is no configuration, and the server is not offered at all. The token appears only in
  * the `Authorization` header: not in the URL, the allow-list, a status or an error message.
  * `X-MCP-Readonly` asks the server itself for its read-only mode; the platform's own allow-list and
@@ -108,8 +108,8 @@ const DEFAULT_SERVER_FILE = resolve(
 );
 
 /**
- * The platform's own file server, started as a child process by the current Node's type stripping
- * (CL-3). Its error metadata is believed (CL-24) because the platform wrote it; the learner's
+ * The platform's own file server, started as a child process by the current Node's type stripping.
+ *Its error metadata is believed because the platform wrote it; the learner's
  * messages are built here from the allowed root.
  */
 export function filesServerConfig(options: {

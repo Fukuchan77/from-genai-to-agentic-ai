@@ -12,7 +12,7 @@ import { toErrorResponse } from "@/lib/server/errors";
 import { type GuardPolicy, guardRequest } from "@/lib/server/guard";
 import { getKnowledgeBase, getPlatform } from "@/lib/server/platform";
 
-// POST /api/rag/ingest (plan C13, Req 1.1, 1.3, 1.8, 2.12): guard -> resolve the embedding model ->
+// POST /api/rag/ingest: guard -> resolve the embedding model ->
 // validate the file list -> ingest. The caller names files inside one of two server-side
 // directories; nothing else reaches the file system. Unreadable files come back in `skipped`.
 

@@ -1,7 +1,7 @@
 import { readdir, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { z } from "zod";
-// This file, `server.ts` and `stdio.ts` run directly under Node's type stripping (CL-3), which cannot
+// This file, `server.ts` and `stdio.ts` run directly under Node's type stripping, which cannot
 // resolve extension-less specifiers. Their imports therefore carry the `.ts` extension and reach only
 // dependency-free modules.
 import { applyResponseFormat } from "../aci/response-format.ts";
@@ -224,7 +224,7 @@ class FileToolContext {
 		return this.#realRoot;
 	}
 
-	/** Maps a rejected path to the error the model and the learner see (CL-1). */
+	/** Maps a rejected path to the error the model and the learner see. */
 	pathError(error: PathError, root: string, input: string): Error {
 		switch (error) {
 			case "outside-root":
@@ -419,10 +419,10 @@ const NO_MATCH = (query: string): string =>
 	`「${shorten(query, 60)}」に一致するファイルはありません。語句を短くするか、listFiles で全体を確認してください。`;
 
 /**
- * The file operations of module 3-1 (Req 1.4–1.6, 1.12, 1.13). Every path is checked against the allowed
+ * The file operations of module 3-1. Every path is checked against the allowed
  * root by `resolveWorkspacePath`: a relative path or a missing file is a recoverable error with a fix
- * guide, and a path that leaves the root is fatal (CL-1). `writeFile` and `deleteFile` are defined
- * for the MCP server to expose; no agent registers them before the approval gate (Req 1.17).
+ * guide, and a path that leaves the root is fatal. `writeFile` and `deleteFile` are defined
+ * for the MCP server to expose; no agent registers them before the approval gate.
  */
 export function createFileOperations(
 	options: CreateFileOperationsOptions,

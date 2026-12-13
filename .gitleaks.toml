@@ -1,5 +1,5 @@
 # gitleaks config for the whole repository: inherit the default rules and allow only confirmed false positives.
-# Moved here from secure-dev-roadmap's .gitleaks.toml (spec 017 C2). The path pattern matches both the current
+# Moved here from secure-dev-roadmap's .gitleaks.toml (C2). The path pattern matches both the current
 # path (security/labs/...) and the path in the imported history (labs/...), because `gitleaks git` scans every
 # commit. The root CI scans with the gitleaks of mise.toml (8.30.1); keep the singular [allowlist] form, which
 # also works on the 8.24.3 that the original repository's action used.

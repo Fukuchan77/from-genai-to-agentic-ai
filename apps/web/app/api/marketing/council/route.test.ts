@@ -325,7 +325,7 @@ describe("POST /api/marketing/council: a council in mock mode", () => {
 		expect(modelCalls).toBe(8);
 	});
 
-	it("does not count agreement while an objection remains (CL-12), then agrees in round 2", async () => {
+	it("does not count agreement while an objection remains, then agrees in round 2", async () => {
 		await installDatabase(false);
 		await installPlatform();
 
@@ -447,7 +447,7 @@ describe("POST /api/marketing/council: a council in mock mode", () => {
 		]);
 	});
 
-	it("writes a turn to the stream before the next LLM call finishes (Req 6.3)", async () => {
+	it("writes a turn to the stream before the next LLM call finishes", async () => {
 		let release: () => void = () => {};
 		const hold = new Promise<void>((resolve) => {
 			release = resolve;

@@ -122,7 +122,7 @@ describe("judgeAgreement", () => {
 		});
 	});
 
-	it("returns agreed false without regenerating when agreed is true but an objection remains (CL-12)", async () => {
+	it("returns agreed false without regenerating when agreed is true but an objection remains", async () => {
 		const { model, calls } = scriptedModel([verdict(true, ["価格表記にまだ反対"], "ほぼ合意した")]);
 
 		const result = await judgeAgreement(params(model));

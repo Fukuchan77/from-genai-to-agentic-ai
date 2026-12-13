@@ -22,7 +22,7 @@ export interface PersonaOption {
 	readonly viewpoint: string;
 }
 
-/** The data parts `/api/marketing/council` streams (plan C13, "ストリームのパート"). */
+/** The data parts `/api/marketing/council` streams. */
 type CouncilDataParts = {
 	"council-turn": Omit<CouncilTurnView, "id">;
 	"council-verdict": CouncilVerdictView;
@@ -83,7 +83,7 @@ export interface CouncilPanelProps {
 }
 
 /**
- * The council form and its timeline (plan C14, Req 6.1-6.3): a draft, 2 to 5 personas and a round
+ * The council form and its timeline: a draft, 2 to 5 personas and a round
  * limit go to the server, which validates them again. When the stream fails, only the rounds that
  * were settled stay on screen (W6 review F-17).
  */

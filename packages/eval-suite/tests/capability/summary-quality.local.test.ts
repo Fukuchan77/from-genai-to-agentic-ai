@@ -1,4 +1,4 @@
-// Capability example (plan C21, Req 1.13, 1.14): a real local model summarises a short transcript
+// Capability example: a real local model summarises a short transcript
 // into exactly three distinct key points. It runs only under `mise run test:local` with Ollama and
 // the required models available; everywhere else `describeLocal` reports it as skipped with the
 // reason from the local global setup, so the gate never counts it as passed.

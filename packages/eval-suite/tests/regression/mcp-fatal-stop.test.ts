@@ -1,5 +1,4 @@
-// Regression: a fatal error from an MCP tool ends the tool-calling run (003 Req 1.3, 1.5; plan C5,
-// C16). The plumbing under test is the whole chain through public subpaths: the in-repo file MCP
+// Regression: a fatal error from an MCP tool ends the tool-calling run. The plumbing under test is the whole chain through public subpaths: the in-repo file MCP
 // server connected in the same process -> `connectMcpServers` / `adaptMcpTool` (error metadata) ->
 // `buildToolSet` with a `FatalLatch` -> `createGuardedAgent` (stop condition + run summary).
 // The unit behaviour of each link is tested inside `@platform/ai-core`; this file pins the observable

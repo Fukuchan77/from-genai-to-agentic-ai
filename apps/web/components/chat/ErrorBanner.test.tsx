@@ -51,7 +51,7 @@ describe("ErrorBanner", () => {
 		JSON.stringify({ code: "provider-unavailable", message: "モデルに接続できません。" }),
 	);
 
-	it("announces the error as an alert with its message (Req 3.6)", () => {
+	it("announces the error as an alert with its message", () => {
 		render(<ErrorBanner error={error} onRetry={() => {}} />);
 
 		const alert = screen.getByRole("alert");
@@ -71,7 +71,7 @@ describe("ErrorBanner", () => {
 		expect(screen.getByRole("alert").textContent).not.toContain("secret");
 	});
 
-	it("offers a retry button that calls onRetry (Req 3.6)", () => {
+	it("offers a retry button that calls onRetry", () => {
 		const onRetry = vi.fn();
 		render(<ErrorBanner error={error} onRetry={onRetry} />);
 

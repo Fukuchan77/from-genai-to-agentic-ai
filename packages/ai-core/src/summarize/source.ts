@@ -14,7 +14,7 @@ export interface SourceSegment {
 	readonly startSeconds: number;
 }
 
-/** The text to summarize. YouTube sources keep their timestamped segments for chapters (Req 4.10). */
+/** The text to summarize. YouTube sources keep their timestamped segments for chapters. */
 export interface LoadedSource {
 	readonly kind: SummaryInput["kind"];
 	readonly text: string;
@@ -259,8 +259,8 @@ async function loadYoutube(url: string, deps: SourceDeps): Promise<LoadedSource>
 }
 
 /**
- * Fetches the text to summarize. Every failure is raised here, before any LLM call
- * (Req 4.7, 4.11); an abort rethrows the caller's abort reason unchanged.
+ * Fetches the text to summarize. Every failure is raised here, before any LLM call;
+ *an abort rethrows the caller's abort reason unchanged.
  */
 export async function loadSource(input: SummaryInput, deps: SourceDeps): Promise<LoadedSource> {
 	switch (input.kind) {

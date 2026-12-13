@@ -43,7 +43,7 @@ function apiKeyOption(apiKey: string | undefined): { apiKey?: string } {
 }
 
 /**
- * Provider factory table (plan C6). Each factory receives only the settings it needs and builds
+ * Provider factory table. Each factory receives only the settings it needs and builds
  * the SDK provider; building a provider never performs network I/O.
  */
 export const PROVIDER_FACTORIES: ProviderFactories = Object.freeze({

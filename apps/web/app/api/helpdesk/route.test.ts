@@ -393,7 +393,7 @@ describe("POST /api/helpdesk: a run in mock mode", () => {
 		expect(resultOf(parts)?.reason).toContain("根拠");
 	});
 
-	it("writes a state change to the stream before the next LLM call finishes (Req 2.5)", async () => {
+	it("writes a state change to the stream before the next LLM call finishes", async () => {
 		await ingestFaq();
 		let release: () => void = () => {};
 		const gate = new Promise<void>((resolve) => {

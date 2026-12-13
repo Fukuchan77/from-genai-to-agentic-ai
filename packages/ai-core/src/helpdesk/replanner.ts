@@ -33,7 +33,7 @@ export type ReplanOutcome =
 	  }
 	| {
 			/**
-			 * The replan stayed invalid after the regenerations; the caller escalates (Req 2.10).
+			 * The replan stayed invalid after the regenerations; the caller escalates.
 			 * Japanese sentences naming task ids only, never model text.
 			 */
 			readonly ok: false;
@@ -180,9 +180,9 @@ function sameLines(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * After a task finishes, asks the Replanner for `continue`, `replan` or `finish` with a reason
- * (Req 2.3). On `replan` the remaining tasks are regenerated, the completed tasks and their ids
- * are kept (CL-13), and the merged plan must pass `validatePlan`; an invalid one is regenerated up
+ * After a task finishes, asks the Replanner for `continue`, `replan` or `finish` with a reason.
+ *On `replan` the remaining tasks are regenerated, the completed tasks and their ids
+ * are kept, and the merged plan must pass `validatePlan`; an invalid one is regenerated up
  * to `maxPlanRegenerations` times and then reported so the caller can escalate. A workflow step,
  * not an agent loop (ADR-9).
  */

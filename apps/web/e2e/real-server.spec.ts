@@ -21,7 +21,7 @@ import { buildTextPdf } from "../../../packages/ai-core/src/testing/pdf-builder"
 import { fillUntilEnabled } from "./support/form";
 
 // No `page.route`: every request goes through the real Route Handlers of `next start` in `mock`
-// mode (request guard, gateway, scenario models). Plan C19, Req 1.17.
+// mode (request guard, gateway, scenario models). Plan C19.
 
 const PAGES = [
 	{ path: "/chat", heading: "チャット" },
@@ -240,7 +240,7 @@ test("workflows: one run through the real route", async ({ page }) => {
 	await expect(result.getByRole("region", { name: "使用量" })).toContainText("モデル呼び出し 2 回");
 });
 
-// Module 3-1 (plan C13, risk R-1): `@ai-sdk/mcp` and `@modelcontextprotocol/server` are bundled and
+// Module 3-1: `@ai-sdk/mcp` and `@modelcontextprotocol/server` are bundled and
 // the platform's own file server starts as a child process from the repository's source (Node's type
 // stripping). Vitest never goes through the bundler, so only this spec can catch either failing.
 
@@ -270,12 +270,12 @@ test("mcp: the real route starts the file server as a child process and lists it
 			.map((tool) => tool.name)
 			.sort(),
 	).toEqual(["findAndReadFiles", "listFiles", "readFile", "searchFiles"]);
-	// The write and delete tools are listed with the reason they are not loaded (Req 1.17).
+	// The write and delete tools are listed with the reason they are not loaded.
 	expect(files?.tools.find((tool) => tool.name === "writeFile")).toMatchObject({
 		risk: "destructive",
 		registered: false,
 	});
-	// `mock` never connects to GitHub, token or not (Req 1.9).
+	// `mock` never connects to GitHub, token or not.
 	expect(body.servers.map((server) => server.id)).toEqual(["files"]);
 	expect(body.limits.maxTools).toBe(20);
 });
@@ -342,7 +342,7 @@ test("mcp: the comparison runs both ways through the real route", async ({ reque
 	expect(body.comparison.ratio).toBeLessThan(1);
 });
 
-// Module 3-3 (plan C13, risk R-1): `@e2b/code-interpreter` must survive the Turbopack build (the
+// Module 3-3: `@e2b/code-interpreter` must survive the Turbopack build (the
 // platform imports the E2B provider, which loads the SDK only when a key is set), multipart bodies
 // are parsed by the real runtime, and the sandbox registry must be ONE registry for the whole
 // process even though each Route Handler is its own bundle: a session made by `/api/analysis` is
@@ -461,7 +461,7 @@ test("analysis: files that cannot be analysed are refused by the real route befo
 	expect((await tooBig.json()).error.code).toBe("payload-too-large");
 });
 
-// Module 3-4 (plan C13, risk R-1): `fast-xml-parser` must survive the Turbopack build and parse the
+// Module 3-4: `fast-xml-parser` must survive the Turbopack build and parse the
 // arXiv fixture feed inside the real runtime (a `card` event exists only if a feed was parsed), the
 // arXiv client must be reachable from the Route Handler's own bundle, and the whole hierarchy
 // (supervisor, three sub-agents, citation check) must complete over the real stream.
@@ -512,7 +512,7 @@ test("research: the call limit and the checks of the real route apply", async ({
 	expect((await invalid.json()).error.code).toBe("invalid-request");
 });
 
-// Module 3 screens (plan C14, C19, Req 1.7, 3.1, 3.8): the page-level walk through the real
+// Module 3 screens: the page-level walk through the real
 // `next start` server in `mock` mode. The unit and mocked-API specs cannot see a Server Component
 // failing to bundle or a screen talking to a Route Handler in a different shape than it renders.
 

@@ -23,7 +23,7 @@ interface AnalysisResultData {
 	readonly text: string;
 }
 
-/** The data parts `/api/analysis` streams (plan C13, "ストリームのパート"). */
+/** The data parts `/api/analysis` streams. */
 type AnalysisDataParts = {
 	"analysis-attempt": AnalysisAttempt;
 	"analysis-figure": Figure;
@@ -43,7 +43,7 @@ export interface AnalysisView {
 }
 
 /**
- * Folds the newest assistant message into what the screen shows (plan C14). Every data part has
+ * Folds the newest assistant message into what the screen shows. Every data part has
  * its own id, so the AI SDK keeps one part per id and the order of the parts is the order of the run.
  */
 export function selectAnalysisView(messages: readonly AnalysisMessage[]): AnalysisView {
@@ -112,7 +112,7 @@ function newSessionId(): string {
 }
 
 /**
- * The data analysis screen (plan C14, Req 3.5-3.8): pick a file and an instruction, watch the
+ * The data analysis screen: pick a file and an instruction, watch the
  * generated code run in the sandbox (attempts, figures, tables, the explanation), and end the
  * session explicitly. The request is multipart, which `useChat`'s JSON body cannot carry, so the
  * transport keeps its message handling and only the `fetch` is replaced to send a `FormData`.
@@ -168,7 +168,7 @@ export function AnalysisPanel({
 		if (lost) setRuntimeSandbox(lost);
 	}, [error]);
 	useEffect(() => {
-		// The server forgot its sandbox choice, so the status route looks again (Req 3.8).
+		// The server forgot its sandbox choice, so the status route looks again.
 		if (!sandboxLost) return;
 		const controller = new AbortController();
 		void (async () => {

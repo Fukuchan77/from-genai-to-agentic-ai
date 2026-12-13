@@ -190,7 +190,7 @@ describe("POST /api/mcp/compare — rejections before any LLM call", () => {
 });
 
 describe("POST /api/mcp/compare — the two runs in mock mode", () => {
-	it("measures both ways with the fixed steps of the mock scenarios and compares them (Req 1.12)", async () => {
+	it("measures both ways with the fixed steps of the mock scenarios and compares them", async () => {
 		await install();
 
 		const response = await POST(compareRequest({ task: "list-and-read" }));

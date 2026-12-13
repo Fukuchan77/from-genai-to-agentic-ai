@@ -1,7 +1,6 @@
 # 1-1 開発環境とモダンスタック基盤
 
 - **フェーズ**: Phase 1 基礎編（[phase-1.md](../phases/phase-1.md)）。成熟度は主に Level 1（Generative AI）。このモジュールは、以降のすべてが載る土台（モノレポ、品質ゲート、実行モード、モデルカタログ）を作ります。
-- **要件**: [spec 001](../../specs/001-agentic-ai-platform/spec.md) Requirement 1、2。解説としては Requirement 7.2〜7.6、7.9、7.10 を満たします。
 - **実装**: リポジトリのルート（`mise.toml`、`turbo.json`、`pnpm-workspace.yaml`、`biome.json`、`compose.yaml`）、`scripts/`、`tooling/vitest/`、`packages/ai-core/src/{config,models,mock,testing}/`、`apps/web/{instrumentation.ts,lib/server/}`
 
 ## 学習目標
@@ -19,11 +18,11 @@
 
 ### モノレポ・mise・品質ゲートの全体像
 
-構成は `apps/web`（Next.js）、`packages/ai-core`（`@platform/ai-core`、UI 非依存のエージェント基盤）、`packages/eval-suite`（`@platform/eval-suite`、評価）の3つのワークスペースです（Req 1.1）。依存の向きは一方向で、`apps/web` と `eval-suite` が `ai-core` に依存し、逆はありません。`ai-core` が `react` / `react-dom` / `next` / `@ai-sdk/react` を依存に持つと、`check:repo-rules` の `ai-core-no-ui-deps` 規則がゲートで失敗させます（Req 1.2）。利用側は `package.json#exports` のサブパス（例: `@platform/ai-core/models`）だけを import します。
+構成は `apps/web`（Next.js）、`packages/ai-core`（`@platform/ai-core`、UI 非依存のエージェント基盤）、`packages/eval-suite`（`@platform/eval-suite`、評価）の3つのワークスペースです。依存の向きは一方向で、`apps/web` と `eval-suite` が `ai-core` に依存し、逆はありません。`ai-core` が `react` / `react-dom` / `next` / `@ai-sdk/react` を依存に持つと、`check:repo-rules` の `ai-core-no-ui-deps` 規則がゲートで失敗させます。利用側は `package.json#exports` のサブパス（例: `@platform/ai-core/models`）だけを import します。
 
-入口は Turborepo ではなく mise のタスクです。Turborepo は `typecheck` / `test` を依存順に実行する層に徹します（[research ADR-1](../../specs/001-agentic-ai-platform/research.md)）。ツールの版は `mise.toml` に完全一致で固定されています（Node.js、pnpm、gitleaks）。
+入口は Turborepo ではなく mise のタスクです。Turborepo は `typecheck` / `test` を依存順に実行する層に徹します（research）。ツールの版は `mise.toml` に完全一致で固定されています（Node.js、pnpm、gitleaks）。
 
-`mise run gate` は次の段を順に実行し、どれかが失敗すると非ゼロで終了します（Req 1.4）。
+`mise run gate` は次の段を順に実行し、どれかが失敗すると非ゼロで終了します。
 
 | 段 | 内容 | 0 件のときの扱い |
 |---|---|---|
@@ -34,36 +33,36 @@
 | `test` | `mock` モードで全ワークスペースの Vitest を1回ずつ実行 | 実行件数が 0 なら失敗（`gate-reporter`） |
 | `docs:check` | 解説（`docs/modules/`）の必須の節・トピック・手順の表記と、チェックリストが参照するテストの実在（修飾子付きの宣言 `.skip` / `.only` / `.todo` / `.fails` と、`PATTERN.test("…")` のようなメソッド呼び出しは参照先にならない。コメントアウトしたテストや `describe.skip` の中の `it` は検出できないため、レビューで確かめる） | 解説が 0 件、または参照が 0 件なら失敗 |
 
-E2E（`mise run test:e2e`）、クライアントバンドル検査（`mise run check:client-bundle`）、ミューテーションテスト（`mise run test:mutation`）も `gate` の外にあり、CI の別ジョブで実行します。`gate` に Docker は要りません（Req 1.11）。Docker が要るテストは `*.pg.test.ts` に分け、`mise run test:db` でだけ実行します。
+E2E（`mise run test:e2e`）、クライアントバンドル検査（`mise run check:client-bundle`）、ミューテーションテスト（`mise run test:mutation`）も `gate` の外にあり、CI の別ジョブで実行します。`gate` に Docker は要りません。Docker が要るテストは `*.pg.test.ts` に分け、`mise run test:db` でだけ実行します。
 
-「空振りの合格」を防ぐ仕組みが、このゲートの核です（Req 1.15）。Vitest の既定は、テストファイルが 1 件もなければ失敗しますが、ファイルがあって全件スキップなら合格にします。`gate-reporter`（`tooling/vitest/gate-reporter.ts`）は実行件数・成功・失敗・スキップ（理由別）を表示し、実行件数が 0 の実行単位を失敗にします。Ollama がなくてスキップされた `local` 限定のテストは「スキップ」として理由付きで報告され、合格には数えません（Req 1.14）。
+「空振りの合格」を防ぐ仕組みが、このゲートの核です。Vitest の既定は、テストファイルが 1 件もなければ失敗しますが、ファイルがあって全件スキップなら合格にします。`gate-reporter`（`tooling/vitest/gate-reporter.ts`）は実行件数・成功・失敗・スキップ（理由別）を表示し、実行件数が 0 の実行単位を失敗にします。Ollama がなくてスキップされた `local` 限定のテストは「スキップ」として理由付きで報告され、合格には数えません。
 
 ### 実行モードとモデルカタログ
 
-実行モードは3種です（Req 2.1）。
+実行モードは3種です。
 
 | モード | 呼び出し先 | 既定になる場面 |
 |---|---|---|
-| `mock` | ネットワークに出ない。シナリオ（述語照合）→ カセット（キー照合）→ エラー、の順に解決する。どちらにも一致しなければ、ネットワークへフォールバックせずエラーにする（Req 2.14） | テスト（Vitest 内） |
+| `mock` | ネットワークに出ない。シナリオ（述語照合）→ カセット（キー照合）→ エラー、の順に解決する。どちらにも一致しなければ、ネットワークへフォールバックせずエラーにする | テスト（Vitest 内） |
 | `local` | Ollama のローカルモデル | Web アプリとハンズオン（`AI_RUN_MODE` 未設定時） |
 | `live` | 商用 API。Anthropic / OpenAI / Azure OpenAI / Google を `AI_LIVE_PROVIDER` で選ぶ | 明示的に選んだとき |
 
-モードの決定は `resolveRunMode`（`packages/ai-core/src/config/run-mode.ts`）の数行です。Vitest 内では `AI_TEST_RUN_MODE`（未設定なら `mock`）だけを見て、それ以外では `AI_RUN_MODE`（未設定なら `local`）を見ます。つまりテストの最中は、環境に `AI_RUN_MODE=live` が設定されていても `mock` になります（Req 2.5）。
+モードの決定は `resolveRunMode`（`packages/ai-core/src/config/run-mode.ts`）の数行です。Vitest 内では `AI_TEST_RUN_MODE`（未設定なら `mock`）だけを見て、それ以外では `AI_RUN_MODE`（未設定なら `local`）を見ます。つまりテストの最中は、環境に `AI_RUN_MODE=live` が設定されていても `mock` になります。
 
-用途（`chat` / `structured` / `embedding` / `judge`）ごとのモデルは、**モデルカタログ**（`packages/ai-core/src/models/catalog.ts`）の1か所で管理します。モデル ID、対応機能（ツール、構造化出力、推論、画像入力、埋め込み、プロンプトキャッシュ）、コンテキスト上限、トークン単価がそこにあります（Req 2.17）。既定は `MODEL_DEFAULTS[モード][プロバイダ][用途]` で引き、本書では `catalog: live.anthropic.chat` のように書きます。カタログ以外にモデル ID を書くと `check:model-ids` が失敗します（Req 2.18）。モデルを入れ替えても変更箇所はカタログの1か所で済み、解説の本文も腐りません。
+用途（`chat` / `structured` / `embedding` / `judge`）ごとのモデルは、**モデルカタログ**（`packages/ai-core/src/models/catalog.ts`）の1か所で管理します。モデル ID、対応機能（ツール、構造化出力、推論、画像入力、埋め込み、プロンプトキャッシュ）、コンテキスト上限、トークン単価がそこにあります。既定は `MODEL_DEFAULTS[モード][プロバイダ][用途]` で引き、本書では `catalog: live.anthropic.chat` のように書きます。カタログ以外にモデル ID を書くと `check:model-ids` が失敗します。モデルを入れ替えても変更箇所はカタログの1か所で済み、解説の本文も腐りません。
 
 アプリのコードは `createModelGateway` の `resolve({ purpose })` でモデルを受け取ります。ゲートウェイはモデルを作る前に、次の順で検査します。
 
 1. カタログとモードの整合（カタログ外の ID や、`local` で `live` 専用 ID を指定した場合は `ModelSelectionError`）
-2. 要求された機能に対応しているか（非対応なら、機能名とモデル名を含むエラー。Req 2.9）
-3. 認証情報（未設定なら、プロバイダ名と必要な環境変数名を含むエラー。Req 2.6）
-4. `local` なら Ollama の事前検査（接続できなければ、接続先 URL と `ollama serve` の案内を含むエラー。Req 2.7）
+2. 要求された機能に対応しているか（非対応なら、機能名とモデル名を含むエラー。）
+3. 認証情報（未設定なら、プロバイダ名と必要な環境変数名を含むエラー。）
+4. `local` なら Ollama の事前検査（接続できなければ、接続先 URL と `ollama serve` の案内を含むエラー。）
 
 どの検査もモデル生成の前に行うので、失敗したときに外部への呼び出しは起きません。
 
 ### 環境変数の検証
 
-環境変数は Zod のスキーマ（`config/env-schema.ts`）で検証し、機能ごとの必須変数は `FEATURE_REQUIREMENTS` に集約しています。必須の変数が不足していると、`ConfigError` が不足した変数名とそれを必要とする機能名を列挙します（Req 1.9）。たとえば `live` + Azure で Tavily も使う構成なら、`AZURE_API_KEY`（`live-azure`）、`AZURE_RESOURCE_NAME`（`live-azure`）、`TAVILY_API_KEY`（`web-search`）がまとめて報告されます。1つずつ直しては起動し直す往復をなくすためです。
+環境変数は Zod のスキーマ（`config/env-schema.ts`）で検証し、機能ごとの必須変数は `FEATURE_REQUIREMENTS` に集約しています。必須の変数が不足していると、`ConfigError` が不足した変数名とそれを必要とする機能名を列挙します。たとえば `live` + Azure で Tavily も使う構成なら、`AZURE_API_KEY`（`live-azure`）、`AZURE_RESOURCE_NAME`（`live-azure`）、`TAVILY_API_KEY`（`web-search`）がまとめて報告されます。1つずつ直しては起動し直す往復をなくすためです。
 
 Web アプリでは `apps/web/instrumentation.ts` の `register()` が、サーバーの起動時に `loadPlatformConfig` を呼びます。設定の誤りは最初のリクエストではなく起動時に、値を出力せずに（変数名と機能名だけ）報告されます。変数名の一覧は `.env.example` にあり（値は空）、リポジトリのルートで `.env.local` にコピーして使います。`.env.local` はバージョン管理の対象外です。Next.js 自身は `apps/web` の中の env ファイルしか読まないため、ルートの `.env.local` は `mise run dev` が Node の `--env-file-if-exists` で読み込んでから `next dev` を起動します。シェルで設定済みの変数は、ファイルの値より優先されます。Next.js と違い、値の中の `${VAR}` は展開されません。
 
@@ -105,7 +104,7 @@ App Router のコンポーネントは、既定で **Server Components** です�
 
 ### API キーのサーバー側実行
 
-API キーは3つの層でサーバー側に閉じます（Req 1.10）。
+API キーは3つの層でサーバー側に閉じます。
 
 1. **読む場所を限る。** キーは環境変数から `loadPlatformConfig` が読み、`PlatformConfig.credentials` に入れます。この読み取りが行われるのは `lib/server/platform.ts`（`server-only`）の経由だけです。`NEXT_PUBLIC_` を付けた変数（付けるとブラウザに配信されます）は、秘密情報には使いません。
 2. **境界を越えさせない。** Client Component には `ModelOption` のようなキーを含まない値だけを渡します。クライアントのコードは環境変数名を書きません。
@@ -115,7 +114,7 @@ API キーは3つの層でサーバー側に閉じます（Req 1.10）。
 
 ### 版の方針: TypeScript 7.1 先行版と後退の記録
 
-版は「実装時点の最新安定版を、完全一致で固定する」のが原則です（範囲指定は使いません）。そのうえで次世代志向として、Node.js v26 と TypeScript 7.1 先行版を先行採用しています（spec 001 Technical Constraints）。
+版は「実装時点の最新安定版を、完全一致で固定する」のが原則です（範囲指定は使いません）。そのうえで次世代志向として、Node.js v26 と TypeScript 7.1 先行版を先行採用しています。
 
 - **完全一致の固定**: 4つの `package.json`（ルート、`apps/web`、`packages/ai-core`、`packages/eval-suite`）で、`typescript` は同じ先行版ビルドに固定しています（本書の執筆時点では `7.1.0-dev.20261009.1`）。
 - **24 時間ルール**: `pnpm-workspace.yaml` の `minimumReleaseAge: 1440` により、公開から 24 時間未満の版は解決されません。インストールスクリプトの実行は `allowBuilds` で理由を付けて許可したパッケージに限ります。
@@ -123,7 +122,7 @@ API キーは3つの層でサーバー側に閉じます（Req 1.10）。
 - **確認手段**: `mise run outdated` が、先行版の新しいビルドや正式版の公開（`scripts/check-updates.mjs`）と、`watsonx-ai-provider` の `ai@^7` 対応を報告します。
 - **後退の条件**: 先行版に起因する非互換があり、代替もない場合に限り、影響するツールまたはワークスペースだけを TypeScript 6.x 安定版へ後退させ、範囲・理由・解除条件を記録します。
 
-**後退の記録（M1 時点）**: TypeScript 6.x へ後退したワークスペースとツールは**ありません**（[research ADR-2](../../specs/001-agentic-ai-platform/research.md)）。代わりに、TypeScript 7 と Vitest 5 の組み合わせで起きた Stryker の非互換には、後退ではなく**局所的な回避**を取りました。内容と解除条件は次のとおりです。
+**後退の記録（M1 時点）**: TypeScript 6.x へ後退したワークスペースとツールは**ありません**（research）。代わりに、TypeScript 7 と Vitest 5 の組み合わせで起きた Stryker の非互換には、後退ではなく**局所的な回避**を取りました。内容と解除条件は次のとおりです。
 
 | 回避 | 理由 | 解除条件 |
 |---|---|---|
@@ -135,12 +134,12 @@ API キーは3つの層でサーバー側に閉じます（Req 1.10）。
 
 ### watsonx.ai をスキップした理由
 
-IBM watsonx.ai は、AI SDK v7 に対応したプロバイダ実装が存在する場合に限って提供する方針でした（Req 2.2）。2026-09-27 にレジストリで実測した結果は次のとおりです（[research I-7](../../specs/001-agentic-ai-platform/research.md)）。
+IBM watsonx.ai は、AI SDK v7 に対応したプロバイダ実装が存在する場合に限って提供する方針でした。2026-09-27 にレジストリで実測した結果は次のとおりです（research I-7）。
 
 - `watsonx-ai-provider` 2.0.0 は、`peerDependencies` が `ai: ^6.0.0` と `@ai-sdk/provider: ^3.0.8` で、AI SDK v7 に**非対応**。
 - IBM 公式を名乗る `@ibm-cloud/watsonx-ai-provider` は存在しない（レジストリが 404）。
 
-そのため M1 では watsonx.ai を、プロバイダの選択肢（`AI_LIVE_PROVIDER` は anthropic / openai / azure / google のみ）、モデルカタログ、設定項目から除外しています（Req 2.10）。復活の条件は、`ai@^7` に対応した版が出ることです。`mise run outdated` がその状況を報告します。v6 用の実装を v7 に無理に合わせるより、スキップを明示するほうが、学習者の環境で壊れる箇所が少なくなります。
+そのため M1 では watsonx.ai を、プロバイダの選択肢（`AI_LIVE_PROVIDER` は anthropic / openai / azure / google のみ）、モデルカタログ、設定項目から除外しています。復活の条件は、`ai@^7` に対応した版が出ることです。`mise run outdated` がその状況を報告します。v6 用の実装を v7 に無理に合わせるより、スキップを明示するほうが、学習者の環境で壊れる箇所が少なくなります。
 
 ### ローカル依存サービスと Langfuse の必要リソース
 
@@ -153,13 +152,13 @@ IBM watsonx.ai は、AI SDK v7 に対応したプロバイダ実装が存在す�
 
 停止は `mise run services:down` です。
 
-**Langfuse の必要リソース**は、公式の推奨で **4 コア / 16 GiB メモリ / ストレージ 100 GiB** です（[research I-9](../../specs/001-agentic-ai-platform/research.md)）。構成サービスは、`langfuse-web`（UI。既定のポートは 3000）、`langfuse-worker`、`clickhouse`（トレースの分析用ストア）、`redis`（キューとキャッシュ）、`minio`（S3 互換のオブジェクトストア）、`postgres`（メタデータ）の6つです。学習者1人のノート PC には重い構成なので、次の工夫をしています（[ADR-12](../../specs/001-agentic-ai-platform/research.md)）。
+**Langfuse の必要リソース**は、公式の推奨で **4 コア / 16 GiB メモリ / ストレージ 100 GiB** です（research I-9）。構成サービスは、`langfuse-web`（UI。既定のポートは 3000）、`langfuse-worker`、`clickhouse`（トレースの分析用ストア）、`redis`（キューとキャッシュ）、`minio`（S3 互換のオブジェクトストア）、`postgres`（メタデータ）の6つです。学習者1人のノート PC には重い構成なので、次の工夫をしています（ADR-12）。
 
 - プロファイルを分け、`services:up:db` では pgvector の1コンテナだけを起動する。M2 の RAG はこれで足ります。
 - Langfuse 用のデータベースを別のサーバーではなく、`postgres` コンテナ内の別データベース（`infra/postgres/init/01-extensions.sql` が作成）に同居させ、メモリを抑える。
 - すべてのポートを `127.0.0.1` にだけ公開する。
 
-`compose.yaml` が参照する版（イメージはダイジェストで固定）は、`clickhouse` が 26.6、`redis` が 8、PostgreSQL が 17 です。research に記録された調査時点の版（clickhouse 25.12、redis 7）とは異なるため、実際の構成は `compose.yaml` を正としてください。メモリの実消費は、本書の執筆では計測していません。16 GiB 未満の環境では、`docker stats` で確かめてから使ってください。Langfuse の認証情報（`LANGFUSE_NEXTAUTH_SECRET` など）の既定値は開発用の仮の値なので、ポートを外部に公開する場合は必ず変更します。OTLP でトレースを送る実装は M4（spec 004）で扱います。M1 では起動と必要リソースの把握までです。
+`compose.yaml` が参照する版（イメージはダイジェストで固定）は、`clickhouse` が 26.6、`redis` が 8、PostgreSQL が 17 です。research に記録された調査時点の版（clickhouse 25.12、redis 7）とは異なるため、実際の構成は `compose.yaml` を正としてください。メモリの実消費は、本書の執筆では計測していません。16 GiB 未満の環境では、`docker stats` で確かめてから使ってください。Langfuse の認証情報（`LANGFUSE_NEXTAUTH_SECRET` など）の既定値は開発用の仮の値なので、ポートを外部に公開する場合は必ず変更します。OTLP でトレースを送る実装は M4 で扱います。M1 では起動と必要リソースの把握までです。
 
 ## ハンズオン手順
 
@@ -232,7 +231,7 @@ mise run check:client-bundle
 
 自動テストで確かめられる項目には、テストへの参照を付けています。
 
-- [ ] クリーンな clone から、キーなしで `mise run gate` を成功させられる（手順 1。Req 1.3〜1.5、1.11）
+- [ ] クリーンな clone から、キーなしで `mise run gate` を成功させられる（手順 1。.3〜1.5、1.11）
 - [ ] ゲートの `test` 段が、全件スキップを合格にせず、実行件数 0 を失敗にする理由を説明できる <!-- test: tooling/vitest/gate-reporter.test.ts#fails a gate execution unit whose tests were all skipped -->
 - [ ] lint 段が、走査したファイル数 0 を失敗にする理由を説明できる <!-- test: scripts/gate/count.test.mjs#fails when Biome scanned zero files -->
 - [ ] テストの実行中は、`AI_RUN_MODE` の設定に関わらず実行モードが `mock` になる <!-- test: packages/ai-core/src/config/run-mode.test.ts#defaults to mock inside the test runner and honors only the test override -->
@@ -286,7 +285,7 @@ mise run check:client-bundle
 
 ## 移植時の変更点
 
-[changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) と実装時の実測から、このモジュールに関わる変更点を示します（Req 7.4）。
+[changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) と実装時の実測から、このモジュールに関わる変更点を示します。
 
 - **版の方針（§2）**: 版の下限指定（`v26.10+` など）ではなく、実装時点の最新安定版を完全一致で固定します。実行環境は Node.js v26、TypeScript 7.1 先行版（全ワークスペース）、Zod 4、Next.js 16 に統一します。React 19 と React Compiler（Babel プラグイン）は別のパッケージとして固定します。TypeScript の後退は条件付きで、M1 時点で後退したものはありません（前掲の記録）。
 - **実行モード（§2）**: 提供者を OpenAI / Anthropic / Google の3社とする記述を、`mock` / `local`（Ollama）/ `live`（Anthropic / OpenAI / Azure OpenAI / Google）の3層に改めました。watsonx.ai は v7 対応の実装がないためスキップしています。
@@ -316,5 +315,5 @@ Streamlit で作ったアプリを移植するとき、手が止まりやすい�
 ## 完成時点のタグ
 
 - **タグ**: `module/1-1`（注釈付きタグ）。付与はタスク 14.6 で、ModelGateway の完成（14.1〜14.5）までを統合したコミットに対して行います。指すコミットは `f671813` で、タスク 29.4 で人間の承認後にリモートへ push しました（2026-10-12）。`git fetch --tags` で取得し、`git diff module/1-1` で自分の作業と比べられます。
-- **含まれるもの**: モジュール 1-1 のリファレンス実装（Req 1、2）。モノレポ基盤（pnpm workspaces、Turborepo、mise タスク、Biome、TypeScript の設定）、品質ゲートとゲート補助スクリプト、ネットワーク遮断とゲートレポーター、`compose.yaml`、`@platform/ai-core` の `config`・`models`（モデルカタログとゲートウェイ）・`mock`・`ports`・`testing`、`@platform/eval-suite` と `apps/web` の土台。
-- **含まれないもの**: E2E テスト（`apps/web/e2e`、Playwright）と、本書を含む解説（`docs/`）は含まれません（plan C22）。後続のモジュールの実装（1-2 のストリーミングチャットと `ToolLoopAgent`、1-3 の要約パイプライン、Route Handler と各ページ）も含まれません。タグより後に入った基盤の変更として、`check:repo-rules` への `tool-risk-declared` 規則の結線（W3。規則のコードはタグにある）、`gate` の `docs:check` の段（タスク 29.1）、`check:client-bundle` と `e2e:fixtures` のタスク（W5）、`local` の既定モデルの変更（2026-10-12）、ルートの `.env.local` を読み込んで起動する `mise run dev`（W5 のレビュー対応）も含まれません。タグの時点では、ルートの `.env.local` は Web アプリに届かないため、変数はシェルで渡すか `apps/web/.env.local` に置きます。
+- **含まれるもの**: モジュール 1-1 のリファレンス実装（、2）。モノレポ基盤（pnpm workspaces、Turborepo、mise タスク、Biome、TypeScript の設定）、品質ゲートとゲート補助スクリプト、ネットワーク遮断とゲートレポーター、`compose.yaml`、`@platform/ai-core` の `config`・`models`（モデルカタログとゲートウェイ）・`mock`・`ports`・`testing`、`@platform/eval-suite` と `apps/web` の土台。
+- **含まれないもの**: E2E テスト（`apps/web/e2e`、Playwright）と、本書を含む解説（`docs/`）は含まれません。後続のモジュールの実装（1-2 のストリーミングチャットと `ToolLoopAgent`、1-3 の要約パイプライン、Route Handler と各ページ）も含まれません。タグより後に入った基盤の変更として、`check:repo-rules` への `tool-risk-declared` 規則の結線（W3。規則のコードはタグにある）、`gate` の `docs:check` の段（タスク 29.1）、`check:client-bundle` と `e2e:fixtures` のタスク（W5）、`local` の既定モデルの変更（2026-10-12）、ルートの `.env.local` を読み込んで起動する `mise run dev`（W5 のレビュー対応）も含まれません。タグの時点では、ルートの `.env.local` は Web アプリに届かないため、変数はシェルで渡すか `apps/web/.env.local` に置きます。

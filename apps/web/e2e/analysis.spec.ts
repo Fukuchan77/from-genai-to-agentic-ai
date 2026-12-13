@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { fillUntilEnabled } from "./support/form";
 import { jsonReply, mockApi, multipartField, streamReply } from "./support/mock-api";
 
-// Plan C14, C19, Req 3.4, 3.5, 3.6, 3.8: the /analysis screen end to end. The page is rendered by
+// Plan C14, C19: the /analysis screen end to end. The page is rendered by
 // the real server (mock sandbox); every browser call goes through `mockApi`.
 
 const INSTRUCTION = "月ごとの売上を集計して、棒グラフにしてください";

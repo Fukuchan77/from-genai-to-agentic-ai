@@ -75,7 +75,7 @@ describe("buildAllowedSchemas", () => {
 	});
 });
 
-describe("buildAllowedSchemas with a real client (Req 1.8)", () => {
+describe("buildAllowedSchemas with a real client", () => {
 	const closers: (() => Promise<void>)[] = [];
 
 	afterEach(async () => {

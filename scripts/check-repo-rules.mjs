@@ -1276,7 +1276,7 @@ const runners = {
 			}
 			if (file.relativePath.startsWith(DOCKER_ALLOWED_DIRECTORY)) continue;
 			if (DOCKER_TEST_SUPPORT.has(file.relativePath)) continue;
-			// Approximation (plan C16): `node:http` reaches the Docker Engine through a unix socket, so
+			// Approximation: `node:http` reaches the Docker Engine through a unix socket, so
 			// the `socketPath` option and the socket file names mark a Docker connection. A path built
 			// at run time or a raw `node:net` connection is not detected.
 			for (const token of file.tokens) {

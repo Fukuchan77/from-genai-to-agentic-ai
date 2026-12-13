@@ -428,7 +428,7 @@ function agentMockModel(): MockLanguageModelV4 {
   });
 }
 
-describe("stage 4 extractTask input limit (5.1, 5.2, 8.5)", { timeout: 1000 }, () => {
+describe("stage 4 extractTask input limit", { timeout: 1000 }, () => {
   it("keeps all committed EVAL_CASES within EXTRACT_MAX_TEXT_CHARS", () => {
     const cases = parseEvalSet(EVAL_CASES);
     expect(cases.length).toBeGreaterThan(0);
@@ -470,7 +470,7 @@ describe("stage 4 extractTask input limit (5.1, 5.2, 8.5)", { timeout: 1000 }, (
   });
 });
 
-describe("stage 5 createGuardedAgent input limit and re-exports (5.3, 5.4, 5.5, 8.5)", {
+describe("stage 5 createGuardedAgent input limit and re-exports", {
   timeout: 1000,
 }, () => {
   it("re-exports the exact agent limit references from limits.ts", () => {

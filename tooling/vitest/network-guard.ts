@@ -1,4 +1,4 @@
-// Side-effect-free hermetic network guard (plan C18, Req 2.11). `setup-hermetic.ts` installs it
+// Side-effect-free hermetic network guard. `setup-hermetic.ts` installs it
 // for every test file; tests import this module directly when they must not install it themselves.
 import dgram from "node:dgram";
 import dns from "node:dns";

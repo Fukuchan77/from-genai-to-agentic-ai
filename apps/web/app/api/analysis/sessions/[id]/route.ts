@@ -1,7 +1,7 @@
 import { GuardError, toErrorResponse } from "@/lib/server/errors";
 import { getSandboxSelection } from "@/lib/server/platform";
 
-// DELETE /api/analysis/sessions/[id] (plan C13, Req 3.7): the learner ends the analysis session and
+// DELETE /api/analysis/sessions/[id]: the learner ends the analysis session and
 // its sandbox is closed at once. It acts on the same registry `/api/analysis` made the sandbox in
 // (one registry for the whole process), so a session made by one route is ended by another. Asking
 // again, or for a session that never existed or already ended, is not an error.

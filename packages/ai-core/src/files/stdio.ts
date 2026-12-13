@@ -1,5 +1,5 @@
 // Entry point of the file server: `node stdio.ts` runs it under Node's type stripping, with no
-// loader or extra dependency (CL-3). stdout carries the protocol, so every message goes to stderr.
+// loader or extra dependency. stdout carries the protocol, so every message goes to stderr.
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { createFilesServer, resolveServerRoot } from "./server.ts";
 

@@ -24,7 +24,7 @@ export function toDisplayError(error: Error): StreamError {
 
 export interface ErrorBannerProps {
 	readonly error: Error;
-	/** Sends the failed request again; the learner's message stays in the conversation (Req 3.6). */
+	/** Sends the failed request again; the learner's message stays in the conversation. */
 	readonly onRetry: () => void;
 	readonly onDismiss?: () => void;
 }

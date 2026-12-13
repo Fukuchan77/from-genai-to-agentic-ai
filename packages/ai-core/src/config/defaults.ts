@@ -53,7 +53,7 @@ export const DEFAULT_DATABASE = Object.freeze({
 	database: "agentic_ai",
 });
 
-/** Default allowed root of the self-made file MCP server, relative to the repository root (003 CL-5). */
+/** Default allowed root of the self-made file MCP server, relative to the repository root. */
 export const DEFAULT_MCP_FS_ROOT = "workspace/";
 
 export const DEFAULT_TOOLS = Object.freeze({

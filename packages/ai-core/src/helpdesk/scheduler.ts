@@ -1,7 +1,7 @@
 import type { Plan, PlanTask } from "./plan-schema";
 
 /**
- * Picks the task to run next (Req 2.2): the first task in plan order that is not completed and
+ * Picks the task to run next: the first task in plan order that is not completed and
  * whose dependencies are all completed. Returns `undefined` when everything is done, or when the
  * tasks left wait on something that never completes. A pure function.
  */

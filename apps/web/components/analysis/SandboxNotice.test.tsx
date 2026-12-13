@@ -7,7 +7,7 @@ import { SandboxNotice } from "./SandboxNotice";
 afterEach(cleanup);
 
 describe("SandboxNotice", () => {
-	it("tells which sandbox the analysis will use, politely, for each enabled kind (Req 3.8)", () => {
+	it("tells which sandbox the analysis will use, politely, for each enabled kind", () => {
 		const { rerender } = render(<SandboxNotice sandbox={{ kind: "e2b" }} />);
 		expect(screen.getByRole("status").textContent).toContain("E2B");
 
@@ -19,7 +19,7 @@ describe("SandboxNotice", () => {
 		expect(screen.queryByRole("alert")).toBeNull();
 	});
 
-	it("shows the server's reason and guidance when the analysis is disabled (Req 3.8)", () => {
+	it("shows the server's reason and guidance when the analysis is disabled", () => {
 		render(
 			<SandboxNotice
 				sandbox={{

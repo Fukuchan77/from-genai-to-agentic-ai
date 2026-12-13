@@ -59,7 +59,7 @@ const currentTimeInputSchema = z.object({
 		.describe(`IANA のタイムゾーン名。省略時は ${DEFAULT_TIME_ZONE}。`),
 });
 
-/** Returns the current time from the injected clock; never reads the system time (Req 5.7). */
+/** Returns the current time from the injected clock; never reads the system time. */
 export function createCurrentTimeTool(
 	clock: Clock,
 ): AciTool<z.output<typeof currentTimeInputSchema>, CurrentTimeResult> {

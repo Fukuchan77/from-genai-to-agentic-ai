@@ -1,11 +1,11 @@
-// Capability observation (003 Req 3.3, plan C16): how often a real local model repairs analysis
+// Capability observation (003): how often a real local model repairs analysis
 // code that is deliberately wrong and still finishes the run, inside a REAL Docker sandbox. The
 // instruction tells the model to run a snippet that reads a column the file does not have, so the
 // first run always fails with a KeyError and the model has to read the traceback and fix it.
 //
 // It prints a results table (paste it into research.md) and asserts only invariants: every run
 // ends with a known status and the numbers are finite. The completion rate itself is observed, not
-// asserted. No cumulative cap on `fixes` is asserted: CL-26 counts fixes per failure, so a run
+// asserted. No cumulative cap on `fixes` is asserted: fixes are counted per failure, so a run
 // that recovers twice legitimately has more than MAX_FIX_ATTEMPTS fixes in total.
 //
 // TODAY THIS TEST ALWAYS SKIPS. The `local` lane's network guard blocks the Docker socket on
@@ -156,7 +156,7 @@ describeLocal("analysis fix loop on a local model with a real sandbox", (it) => 
 					if (result.status === "succeeded" && result.tables.length > 0) completed++;
 
 					// Invariants only: the run ended with a known status and finite numbers. No cumulative
-					// cap on fixes (CL-26 counts them per failure).
+					// cap on fixes (fixes are counted per failure).
 					expect(KNOWN_STATUSES).toContain(result.status);
 					expect(Number.isInteger(result.fixes) && result.fixes >= 0).toBe(true);
 					expect(Number.isFinite(seconds)).toBe(true);

@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 
-/** One extracted requirement as `data-requirements-preview` carries it (plan C13). */
+/** One extracted requirement as `data-requirements-preview` carries it. */
 export interface RequirementsPreviewItem {
 	readonly text: string;
 	readonly personaId: string;
@@ -31,7 +31,7 @@ const CATEGORIES = [
 ] as const satisfies readonly { key: keyof RequirementsPreviewData; label: string }[];
 
 /**
- * The requirements extracted so far (Req 5.3, plan C14). The server extracts and merges; this only
+ * The requirements extracted so far. The server extracts and merges; this only
  * shows the latest state part. The whole region is polite and announces additions, so a screen
  * reader hears each answer's new items without the learner moving focus.
  */

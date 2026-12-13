@@ -165,7 +165,7 @@ function hangingFetcher() {
 }
 
 describe("POST /api/agent/tools", () => {
-	it("streams tool parts in order, then the answer, with run metadata (Req 5.1, 5.5, 5.6)", async () => {
+	it("streams tool parts in order, then the answer, with run metadata", async () => {
 		setPlatformForTesting(await mockPlatform());
 
 		const response = await POST(agentRequest("東京の天気を教えて"));
@@ -195,7 +195,7 @@ describe("POST /api/agent/tools", () => {
 		expect(start?.messageMetadata).not.toHaveProperty("run");
 	});
 
-	it("reports the step limit as the stop reason in the finish metadata (Req 6.2)", async () => {
+	it("reports the step limit as the stop reason in the finish metadata", async () => {
 		const platform = await mockPlatform();
 		setPlatformForTesting({
 			...platform,
@@ -210,7 +210,7 @@ describe("POST /api/agent/tools", () => {
 		});
 	});
 
-	it("lists tools that need unset settings as disabledTools from the server's config (Req 5.4)", async () => {
+	it("lists tools that need unset settings as disabledTools from the server's config", async () => {
 		setPlatformForTesting(await mockPlatform());
 
 		const chunks = await readChunks(await POST(agentRequest("東京の天気を教えて")));
@@ -223,7 +223,7 @@ describe("POST /api/agent/tools", () => {
 		}
 	});
 
-	it("registers the web search tool and lists nothing when the key is configured (Req 5.4)", async () => {
+	it("registers the web search tool and lists nothing when the key is configured", async () => {
 		const platform = await mockPlatform();
 		setPlatformForTesting({
 			...platform,
@@ -255,7 +255,7 @@ describe("POST /api/agent/tools", () => {
 		expect(created.agents).toHaveLength(0);
 	});
 
-	it("creates a separate GuardedAgent per request with that request's signal (ADR-6)", async () => {
+	it("creates a separate GuardedAgent per request with that request's signal", async () => {
 		setPlatformForTesting(await mockPlatform());
 		// A Request keeps a dependent signal of the one passed in, so compare with `request.signal`.
 		const first = agentRequest("東京の天気を教えて", {}, new AbortController().signal);
@@ -270,7 +270,7 @@ describe("POST /api/agent/tools", () => {
 		expect(created.options[1]?.signal).toBe(second.signal);
 	});
 
-	it("turns a tool that exceeds AGENT_TOOL_TIMEOUT_MS into a timeout result and keeps looping (Req 6.4)", async () => {
+	it("turns a tool that exceeds AGENT_TOOL_TIMEOUT_MS into a timeout result and keeps looping", async () => {
 		const clock = createFakeClock(1_000);
 		const platform = await mockPlatform();
 		const { fetcher, started } = hangingFetcher();
@@ -295,7 +295,7 @@ describe("POST /api/agent/tools", () => {
 		});
 	});
 
-	it("aborts the run and the running tool when the request is aborted (Req 6.3)", async () => {
+	it("aborts the run and the running tool when the request is aborted", async () => {
 		const platform = await mockPlatform();
 		const { fetcher, started } = hangingFetcher();
 		setPlatformForTesting({ ...platform, ports: { ...platform.ports, http: fetcher } });
@@ -357,7 +357,7 @@ describe("POST /api/agent/tools", () => {
 		);
 	});
 
-	it("rejects a malformed body before creating an agent (Req 3.11)", async () => {
+	it("rejects a malformed body before creating an agent", async () => {
 		setPlatformForTesting(await mockPlatform());
 
 		const response = await POST(agentRequest("hi", { modelId: "no-such-model" }));
@@ -404,7 +404,7 @@ describe("POST /api/agent/tools", () => {
 		["local", "ollama"],
 		["mock", "mock"],
 	] as const)(
-		"sends the shared Ollama num_ctx only to Ollama models (%s / %s, plan C8)",
+		"sends the shared Ollama num_ctx only to Ollama models (%s / %s)",
 		async (mode, provider) => {
 			const platform = await mockPlatform();
 			const model = createTextStreamModel("こんにちは。");
@@ -426,7 +426,7 @@ describe("POST /api/agent/tools", () => {
 		},
 	);
 
-	it("matches the generated SSE fixture used by the E2E specs (Req 1.17)", async () => {
+	it("matches the generated SSE fixture used by the E2E specs", async () => {
 		setPlatformForTesting(await mockPlatform());
 
 		const response = await POST(agentRequest("東京の天気を教えて"));

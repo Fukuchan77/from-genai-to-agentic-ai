@@ -1,4 +1,4 @@
-// Child process of tests/unit/model.test.ts (task 2.2). Run it with
+// Child process of tests/unit/model.test.ts. Run it with
 // `node --conditions=react-server tests/unit/helpers/base-url-probe.ts '"openai"'`: the one argument is a
 // cloud provider as JSON. It builds that provider's model through `selectModel`, calls the model once with a
 // fake `fetch` that answers 401 at once, and prints the URLs of the requests it caught as JSON on stdout.

@@ -90,7 +90,7 @@ function firstAndLast(provider: Provider): string[] {
   return [...new Set([ids[0] ?? "", ids[ids.length - 1] ?? ""])];
 }
 
-describe("chooseModel when the settings are valid (4.5, 5.5)", { timeout: 1000 }, () => {
+describe("chooseModel when the settings are valid", { timeout: 1000 }, () => {
   it.each(
     PROVIDERS.flatMap((provider) =>
       firstAndLast(provider).map((modelId) => ({ provider, modelId })),
@@ -114,7 +114,7 @@ describe("chooseModel when the settings are valid (4.5, 5.5)", { timeout: 1000 }
   );
 });
 
-describe("chooseModel when the settings are invalid (3.4, 3.5, 7.5)", { timeout: 1000 }, () => {
+describe("chooseModel when the settings are invalid", { timeout: 1000 }, () => {
   const INVALID: readonly {
     readonly name: string;
     readonly values: EnvValues;
@@ -242,7 +242,7 @@ const HELP_ROWS: readonly {
   ...cloudRows("google"),
 ];
 
-describe("connectionHelp (4.6, 4.7)", { timeout: 1000 }, () => {
+describe("connectionHelp", { timeout: 1000 }, () => {
   it("covers all four providers (the table is not empty)", () => {
     expect([...new Set(HELP_ROWS.map((row) => row.provider))].sort()).toEqual(
       [...PROVIDERS].sort(),
@@ -257,7 +257,7 @@ describe("connectionHelp (4.6, 4.7)", { timeout: 1000 }, () => {
   );
 
   it.each(PROVIDERS.filter((provider) => provider !== "ollama"))(
-    "never mentions Ollama for %s, whatever the status (4.6)",
+    "never mentions Ollama for %s, whatever the status",
     (provider) => {
       const selected = selectedFor(provider);
 
@@ -269,7 +269,7 @@ describe("connectionHelp (4.6, 4.7)", { timeout: 1000 }, () => {
     },
   );
 
-  it.each(PROVIDERS)("shows no key value for %s, whatever the status (5.5)", (provider) => {
+  it.each(PROVIDERS)("shows no key value for %s, whatever the status", (provider) => {
     const selected = selectedCarryingKey(provider);
     // Control: the key can be reached through the values of `selected`, so the check below can fail.
     expect(JSON.stringify(selected), "the stand-in selection").toContain(FAKE_KEY);
@@ -304,7 +304,7 @@ const CALLED_THE_MODEL = [
 ];
 
 // A child process starts the script, so this part uses the longer timeout of the tests that run tools (NFR).
-describe("scripts/hello.ts with an invalid AI_PROVIDER, run as a child process (3.3, 3.4, 3.5, 7.7)", {
+describe("scripts/hello.ts with an invalid AI_PROVIDER, run as a child process", {
   timeout: 120_000,
 }, () => {
   /** All five names are given, so that a `.env.local` or the shell cannot fill in a name that is left out. */
@@ -328,7 +328,7 @@ describe("scripts/hello.ts with an invalid AI_PROVIDER, run as a child process (
     return { result, seconds: (performance.now() - started) / 1000 };
   }
 
-  it("is started by the command of the hello task, which reads .env.local first (4.4)", () => {
+  it("is started by the command of the hello task, which reads .env.local first", () => {
     expect(taskArgv("hello").slice(1), "the arguments that node gets from the task").toEqual([
       "--env-file-if-exists=.env.local",
       "--conditions=react-server",

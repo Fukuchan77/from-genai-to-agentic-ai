@@ -14,10 +14,10 @@ import { toErrorResponse, toStreamErrorText } from "@/lib/server/errors";
 import { type GuardPolicy, guardRequest } from "@/lib/server/guard";
 import { getArxivClient, getPlatform } from "@/lib/server/platform";
 
-// POST /api/research (plan C13, Req 4.2, 4.6, 4.8-4.10): guard -> resolve a model that can call
+// POST /api/research: guard -> resolve a model that can call
 // tools -> stream the Agent Inspector events and the token usage while `runResearch` calls the
 // sub-agents, then the checked report. A refusal that needs no stream happens before any model call.
-// arXiv being unreachable is not a refusal: the search becomes a gap in the report (Req 4.7).
+// arXiv being unreachable is not a refusal: the search becomes a gap in the report.
 
 export const dynamic = "force-dynamic";
 

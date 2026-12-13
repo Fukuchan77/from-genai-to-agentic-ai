@@ -3,7 +3,7 @@ import { fillUntilEnabled } from "./support/form";
 import { installLatencyProbe, readLatencies } from "./support/latency-probe";
 import { loadFixture, mockApi, streamReply } from "./support/mock-api";
 
-// NFR-04 (ストリーミング応答性): in `mock` mode the chat screen shows a response chunk within
+// (ストリーミング応答性): in `mock` mode the chat screen shows a response chunk within
 // 100 ms of receiving it. The probe stamps each chunk when the page's fetch reader receives it and
 // stamps the moment the conversation's text contains that chunk, both with `performance.now()`.
 

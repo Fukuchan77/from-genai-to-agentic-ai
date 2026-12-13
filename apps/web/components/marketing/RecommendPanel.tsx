@@ -13,7 +13,7 @@ import { ProfileView, type ProfileViewData } from "./ProfileView";
 /** The command that fills the catalog and the personas; the server's 503 message names it. */
 export const SEED_COMMAND = "mise run seed:samples";
 
-/** One `data-marketing-recommendation` product (Req 6.5). */
+/** One `data-marketing-recommendation` product. */
 export interface RecommendationItemView {
 	readonly productId: string;
 	readonly name: string;
@@ -29,7 +29,7 @@ export interface RecommendationView {
 	readonly reason?: string;
 }
 
-/** The data parts `/api/marketing/recommend` streams (plan C13, "ストリームのパート"). */
+/** The data parts `/api/marketing/recommend` streams. */
 type RecommendDataParts = {
 	"marketing-profile": ProfileViewData;
 	"marketing-recommendation": RecommendationView;
@@ -83,7 +83,7 @@ export function selectProfile(messages: readonly UIMessage[]): ProfileViewData |
 
 /**
  * The request of one turn: the whole conversation (the route accepts the `data-*` parts of earlier
- * assistant messages and ignores them) and the profile the screen holds (Req 6.4).
+ * assistant messages and ignores them) and the profile the screen holds.
  */
 export function prepareRecommendRequest({
 	id,
@@ -173,7 +173,7 @@ export interface RecommendPanelProps {
 }
 
 /**
- * The recommendation chat (plan C14, Req 6.4, 6.5): a conversation, the profile it builds up, and
+ * The recommendation chat: a conversation, the profile it builds up, and
  * the recommended products drawn from the `data-marketing-recommendation` part. Product names,
  * prices and the removal count come from the server; this panel only shows them.
  */

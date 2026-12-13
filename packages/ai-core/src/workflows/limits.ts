@@ -7,7 +7,7 @@ export type WorkflowLimits = { readonly [K in keyof typeof DEFAULT_WORKFLOW_LIMI
 export type WorkflowLimitOverrides = { readonly [K in keyof WorkflowLimits]?: number | undefined };
 
 /**
- * Rejects a caller-supplied count that is not a positive integer or exceeds `max` (CL-3). The
+ * Rejects a caller-supplied count that is not a positive integer or exceeds `max`. The
  * workflows own no `ToolLoopAgent`, so these limits are what bounds their LLM calls.
  */
 export function assertWithinLimit(name: string, value: number, max: number): void {

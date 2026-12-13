@@ -2,7 +2,7 @@ import { DEFAULT_ANALYSIS } from "@platform/ai-core/config";
 import { toErrorResponse } from "@/lib/server/errors";
 import { getSandboxSelection } from "@/lib/server/platform";
 
-// GET /api/analysis/status (plan C13, Req 3.8): which sandbox the analysis would use, or why it is
+// GET /api/analysis/status: which sandbox the analysis would use, or why it is
 // disabled and what to set up, and the upload limits the screen shows. It calls no LLM and starts no
 // sandbox. Only the fields below are sent: no key, socket path or error text.
 

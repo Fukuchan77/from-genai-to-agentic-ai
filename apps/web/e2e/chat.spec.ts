@@ -8,7 +8,7 @@ import {
 	streamReply,
 } from "./support/mock-api";
 
-// Req 1.17, 3.1, 3.3, 3.5, 3.6, NFR-10: the chat screen against the generated `chat-greeting.sse`
+// The chat screen against the generated `chat-greeting.sse`
 // stream, served by `page.route` so that the moment each chunk arrives is under the test's control.
 
 const FULL_ANSWER = "こんにちは。モックモードから決定論的に応答しています。";
@@ -156,7 +156,7 @@ test("chat: a failed request shows the error and resend answers without losing t
 	const alert = errorAlert(page);
 	await expect(alert).toContainText("エラーが発生しました");
 	await expect(alert).toContainText("モデルのプロバイダに接続できませんでした。");
-	// Req 3.6: the sent message is not lost.
+	// The sent message is not lost.
 	await expect(conversation(page).getByText("こんにちは", { exact: true })).toBeVisible();
 
 	await alert.getByRole("button", { name: "再送信" }).click();

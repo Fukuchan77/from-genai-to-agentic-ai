@@ -19,7 +19,7 @@ export interface AllowListSelection {
 }
 
 /**
- * Narrows what the server lists to an allow-list (Req 1.8). Matching is by exact name. Each tool
+ * Narrows what the server lists to an allow-list. Matching is by exact name. Each tool
  * keeps the server's own input schema, closed to unknown properties like the client's default.
  */
 export function buildAllowedSchemas(
@@ -83,7 +83,7 @@ interface SchemaLoadingClient {
 
 /**
  * Turns the allowed tools of `definitions` into client tools. Only the names in the selection become
- * tools (Req 1.8); the others are never created.
+ * tools; the others are never created.
  *
  * The client is used through `SchemaLoadingClient` on purpose: with TypeScript 7.1-dev, instantiating
  * `toolsFromDefinitions<TOOL_SCHEMAS>` with explicit schemas fails with "instantiations are

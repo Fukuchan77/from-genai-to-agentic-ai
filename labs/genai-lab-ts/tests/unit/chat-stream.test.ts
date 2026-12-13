@@ -268,7 +268,7 @@ afterEach(() => {
 // The tests
 // ---------------------------------------------------------------------------------------------------
 
-describe("the model is the argument (1.1)", PER_TEST_TIMEOUT, () => {
+describe("the model is the argument", PER_TEST_TIMEOUT, () => {
   it("calls the model that was passed, once, and no other model", async () => {
     const passed = modelAnswering(answer("Hi"));
     const bystander = modelAnswering(answer("Other"));
@@ -281,7 +281,7 @@ describe("the model is the argument (1.1)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("what the model receives (1.2, 1.3, 1.6)", PER_TEST_TIMEOUT, () => {
+describe("what the model receives", PER_TEST_TIMEOUT, () => {
   it.each([
     [
       "user, assistant, user",
@@ -328,11 +328,11 @@ describe("what the model receives (1.2, 1.3, 1.6)", PER_TEST_TIMEOUT, () => {
     },
   );
 
-  it("has a fixed system message that is real text, not an empty string (1.3)", () => {
+  it("has a fixed system message that is real text, not an empty string", () => {
     expect(CHAT_SYSTEM.trim()).not.toBe("");
   });
 
-  it("sends the model no tools (1.6)", async () => {
+  it("sends the model no tools", async () => {
     const model = modelAnswering(answer("ok"));
 
     await readAll(await streamChat(model, { messages: [user("u1", "Hello")] }));
@@ -355,7 +355,7 @@ describe("what the model receives (1.2, 1.3, 1.6)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("fragments are sent as they come (1.4)", PER_TEST_TIMEOUT, () => {
+describe("fragments are sent as they come", PER_TEST_TIMEOUT, () => {
   it("can read the first fragment before the model has finished", async () => {
     const mock = controlledModel();
     const response = await streamChat(mock.model, { messages: [user("u1", "Hello")] });
@@ -388,7 +388,7 @@ describe("fragments are sent as they come (1.4)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("the response and the end of the stream (1.5, 2.6)", PER_TEST_TIMEOUT, () => {
+describe("the response and the end of the stream", PER_TEST_TIMEOUT, () => {
   it("is a 200 event stream", async () => {
     const response = await streamChat(modelAnswering(answer("Hi")), {
       messages: [user("u1", "Hello")],
@@ -421,7 +421,7 @@ describe("the response and the end of the stream (1.5, 2.6)", PER_TEST_TIMEOUT, 
   });
 });
 
-describe("an abort signal reaches the model and stops the text (4.5)", PER_TEST_TIMEOUT, () => {
+describe("an abort signal reaches the model and stops the text", PER_TEST_TIMEOUT, () => {
   it("hands the model a signal that fires when the one passed in fires", async () => {
     const mock = controlledModel();
     const controller = new AbortController();
@@ -464,7 +464,7 @@ describe("an abort signal reaches the model and stops the text (4.5)", PER_TEST_
   });
 });
 
-describe("an abort before any text arrived (4.5)", PER_TEST_TIMEOUT, () => {
+describe("an abort before any text arrived", PER_TEST_TIMEOUT, () => {
   it("sends no text part when the signal fires before the model produced anything", async () => {
     const mock = controlledModel();
     const controller = new AbortController();
@@ -494,7 +494,7 @@ describe("an abort before any text arrived (4.5)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("a failed model call (6.4)", PER_TEST_TIMEOUT, () => {
+describe("a failed model call", PER_TEST_TIMEOUT, () => {
   it("answers with the fixed error text and nothing of the error, the address, or the prompt", async () => {
     const model = new MockLanguageModelV4({
       doStream: async () => {
@@ -534,7 +534,7 @@ describe("a failed model call (6.4)", PER_TEST_TIMEOUT, () => {
   });
 });
 
-describe("what the server logs on a failure (6.5)", PER_TEST_TIMEOUT, () => {
+describe("what the server logs on a failure", PER_TEST_TIMEOUT, () => {
   it("logs the kind of the failure and nothing else", async () => {
     const error = fatalError();
     const model = new MockLanguageModelV4({

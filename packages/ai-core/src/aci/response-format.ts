@@ -9,7 +9,7 @@ export interface ResponseFormatOptions {
 }
 
 /**
- * Applies the `response_format` the model asked for (Req 1.6). `detailed` returns the text as it
+ * Applies the `response_format` the model asked for. `detailed` returns the text as it
  * is; `concise` cuts it at `maxCharacters` code points (never inside a surrogate pair), says how
  * much was left out and appends the hint for getting the whole text.
  */

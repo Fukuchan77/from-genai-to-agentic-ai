@@ -15,7 +15,7 @@ function compareIds(left: string, right: string): number {
 }
 
 /**
- * A deterministic stand-in for a hosted rerank model (plan C2). The question and each candidate are
+ * A deterministic stand-in for a hosted rerank model. The question and each candidate are
  * cut into words with the full-text index's segmentation, and a candidate scores the fraction of
  * the question's distinct words it contains. Needs no key and no network; ties go to the smaller id.
  */

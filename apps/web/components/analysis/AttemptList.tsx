@@ -44,7 +44,7 @@ function Stream({ label, text, name }: { label: string; text: string; name: stri
 }
 
 /**
- * The history of the generated code's runs (plan C14, Req 3.4, 3.6): for each run its code,
+ * The history of the generated code's runs: for each run its code,
  * standard output, error output and whether it was a fix. When the fixes were used up
  * (`attempt-limit`) the analysis stopped and the last code and error are highlighted. All text
  * is rendered as text, never as markup.

@@ -17,7 +17,7 @@ import { type AnalysisEvent, createRunPythonTool } from "./run-python-tool";
 import { type UploadKind, uploadKindOf } from "./upload-check";
 
 // `runAnalysis` reaches the sandbox only through the `SandboxSession` port. It writes the learner's
-// file as raw bytes and never parses it on the host (ADR-1): reading it is the sandbox's job.
+// file as raw bytes and never parses it on the host: reading it is the sandbox's job.
 
 export interface AnalysisFile {
 	/** The name the learner gave it. Only its extension is used; the name is shown to the model as data. */
@@ -47,7 +47,7 @@ export type AnalysisStatus =
 	| "incomplete"
 	/** The sandbox stopped working (closed, expired, Docker stopped), so the run ended. */
 	| "sandbox-unavailable"
-	/** The code kept failing and the allowed fixes were used up (Req 3.4). */
+	/** The code kept failing and the allowed fixes were used up. */
 	| "attempt-limit"
 	/** The workbook could not be opened, so nothing was analysed. */
 	| "unreadable"
@@ -147,7 +147,7 @@ const STOP_TEXT: Readonly<Record<string, string>> = {
 };
 
 /**
- * Analyses the learner's file in the sandbox (Req 3.1, 3.3–3.6). The loop is an agent: the model
+ * Analyses the learner's file in the sandbox. The loop is an agent: the model
  * reads each run's result and decides to fix the code or to finish (ADR-9). The code counts the
  * fixes and stops the run at the limit, so a model that never gives up cannot run the sandbox
  * forever. The caller's abort stops it: no further code runs and the abort is rethrown.

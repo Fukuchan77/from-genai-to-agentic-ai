@@ -21,11 +21,11 @@ export type SummaryStrategy = "whole" | "staged";
 
 export interface SummaryPlan {
 	readonly strategy: SummaryStrategy;
-	/** The safety-factored estimate of the source text the decision was based on (Req 4.12). */
+	/** The safety-factored estimate of the source text the decision was based on. */
 	readonly estimatedInputTokens: number;
 	/** `[text]` for `whole`; the parts to summarize one by one for `staged`. */
 	readonly chunks: readonly string[];
-	/** Timestamped sources must produce chapters (Req 4.10). */
+	/** Timestamped sources must produce chapters. */
 	readonly withChapters: boolean;
 	readonly title?: string;
 }

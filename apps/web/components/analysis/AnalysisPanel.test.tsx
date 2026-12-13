@@ -115,7 +115,7 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-describe("AnalysisPanel: sandbox disabled (Req 3.8)", () => {
+describe("AnalysisPanel: sandbox disabled", () => {
 	const disabled = {
 		status: {
 			sandbox: {
@@ -294,7 +294,7 @@ describe("AnalysisPanel: showing the stream", () => {
 		expect(screen.getByText("最後のコードとエラー")).toBeTruthy();
 	});
 
-	it("tells that the sandbox was recreated (Req 3.7)", () => {
+	it("tells that the sandbox was recreated", () => {
 		chat.state = {
 			...chat.state,
 			messages: [
@@ -367,7 +367,7 @@ describe("AnalysisPanel: showing the stream", () => {
 	});
 });
 
-describe("AnalysisPanel: ending the session (Req 3.7)", () => {
+describe("AnalysisPanel: ending the session", () => {
 	async function startAndEnd() {
 		const view = renderPanel();
 		choose(new File(["x"], "a.csv"));
@@ -482,7 +482,7 @@ describe("selectAnalysisView", () => {
 	});
 });
 
-describe("AnalysisPanel: the sandbox becomes unavailable at run time (Req 3.8)", () => {
+describe("AnalysisPanel: the sandbox becomes unavailable at run time", () => {
 	const GUIDANCE = "Docker を起動してください";
 	const body503 = JSON.stringify({
 		error: {

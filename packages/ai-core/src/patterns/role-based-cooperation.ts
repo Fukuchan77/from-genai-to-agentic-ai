@@ -99,9 +99,9 @@ function tokensUsed(run: AgentRunSummary): number {
 }
 
 /**
- * Role-Based Cooperation (Req 4.7): roles work in order, each as its own guarded `ToolLoopAgent`,
- * and each sees the task and what the earlier roles produced. All roles share one token budget
- * (CL-8): a role gets what is left as its `maxTotalTokens`, and when nothing is left the next role
+ * Role-Based Cooperation: roles work in order, each as its own guarded `ToolLoopAgent`,
+ * and each sees the task and what the earlier roles produced. All roles share one token budget:
+ *a role gets what is left as its `maxTotalTokens`, and when nothing is left the next role
  * does not run. A role that ends in `error`, `aborted` or `timeout` ends the hand-off too. Either
  * way the result keeps what was produced and names why it stopped.
  *

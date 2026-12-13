@@ -134,7 +134,7 @@ afterEach(() => {
 // 2.1: what is accepted
 // ---------------------------------------------------------------------------------------------------
 
-describe("a request in the shape the chat screen sends is accepted (2.1)", PER_TEST_TIMEOUT, () => {
+describe("a request in the shape the chat screen sends is accepted", PER_TEST_TIMEOUT, () => {
   it.each([
     ["a submit", validBody({ trigger: "submit-message" })],
     ["a regenerate", validBody({ trigger: "regenerate-message" })],
@@ -222,21 +222,21 @@ type Rejection = readonly [label: string, bodyText: string, code: string];
 
 /** The rows of the plan's judgement table. Each label names the row. */
 const TABLE_ROWS: readonly Rejection[] = [
-  ["a lone brace (2.2)", "{", "invalid-json"],
+  ["a lone brace", "{", "invalid-json"],
   [
-    "a body that stops in the middle of a message (2.2)",
+    "a body that stops in the middle of a message",
     `{"id":"c","messages":[{"id":"u1","role":"user","parts":[{"type":"text","text":"${MARKER}`,
     "invalid-json",
   ],
   ["an empty array", "[]", "invalid-shape"],
-  ["a body with a `system` key (2.3)", json(validBody({ system: MARKER })), "unknown-key"],
+  ["a body with a `system` key", json(validBody({ system: MARKER })), "unknown-key"],
   [
     "a system message that has `content` and no `parts` (keys come first, 2.3)",
     json(validBody({ messages: [{ id: "s1", role: "system", content: MARKER }, user("u1")] })),
     "unknown-key",
   ],
   [
-    "a system message in the right shape (2.4)",
+    "a system message in the right shape",
     json(
       validBody({
         messages: [{ id: "s1", role: "system", parts: [textPart(MARKER)] }, user("u1")],
@@ -260,7 +260,7 @@ const TABLE_ROWS: readonly Rejection[] = [
     "unsupported-part",
   ],
   [
-    "an assistant step-start part (2.6)",
+    "an assistant step-start part",
     json(
       validBody({
         messages: [
@@ -277,7 +277,7 @@ const TABLE_ROWS: readonly Rejection[] = [
     "unsupported-part",
   ],
   [
-    "a user text part with `state` (2.3)",
+    "a user text part with `state`",
     json(
       validBody({
         messages: [{ id: "u1", role: "user", parts: [textPart(MARKER, { state: "done" })] }],
@@ -286,7 +286,7 @@ const TABLE_ROWS: readonly Rejection[] = [
     "unknown-key",
   ],
   [
-    "an assistant text part with `providerMetadata` (2.3)",
+    "an assistant text part with `providerMetadata`",
     json(
       validBody({
         messages: [
@@ -303,7 +303,7 @@ const TABLE_ROWS: readonly Rejection[] = [
     "unknown-key",
   ],
   [
-    "an assistant text part with `citations` (2.3)",
+    "an assistant text part with `citations`",
     json(
       validBody({
         messages: [
@@ -345,19 +345,19 @@ const TABLE_ROWS: readonly Rejection[] = [
     json(validBody({ trigger: "resume-stream", messages: [user("u1")] })),
     "invalid-shape",
   ],
-  ["an empty history (2.5)", json(validBody({ messages: [] })), "invalid-history"],
+  ["an empty history", json(validBody({ messages: [] })), "invalid-history"],
   [
-    "a history that ends with the assistant (2.5)",
+    "a history that ends with the assistant",
     json(validBody({ messages: [user("u1"), assistant("a1", MARKER)] })),
     "invalid-history",
   ],
   [
-    "a user message without parts (2.7)",
+    "a user message without parts",
     json(validBody({ messages: [{ id: "u1", role: "user", parts: [] }] })),
     "empty-text",
   ],
   [
-    "a user text of only white space (2.7)",
+    "a user text of only white space",
     json(validBody({ messages: [{ id: "u1", role: "user", parts: [textPart("  \n ")] }] })),
     "empty-text",
   ],
@@ -416,7 +416,7 @@ const STAGE_ROWS: readonly Rejection[] = [
     "invalid-history",
   ],
   [
-    "an earlier user message without parts is refused even when the last one is fine (2.7)",
+    "an earlier user message without parts is refused even when the last one is fine",
     json(
       validBody({
         messages: [{ id: "u1", role: "user", parts: [] }, assistant("a1", MARKER), user("u2")],
@@ -425,12 +425,12 @@ const STAGE_ROWS: readonly Rejection[] = [
     "empty-text",
   ],
   [
-    "an earlier user message of only white space is refused even when the last one is fine (2.7)",
+    "an earlier user message of only white space is refused even when the last one is fine",
     json(validBody({ messages: [user("u1", " \t"), assistant("a1", MARKER), user("u2")] })),
     "empty-text",
   ],
   [
-    "one empty text among several user texts (2.7)",
+    "one empty text among several user texts",
     json(
       validBody({
         messages: [{ id: "u1", role: "user", parts: [textPart(MARKER), textPart("   ")] }],
@@ -511,7 +511,7 @@ const ODD_ROWS: readonly Rejection[] = [
 
 /** Rows that carry no request text: nothing for the response to echo. */
 const WITHOUT_TEXT = new Set([
-  "a lone brace (2.2)",
+  "a lone brace",
   "an empty array",
   "`null`",
   "a bare number",
@@ -539,7 +539,7 @@ async function expectRefused(label: string, bodyText: string, code: string): Pro
 }
 
 describe(
-  "a request in the wrong shape is answered with 400 and a fixed code (2.2 to 2.8)",
+  "a request in the wrong shape is answered with 400 and a fixed code",
   PER_TEST_TIMEOUT,
   () => {
     it.each(TABLE_ROWS)("%s -> %s", async (label, bodyText, code) => {
@@ -566,7 +566,7 @@ describe("odd bodies never throw and never end in a 500", PER_TEST_TIMEOUT, () =
   });
 });
 
-describe("every refusal code is covered (2.2 to 2.7)", PER_TEST_TIMEOUT, () => {
+describe("every refusal code is covered", PER_TEST_TIMEOUT, () => {
   it("has at least one row for each of the seven codes", () => {
     const codes = new Set([...TABLE_ROWS, ...STAGE_ROWS, ...ODD_ROWS].map(([, , code]) => code));
     expect([...codes].sort()).toEqual(
@@ -587,7 +587,7 @@ describe("every refusal code is covered (2.2 to 2.7)", PER_TEST_TIMEOUT, () => {
 // 4.4: the abort signal of the request reaches the model
 // ---------------------------------------------------------------------------------------------------
 
-describe("the request's abort signal reaches the model (4.4)", PER_TEST_TIMEOUT, () => {
+describe("the request's abort signal reaches the model", PER_TEST_TIMEOUT, () => {
   it("fires the signal that the model received when the request is aborted", async () => {
     const parts: ModelPart[] = [];
     let controller: ReadableStreamDefaultController<ModelPart> | undefined;

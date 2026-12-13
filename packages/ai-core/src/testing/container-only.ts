@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe } from "vitest";
 import { DEFAULT_SANDBOX } from "../config/defaults";
 import { probeDockerEnvironment } from "../sandbox/docker/probe";
 
-// Skip helper for `*.container.test.ts` (003 CL-9, review F-16): the container suite needs a real
+// Skip helper for `*.container.test.ts`: the container suite needs a real
 // Docker Engine and the sandbox image, and says why it skipped when either is missing. It mirrors
 // `describeLocal`.
 

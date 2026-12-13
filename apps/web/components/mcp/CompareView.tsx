@@ -84,8 +84,7 @@ function Summary({ result }: { readonly result: CompareResult }) {
 }
 
 /**
- * The same task done with one high-level tool and with low-level tools in combination (plan C14,
- * Req 1.12). The server measured and compared; this shows the numbers, flags the side that did not
+ * The same task done with one high-level tool and with low-level tools in combination. The server measured and compared; this shows the numbers, flags the side that did not
  * finish, and shows no ratio the server did not compute. The region is `aria-live="polite"` so the
  * result is announced when it arrives.
  */

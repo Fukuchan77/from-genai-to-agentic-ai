@@ -93,7 +93,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("ToolAgentPanel", () => {
-	it("posts to the agent route with the selected model and persona (Req 5.1)", () => {
+	it("posts to the agent route with the selected model and persona", () => {
 		renderPanel();
 		expect(((chat.options?.transport ?? {}) as { api?: string }).api).toBe("/api/agent/tools");
 
@@ -160,7 +160,7 @@ describe("ToolAgentPanel", () => {
 		expect(screen.getByRole("alert").textContent).toContain("失敗しました。");
 	});
 
-	it("hides the run summary of the answer that is still streaming and offers stop (Req 6.3)", () => {
+	it("hides the run summary of the answer that is still streaming and offers stop", () => {
 		chat.state.status = "streaming";
 		chat.state.messages = [
 			{ id: "u1", role: "user", parts: [{ type: "text", text: "x" }] },

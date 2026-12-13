@@ -25,7 +25,7 @@ describe("checkDescription: headings", () => {
 		expect(checkDescription(GOOD, described)).toEqual([]);
 	});
 
-	it("publishes the three headings of CL-18", () => {
+	it("publishes the three headings of the ACI description format", () => {
 		expect(DESCRIPTION_HEADINGS).toEqual(["使うとき:", "使わないとき:", "例:"]);
 	});
 
@@ -210,7 +210,7 @@ describe("checkJsonSchemaDescription", () => {
 		expect(checkJsonSchemaDescription(GOOD, schema)).toEqual([]);
 	});
 
-	it("accepts a property whose name appears in the description as a word (CL-25)", () => {
+	it("accepts a property whose name appears in the description as a word", () => {
 		const schema = { type: "object", properties: { path: { type: "string" } } };
 
 		expect(checkJsonSchemaDescription(GOOD, schema)).toEqual([]);

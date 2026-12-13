@@ -1,4 +1,4 @@
-// Public API of `@platform/ai-core/workflows` (plan C11). The five workflow patterns are plain
+// Public API of `@platform/ai-core/workflows`. The five workflow patterns are plain
 // TypeScript compositions of `generateText` / `streamText`; this area never imports `agents/`
 // (repository rule `workflow-no-agent-loop`).
 export {

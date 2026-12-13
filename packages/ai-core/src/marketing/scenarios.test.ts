@@ -72,7 +72,7 @@ describe("m3-6 council scenarios", () => {
 		expect(result.usage.byRole.moderator).toMatchObject({ calls: 2 });
 	});
 
-	it("objections: the moderator says agreed with an open objection, which is not an agreement (CL-12)", async () => {
+	it("objections: the moderator says agreed with an open objection, which is not an agreement", async () => {
 		const result = await council(M3_6_SAMPLE_DRAFTS.objections);
 		expect(result.rounds).toHaveLength(2);
 		expect(result.rounds[0]?.verdict?.agreed).toBe(false);

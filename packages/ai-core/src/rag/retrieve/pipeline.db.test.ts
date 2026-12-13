@@ -315,12 +315,12 @@ describe("runRetrieval (hybrid)", () => {
 			{ question: "ハイブリッド検索", settings: HYBRID },
 			{ store: spied, embedding: tableEmbedding({ ハイブリッド検索: axis(3) }) },
 		);
-		// the vector search misses (similarity 0), the full-text search hits, and CL-1 still says no evidence
+		// the vector search misses (similarity 0), the full-text search hits, and the pipeline still says no evidence
 		expect(calls.fullText).toHaveLength(1);
 		expect(result.trace.fullText[0]?.candidates.map((row) => row.chunk.id)).toEqual(["ja"]);
 	});
 
-	it("says no evidence when only the full-text search hits (CL-1)", async () => {
+	it("says no evidence when only the full-text search hits", async () => {
 		await seed([{ id: "text-only", body: "全文検索の説明", vector: axis(5) }]);
 		const result = await run(
 			{ question: "全文検索", settings: HYBRID },

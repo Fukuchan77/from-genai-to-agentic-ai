@@ -1,6 +1,6 @@
 import type { ArxivPaper } from "./arxiv/types";
 
-// The citation check of plan C9 / Req 4.5. It is a pure function over text: it finds every arXiv ID
+// The citation check. It is a pure function over text: it finds every arXiv ID
 // and paper link in the report, keeps the ones that belong to a paper the search sub-agent actually
 // fetched, and removes the rest. What it cannot see is a paper written about with no ID and no
 // known title; the warnings below only catch the shapes that look like a reference.
@@ -308,7 +308,7 @@ export interface CitationCheck {
 }
 
 /**
- * Checks the report's citations against the papers the run fetched (Req 4.5). An ID or arXiv link
+ * Checks the report's citations against the papers the run fetched. An ID or arXiv link
  * outside the set is removed with its list item, table row or sentence; when that sentence also
  * cites a kept paper only the mention goes and a warning asks the learner to look at the sentence.
  * Versions (`v2`) and link spellings (`http` / `https`, `abs` / `pdf`, `www.`) are not told apart.
@@ -387,7 +387,7 @@ function missingIdWarnings(report: string, papers: readonly ArxivPaper[]): strin
 	return warnings;
 }
 
-/** Adds the warnings to the end of the report as a section, so a copied report carries them (Req 4.5). */
+/** Adds the warnings to the end of the report as a section, so a copied report carries them. */
 export function attachCitationWarnings(report: string, warnings: readonly string[]): string {
 	if (warnings.length === 0) return report;
 	const items = warnings.map((warning) => `- ${warning}`).join("\n");

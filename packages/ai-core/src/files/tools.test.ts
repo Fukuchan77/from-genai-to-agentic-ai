@@ -239,7 +239,7 @@ describe("readFile", () => {
 	});
 });
 
-describe("leaving the allowed root is fatal (CL-1)", () => {
+describe("leaving the allowed root is fatal", () => {
 	async function expectFatal(name: string, input: unknown): Promise<void> {
 		const { outcome, latch } = await call(name, input);
 		expect(latch.error?.code).toBe("not-allowed");
@@ -305,7 +305,7 @@ describe("searchFiles", () => {
 	});
 });
 
-describe("findAndReadFiles (the high-level tool, Req 1.12)", () => {
+describe("findAndReadFiles (the high-level tool)", () => {
 	it("lists and reads the matching files in one call", async () => {
 		const text = textOf(await call("findAndReadFiles", { query: "needle" }));
 		expect(text).toContain("[0] docs/guide.md");

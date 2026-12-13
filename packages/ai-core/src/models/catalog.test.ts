@@ -168,7 +168,7 @@ describe("MODEL_CATALOG", () => {
 		}
 	});
 
-	it("adds a separate mock judge model and makes it the mock judge default (CL-5)", () => {
+	it("adds a separate mock judge model and makes it the mock judge default", () => {
 		const judgeId = defaultModelFor("mock", "mock", "judge");
 		const chatId = defaultModelFor("mock", "mock", "chat");
 
@@ -188,7 +188,7 @@ describe("MODEL_CATALOG", () => {
 		expect(defaultModelFor("mock", "mock", "embedding")).toBe("mock:embedding-v1");
 	});
 
-	it("declares a structured-output-capable light and capable tier for every default provider (CL-10)", () => {
+	it("declares a structured-output-capable light and capable tier for every default provider", () => {
 		for (const [mode, providers] of Object.entries(MODEL_DEFAULTS)) {
 			for (const provider of Object.keys(providers)) {
 				const tiers = (

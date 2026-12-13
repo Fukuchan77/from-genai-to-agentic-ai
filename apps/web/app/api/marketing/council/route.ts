@@ -11,7 +11,7 @@ import { toErrorResponse, toStreamErrorText } from "@/lib/server/errors";
 import { type GuardPolicy, guardRequest, rateLimitRejection } from "@/lib/server/guard";
 import { getCatalogRepo, getPlatform } from "@/lib/server/platform";
 
-// POST /api/marketing/council (plan C13, Req 6.1-6.3): the council needs the catalog's personas, so
+// POST /api/marketing/council: the council needs the catalog's personas, so
 // the order is body size 413 -> shape and limits 400 -> catalog 503 (unseeded, or no database) ->
 // unknown persona ids 400 -> `live` rate limit 429 -> a model with structured output (400). Nothing
 // that is refused before the 429 spends quota. The stream carries each statement as it is made

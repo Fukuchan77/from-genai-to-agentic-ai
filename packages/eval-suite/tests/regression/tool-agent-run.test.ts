@@ -1,4 +1,4 @@
-// Regression: the M1 tool agent run end to end in `mock` mode (plan C21). The pure functions behind
+// Regression: the M1 tool agent run end to end in `mock` mode. The pure functions behind
 // it (stop reasons, stop conditions, tool conversion) are unit-tested inside `@platform/ai-core`;
 // this file pins only the observable contract of a whole run, through the public subpaths.
 

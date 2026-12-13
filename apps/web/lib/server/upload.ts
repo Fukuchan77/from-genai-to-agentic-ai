@@ -1,6 +1,6 @@
 import { GuardError } from "./errors";
 
-// Receives the multipart upload of the analysis route (plan C13, CL-7, Req 3.9). The size limit is
+// Receives the multipart upload of the analysis route. The size limit is
 // enforced on what actually arrives, not on what the client declares: the declared length can only
 // reject early, and the reader stops at the first byte past the cap instead of buffering the rest.
 

@@ -23,7 +23,7 @@ export interface RoleUsage extends UsageTotals {
 export interface TokenBreakdown {
 	/** `"unknown"` when no call of the role reported usable usage. */
 	readonly byRole: Readonly<Record<string, RoleUsage | "unknown">>;
-	/** The sum of the known usage only: unavailable usage is never estimated (Req 4.10). */
+	/** The sum of the known usage only: unavailable usage is never estimated. */
 	readonly total: UsageTotals;
 }
 

@@ -15,7 +15,7 @@ import { GuardError, toErrorResponse, toStreamErrorText } from "@/lib/server/err
 import { createConversationPolicy, guardRequest } from "@/lib/server/guard";
 import { getMcpRegistry, getPlatform } from "@/lib/server/platform";
 
-// POST /api/mcp/chat (plan C13, Req 1.3, 1.8, 1.14, 1.15, 1.17): guard -> check the requested
+// POST /api/mcp/chat: guard -> check the requested
 // allow-list -> load the allowed read-only MCP tools (and the think tool) -> one GuardedAgent for this
 // request with a fatal-error latch -> UI message stream whose `finish` carries `{ run, mcp }`.
 
@@ -43,8 +43,8 @@ function invalidAllow(message: string): PlatformError {
 
 /**
  * The allow-list may only name servers and tools that exist, and only read-only ones: a write or
- * destructive tool is refused here, whatever the configured allow-list says (Req 1.17). Names the
- * configuration does not allow are refused by the registry (Req 1.8).
+ * destructive tool is refused here, whatever the configured allow-list says. Names the
+ * configuration does not allow are refused by the registry.
  */
 function checkRequestedAllow(
 	status: readonly McpServerStatus[],
@@ -83,7 +83,7 @@ export async function POST(request: Request): Promise<Response> {
 		const registry = await getMcpRegistry();
 		checkRequestedAllow(registry.status(), body.allow);
 
-		// The think tool takes one of the agent's 20 tool slots (Req 1.15).
+		// The think tool takes one of the agent's 20 tool slots.
 		const think = createThinkTool({ enabled: body.think ?? DEFAULT_TOOLS.thinkEnabled });
 		const mcpTools = registry.toolsFor(AGENT_ID, {
 			...(body.allow ? { allow: body.allow } : {}),
@@ -132,7 +132,7 @@ export async function POST(request: Request): Promise<Response> {
 			messageMetadata: ({ part }) => {
 				if (part.type !== "finish") return undefined;
 				// The guarded agent finalises its summary here. The servers' state is read now, so a
-				// server that disconnected during the run shows as unavailable (Req 1.10).
+				// server that disconnected during the run shows as unavailable.
 				const { run } = agent.messageMetadata({ part }) ?? {};
 				return run ? { run, mcp: registry.status().map(publicMcpStatus) } : undefined;
 			},

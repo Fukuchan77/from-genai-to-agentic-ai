@@ -97,7 +97,7 @@ describe("validatePlan", () => {
 	});
 });
 
-describe("validatePlan: count, ids and descriptions (Req 2.10, 2.8)", () => {
+describe("validatePlan: count, ids and descriptions", () => {
 	it("accepts exactly the maximum number of tasks and reports one more", () => {
 		const ids = Array.from({ length: DEFAULT_HELPDESK.maxPlanTasks + 1 }, (_, i) => `t${i + 1}`);
 		expect(validatePlan(plan(...ids.slice(0, -1).map((id) => [id] as [string])))).toEqual([]);
@@ -150,7 +150,7 @@ describe("diffPlan", () => {
 		expect(diffPlan(b, a).changed).toEqual([]);
 	});
 
-	it("does not count an added or removed id as changed (ids are kept across a replan, CL-13)", () => {
+	it("does not count an added or removed id as changed (ids are kept across a replan)", () => {
 		const after = plan(["t1", [], "検索"], ["t9", ["t1"], "新しい"]);
 		const diff = diffPlan(before, after);
 		expect(diff.added).toEqual(["t9"]);

@@ -10,7 +10,7 @@ import {
 const ALL_FIRED: readonly StopConditionName[] = ["step-limit", "token-budget", "timeout"];
 
 describe("STOP_REASONS", () => {
-	it("is the closed vocabulary of Req 6.2", () => {
+	it("is the closed vocabulary of stop reasons", () => {
 		expect(STOP_REASONS).toEqual([
 			"completed",
 			"step-limit",

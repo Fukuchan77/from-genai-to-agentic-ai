@@ -1,4 +1,4 @@
-// Regression (plan C16, Req 2.9, 2.12): the plumbing behind the RAG retrieval evaluation. The
+// Regression: the plumbing behind the RAG retrieval evaluation. The
 // evaluation corpus is ingested into a throwaway in-memory PGlite, never into the running
 // knowledge base. With the deterministic `mock` embedding the question text `=` the chunk body, so
 // every gold chunk must come back first. This proves the dataset and the retrieval harness are

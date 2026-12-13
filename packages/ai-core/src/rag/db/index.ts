@@ -1,4 +1,4 @@
-// Database layer of `@platform/ai-core/rag` (plan C4). Only this directory touches the drivers.
+// Database layer of `@platform/ai-core/rag`. Only this directory touches the drivers.
 export {
 	createPgliteDatabase,
 	createPostgresDatabase,

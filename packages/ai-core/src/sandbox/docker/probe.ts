@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { createDockerEngine, type DockerEngine } from "./engine";
 
-// Finds the local Docker Engine without starting or installing anything (003 C6, Req 3.8).
+// Finds the local Docker Engine without starting or installing anything (003 C6).
 
 const SYSTEM_SOCKET = "/var/run/docker.sock";
 

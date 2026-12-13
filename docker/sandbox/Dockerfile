@@ -1,4 +1,4 @@
-# The sandbox image for the data-analysis agent (003 C6, CL-20): Python with the libraries the
+# The sandbox image for the data-analysis agent: Python with the libraries the
 # generated code may use, and nothing that lets it reach out. The container runs with no network,
 # so nothing can be installed at run time; everything is installed here, at build time.
 #

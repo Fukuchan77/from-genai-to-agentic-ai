@@ -244,7 +244,7 @@ describe("runHelpdesk: the happy path", () => {
 	});
 });
 
-describe("runHelpdesk: the step limit (CL-14)", () => {
+describe("runHelpdesk: the step limit", () => {
 	const THREE = planOf(["t1"], ["t2", ["t1"]], ["t3", ["t2"]]);
 
 	it("does not start another task once the limit is reached, and leaves the ticket open with the unfinished tasks", async () => {
@@ -322,7 +322,7 @@ describe("runHelpdesk: the step limit (CL-14)", () => {
 	});
 });
 
-describe("runHelpdesk: replanning (Req 2.3)", () => {
+describe("runHelpdesk: replanning", () => {
 	it("regenerates the rest, records the revision with its diff and reason, and counts the replan as a step", async () => {
 		const replanned = planOf(["t4", ["t1"]]);
 		const { scripted, run } = setup({
@@ -370,7 +370,7 @@ describe("runHelpdesk: replanning (Req 2.3)", () => {
 	});
 });
 
-describe("runHelpdesk: an invalid plan (Req 2.10)", () => {
+describe("runHelpdesk: an invalid plan", () => {
 	const CYCLE = planOf(["t1", ["t2"]], ["t2", ["t1"]]);
 
 	it("regenerates twice, then escalates the ticket with a reason and runs nothing", async () => {
@@ -445,7 +445,7 @@ describe("runHelpdesk: the final answer", () => {
 		expect((await store.get("T-0001"))?.escalationReason).toContain("根拠");
 	});
 
-	it("escalates with the model's own reason when it cannot resolve the inquiry (Req 2.7)", async () => {
+	it("escalates with the model's own reason when it cannot resolve the inquiry", async () => {
 		const { run } = setup({
 			plan: [planOf(["t1"])],
 			decision: [decision("finish")],
@@ -583,7 +583,7 @@ describe("runHelpdesk: the final answer", () => {
 	});
 });
 
-describe("runHelpdesk: progress events (Req 2.5)", () => {
+describe("runHelpdesk: progress events", () => {
 	it("writes each state change as it happens, before the next LLM call", async () => {
 		const timeline: string[] = [];
 		const { scripted, params } = setup({

@@ -51,7 +51,7 @@ function closedError(): PlatformError {
 }
 
 /**
- * A stand-in for a real sandbox (Req 3.10). It runs nothing: it answers from fixtures, so the
+ * A stand-in for a real sandbox. It runs nothing: it answers from fixtures, so the
  * fix loop, the output parsing and the lifecycle can be checked without Docker or E2B.
  */
 export function createMockSandboxProvider(options: MockSandboxOptions = {}): MockSandboxProvider {

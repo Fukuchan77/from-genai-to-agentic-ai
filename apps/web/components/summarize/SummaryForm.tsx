@@ -28,7 +28,7 @@ export interface SummaryFormProps {
 	readonly disabled?: boolean;
 }
 
-/** Article URL, YouTube URL or transcript text input (plan C17). Submits one `SummaryInput`. */
+/** Article URL, YouTube URL or transcript text input. Submits one `SummaryInput`. */
 export function SummaryForm({
 	models,
 	modelId,

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** The three heading lines every tool description carries (003 CL-18). */
+/** The three heading lines every tool description carries. */
 export const DESCRIPTION_HEADINGS = ["使うとき:", "使わないとき:", "例:"] as const;
 
 export type DescriptionIssueCode =
@@ -159,7 +159,7 @@ function walk(
 
 /**
  * Checks a native tool: the description has a purpose sentence and the `使うとき:`、`使わないとき:`、
- * `例:` lines, and every input field has `.describe()` (CL-16, CL-18). Wrappers such as `.optional()`
+ * `例:` lines, and every input field has `.describe()`. Wrappers such as `.optional()`
  * are looked through because the check reads the JSON Schema the model receives.
  */
 export function checkDescription(description: string, inputSchema: z.ZodType): DescriptionIssue[] {
@@ -193,7 +193,7 @@ function mentionsName(text: string, name: string): boolean {
 
 /**
  * Checks an MCP tool, whose input is a JSON Schema. The heading rules are the same; an input
- * property passes when it has a `description` or its name appears in the tool description (CL-25).
+ * property passes when it has a `description` or its name appears in the tool description.
  */
 export function checkJsonSchemaDescription(
 	description: string,

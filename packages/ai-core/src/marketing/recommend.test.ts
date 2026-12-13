@@ -157,7 +157,7 @@ describe("recommend", () => {
 		expect(RECOMMEND_INSTRUCTIONS).toContain("カタログ");
 	});
 
-	describe("catalog verification (CL-15, Req 6.5)", () => {
+	describe("catalog verification", () => {
 		it("removes ids that are not in the catalog and counts them", async () => {
 			const { model } = scriptedModel([answer(["P-001", "P-999", "X-1", "P-004"])]);
 			const catalog = repo();

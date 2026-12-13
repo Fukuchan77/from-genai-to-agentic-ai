@@ -1,4 +1,4 @@
-// Child process of tests/unit/model-startup.test.ts (task 3.2, ADR 6-9). It lets the test see a Web
+// Child process of tests/unit/model-startup.test.ts. It lets the test see a Web
 // server from the outside without opening a socket in the test process, so that the network guard stays on.
 // It connects to 127.0.0.1 only, and only to the one port it is given. Two modes, one JSON line on standard
 // output each:

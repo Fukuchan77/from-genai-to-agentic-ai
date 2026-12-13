@@ -1,5 +1,5 @@
 // Regression: the research Supervisor's call-count cap and the shared token budget, end to end in
-// `mock` mode (003 plan C9 / C16, Requirement 4.8, CL-17). The Budget and the sub-agent tools are
+// `mock` mode. The Budget and the sub-agent tools are
 // unit-tested inside `@platform/ai-core`; this file pins only what a whole run reports, through the
 // public subpaths: the real Supervisor and sub-agents, the m3-4 scenario model and the fixture arXiv.
 //
@@ -78,7 +78,7 @@ function tokensOf(result: ResearchResult, role: string): number {
 	return usage === undefined || usage === "unknown" ? 0 : usage.totalTokens;
 }
 
-describe("research Supervisor call cap (regression, Req 4.8)", () => {
+describe("research Supervisor call cap (regression)", () => {
 	it("stops running sub-agents after the second call when maxSubagentCalls is 2, and still reports", async () => {
 		const run = await runDefaultTheme({ maxSubagentCalls: 2 });
 
@@ -145,7 +145,7 @@ describe("research Supervisor call cap (regression, Req 4.8)", () => {
 	});
 });
 
-describe("research shared token budget (regression, Req 4.8, CL-17)", () => {
+describe("research shared token budget (regression)", () => {
 	it("refuses a sub-agent that would start with no shared tokens left and says why", async () => {
 		// 7,000 tokens: the Supervisor holds 3,500; the two searches use 4,440 of the sub-agents'
 		// share, so reading and market have nothing to start with.
@@ -196,7 +196,7 @@ describe("research shared token budget (regression, Req 4.8, CL-17)", () => {
 	it("keeps the total within the soft cap: the budget plus what the Supervisor itself spent", async () => {
 		// The sub-agents' share is enforced when each one starts, but the Supervisor's own loop and
 		// the step a sub-agent is in the middle of cannot be cut short, so the total may pass
-		// `maxTotalTokens` (plan C9: a soft cap). This pins how far, so a regression that stops
+		// `maxTotalTokens`. This pins how far, so a regression that stops
 		// recording usage or narrowing the sub-agents' limits cannot hide behind the overshoot.
 		for (const maxTotalTokens of [960, 7_000, 10_000]) {
 			const run = await runDefaultTheme({ maxTotalTokens });

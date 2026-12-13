@@ -372,7 +372,7 @@ describe("runResearch", () => {
 			expect(result.report).toContain("市場影響評価");
 		});
 
-		it("does not run a sub-agent once the shared tokens are gone, and records why (CL-17)", async () => {
+		it("does not run a sub-agent once the shared tokens are gone, and records why", async () => {
 			// 960 tokens: the supervisor keeps 480 (its four steps), the sub-agents share the other 480.
 			// Search and reading spend 240 each, so the market call has nothing to start with.
 			const result = await runResearch(params({ limits: { maxTotalTokens: 960 } }));
@@ -394,7 +394,7 @@ describe("runResearch", () => {
 	});
 
 	describe("a sub-agent that fails", () => {
-		it("goes on with the rest and names the gap in the report (Req 4.6)", async () => {
+		it("goes on with the rest and names the gap in the report", async () => {
 			const result = await runResearch(params({ model: failingFor(isReading) }));
 			expect(result.missing).toHaveLength(1);
 			expect(result.missing[0]).toMatchObject({ agent: "reading" });

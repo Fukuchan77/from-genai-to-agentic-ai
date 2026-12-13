@@ -23,7 +23,7 @@ function Row({ label, value }: { readonly label: string; readonly value: string 
 	);
 }
 
-/** How the summary was produced: strategy, input tokens, cache reads, regenerations (Req 4.8, 4.12). */
+/** How the summary was produced: strategy, input tokens, cache reads, regenerations. */
 export function SummaryMetaPanel({ meta }: { readonly meta: SummaryMetaView }) {
 	return (
 		<section

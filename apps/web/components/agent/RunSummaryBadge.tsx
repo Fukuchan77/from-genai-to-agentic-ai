@@ -35,9 +35,9 @@ function Row({ term, children }: { term: string; children: React.ReactNode }) {
 }
 
 /**
- * Why and how a run ended (Req 5.6, 6.2): stop reason, steps, tokens, elapsed time and the tools
+ * Why and how a run ended: stop reason, steps, tokens, elapsed time and the tools
  * called. Stopping or failing can end the stream before `finish`, so without `run` it shows an
- * interrupted or error display instead (plan C8 / C16).
+ * interrupted or error display instead.
  */
 export function RunSummaryBadge({ run, outcome = "interrupted" }: RunSummaryBadgeProps) {
 	if (run === undefined) {

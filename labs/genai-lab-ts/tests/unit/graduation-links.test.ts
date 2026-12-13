@@ -82,7 +82,7 @@ function readRepoFile(relPath: string): string {
   return readFileSync(abs, "utf8");
 }
 
-describe("Stage 8 guide graduation links (7.1, 7.2, 7.3, 8.7)", { timeout: 1000 }, () => {
+describe("Stage 8 guide graduation links", { timeout: 1000 }, () => {
   it("contains verified graduation URLs for all six out-of-scope domains", () => {
     const guide = readRepoFile(GUIDE_PATH);
     for (const { domain, requiredUrls } of SIX_OUT_OF_SCOPE_DOMAINS) {
@@ -128,7 +128,7 @@ describe("Stage 8 guide graduation links (7.1, 7.2, 7.3, 8.7)", { timeout: 1000 
   });
 });
 
-describe("README.md 8-stage roadmap table and graduation link (7.4, 8.7)", {
+describe("README.md 8-stage roadmap table and graduation link", {
   timeout: 1000,
 }, () => {
   it("lists all 8 stage guides in the roadmap table and every linked file exists", () => {

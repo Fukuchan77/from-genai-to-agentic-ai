@@ -1,4 +1,4 @@
-/** The kinds of credential shapes the final answer is checked for (Req 2.8). */
+/** The kinds of credential shapes the final answer is checked for. */
 export const CREDENTIAL_KINDS = [
 	"plaintext-password",
 	"temporary-password",
@@ -75,7 +75,7 @@ function hasMatch(text: string, pattern: RegExp, accept: (value: string) => bool
 }
 
 /**
- * Looks for credential shapes in text and returns the kinds found, never the values (Req 2.8). A
+ * Looks for credential shapes in text and returns the kinds found, never the values. A
  * pure, bounded pattern check: a temporary password is not also reported as a plain password, and
  * ordinary advice such as "パスワードは設定画面から変更できます" is not a finding.
  */

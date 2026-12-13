@@ -62,7 +62,7 @@ describe("docs/node27 is gone (verification records live in next-agentic-stack)"
   });
 });
 
-describe("docs/stages guides (13.1, 13.2)", () => {
+describe("docs/stages guides", () => {
   const files = listMarkdown("docs/stages");
 
   it("holds at least one guide", () => {
@@ -108,7 +108,7 @@ describe("docs/stages guides (13.1, 13.2)", () => {
   });
 });
 
-describe("README.md setup steps (13.3, 11.7)", () => {
+describe("README.md setup steps", () => {
   it.each(README_COMMANDS)("shows `%s`", (command) => {
     const readme = existsSync(join(REPO_ROOT, "README.md"))
       ? readFileSync(join(REPO_ROOT, "README.md"), "utf8")

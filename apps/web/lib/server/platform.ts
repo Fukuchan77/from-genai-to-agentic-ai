@@ -89,7 +89,7 @@ import {
 } from "@platform/ai-core/summarize";
 import { createRateLimiter, type RateLimiter } from "./guard";
 
-// The only place that wires the platform together (plan C13). It is the only module that imports
+// The only place that wires the platform together. It is the only module that imports
 // `server-only`, so nothing in here can reach a client bundle, and it is where run modes decide
 // which ports exist: fixtures in `mock`, production implementations in `local` / `live`, wrapped in
 // recording wrappers when `AI_RECORD=1`.
@@ -324,13 +324,13 @@ export interface PlatformPorts {
 	readonly webSearch: WebSearchProvider;
 }
 
-/** The ports plus the Rerank provider, which has no recorded fixture (plan ADR-7). */
+/** The ports plus the Rerank provider, which has no recorded fixture (plan). */
 export interface PlatformPortSet extends PlatformPorts {
-	/** `undefined` when no Cohere key is set outside `mock`: the Rerank stage is skipped (Req 2.6). */
+	/** `undefined` when no Cohere key is set outside `mock`: the Rerank stage is skipped. */
 	readonly rerank: RerankProvider | undefined;
 }
 
-/** Server-side directories the ingest API reads from (Req 1.1); callers pass file names only. */
+/** Server-side directories the ingest API reads from; callers pass file names only. */
 export interface KnowledgeRoots {
 	/** The learner's documents (`knowledge/` at the repository root). */
 	readonly knowledge: string;
@@ -394,7 +394,7 @@ function createProductionPorts(
 	return {
 		http: createNodeHttpFetcher(createGuardedFetch(network)),
 		transcript: createYoutubeiTranscriptSource(),
-		// The web search tool is listed even without a key (Req 5.4), so an unusable provider is
+		// The web search tool is listed even without a key, so an unusable provider is
 		// passed instead of none.
 		webSearch: config.credentials.tavily
 			? createTavilySearch(config.credentials.tavily)
@@ -402,7 +402,7 @@ function createProductionPorts(
 	};
 }
 
-/** `mock` always uses the pseudo implementation; elsewhere a Cohere key decides (CL-6). */
+/** `mock` always uses the pseudo implementation; elsewhere a Cohere key decides. */
 function createRerank(config: PlatformConfig): RerankProvider | undefined {
 	if (config.mode === "mock") return createLexicalRerank();
 	return config.credentials.cohere ? createCohereRerank(config.credentials.cohere) : undefined;
@@ -494,7 +494,7 @@ export function setPlatformForTesting(platform: Platform | undefined): void {
 	else delete holder[INSTANCE_KEY];
 }
 
-// --- Knowledge base (plan C13) ---
+// --- Knowledge base ---
 
 export interface KnowledgeBaseFactories {
 	readonly pglite: typeof createPgliteDatabase;
@@ -549,7 +549,7 @@ export function setKnowledgeBaseForTesting(handle: RagDatabaseHandle | undefined
 	else delete holder[KNOWLEDGE_BASE_KEY];
 }
 
-// --- Embedding model (plan C13) ---
+// --- Embedding model ---
 
 /**
  * The embedding model every RAG route embeds with. A provider without a default (the `live`
@@ -572,19 +572,19 @@ export async function resolveKnowledgeEmbedding(
 	}
 }
 
-// --- MCP servers (plan C13, Req 1.7-1.10) ---
+// --- MCP servers ---
 
 // The repository root, derived from the fixtures directory (`packages/ai-core/fixtures`) like the
 // knowledge roots: `next dev` runs in `apps/web`, other tools run at the repository root.
 const REPOSITORY_ROOT = path.resolve(DEFAULT_FIXTURE_DIRECTORY, "..", "..", "..");
 
-/** The entry the platform's own file server is started from (CL-3). */
+/** The entry the platform's own file server is started from. */
 const FILES_SERVER_FILE = path.resolve(DEFAULT_FIXTURE_DIRECTORY, "..", "src", "files", "stdio.ts");
 
 /**
  * The servers this process connects to. The file server needs no key and runs in every mode. GitHub
  * is offered only outside `mock` and only with `GITHUB_TOKEN`, so the gate never reaches the network
- * and a learner without a token sees no GitHub server (Req 1.9). A relative `MCP_FS_ROOT` is
+ * and a learner without a token sees no GitHub server. A relative `MCP_FS_ROOT` is
  * resolved against the repository root.
  */
 export function mcpServerConfigs(
@@ -656,7 +656,7 @@ export function setMcpRegistryForTesting(registry: McpRegistry | undefined): voi
 	else delete holder[MCP_REGISTRY_KEY];
 }
 
-// --- Help-desk tickets (plan C13, Req 2.6, 2.7) ---
+// --- Help-desk tickets ---
 
 /**
  * The ticket store, on the knowledge base's database (one PGlite in `mock`, the Compose Postgres
@@ -696,7 +696,7 @@ async function ensureMockFaq(
 	FAQ_SEEDED.add(handle.db);
 }
 
-// --- Marketing catalog (plan C13, Req 6.5, 6.6) ---
+// --- Marketing catalog ---
 
 /**
  * The product catalog and council personas, on the knowledge base's database. `mock` seeds the
@@ -719,12 +719,12 @@ export async function getCatalogRepo(
 	);
 }
 
-// --- Sandbox (plan C13, Req 3.7, 3.8, 3.10) ---
+// --- Sandbox ---
 
 /**
  * Where generated code runs, chosen when first asked. `mock` uses the pseudo provider; elsewhere the
  * E2B key comes first, then a local container, and with neither the analysis is disabled with the
- * reason and what to set up (Req 3.8).
+ * reason and what to set up.
  */
 export type SandboxSetup =
 	| {
@@ -869,7 +869,7 @@ export function setSandboxForTesting(setup: SandboxSetup | undefined): void {
 	else delete holder[SANDBOX_KEY];
 }
 
-// --- arXiv client (plan C13, Req 4.3, 4.7) ---
+// --- arXiv client ---
 
 /**
  * The arXiv client for this platform. `mock` reads the fixture feed and needs no spacing; elsewhere

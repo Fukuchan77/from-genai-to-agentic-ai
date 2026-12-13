@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { DocumentDownload, type RequirementsJudgement } from "./DocumentDownload";
 import { RequirementsPreview, type RequirementsPreviewData } from "./RequirementsPreview";
 
-/** The data parts `/api/requirements/sessions/[id]/messages` streams (plan C13). */
+/** The data parts `/api/requirements/sessions/[id]/messages` streams. */
 type RequirementsDataParts = {
 	"requirements-preview": RequirementsPreviewData;
 	"requirements-judgement": RequirementsJudgement;
@@ -104,7 +104,7 @@ function LengthNote({ length, max, label }: { length: number; max: number; label
 }
 
 /**
- * The requirements interview (Req 5.1-5.3, plan C14): an overview form, then rounds of questions
+ * The requirements interview: an overview form, then rounds of questions
  * grouped by persona. The server generates personas and questions, extracts requirements, judges
  * sufficiency and ends the interview; this panel takes the input, sends it, and shows what comes
  * back (`aria-live`). It validates nothing beyond the limits it states next to the fields.

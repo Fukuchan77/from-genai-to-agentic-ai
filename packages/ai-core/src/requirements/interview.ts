@@ -15,7 +15,7 @@ import {
 // Workflow steps (ADR-9): each function is one structured-output call, no agent loop and no
 // `ToolLoopAgent`. The state transitions live in `session.ts`; this file only talks to the model.
 
-/** A question put to one persona (Req 5.2). */
+/** A question put to one persona. */
 export interface Question {
 	/** Assigned by code as `q-<round>-<n>`; unique across the rounds of one interview. */
 	readonly id: string;
@@ -66,8 +66,8 @@ export interface AskRoundParams {
 }
 
 /**
- * Creates the next round's questions, one per persona in order (Req 5.2). When the latest verdict
- * left items missing (`state.missing`), the prompt asks the questions to focus on them (Req 5.5).
+ * Creates the next round's questions, one per persona in order. When the latest verdict
+ * left items missing (`state.missing`), the prompt asks the questions to focus on them.
  * Ids are `q-<round + 1>-<n>`, assigned here, so they never repeat across rounds. A model output
  * with the wrong number of questions is regenerated like a schema violation, then
  * `StructuredOutputError` (`output-invalid`); aborts and provider errors propagate. An empty
@@ -151,7 +151,7 @@ export interface ExtractRequirementsParams {
 
 /**
  * Extracts functional, non-functional, constraint and unconfirmed items from one answer and merges
- * them into `current` with `mergeRequirements` (Req 5.3). Every item carries `answer.personaId`,
+ * them into `current` with `mergeRequirements`. Every item carries `answer.personaId`,
  * assigned here, never by the model.
  *
  * - An answer with no requirement in it (small talk) leaves the four lists as they were and adds
@@ -240,16 +240,16 @@ export interface JudgeSufficiencyParams {
 }
 
 export interface SufficiencyVerdict {
-	/** The effective verdict: the model said so AND no item is missing (Req 5.4). */
+	/** The effective verdict: the model said so AND no item is missing. */
 	readonly sufficient: boolean;
 	/** Trimmed, non-blank missing items. */
 	readonly missing: readonly string[];
-	/** True when the verdict is insufficient and the round limit is reached (Req 5.5). */
+	/** True when the verdict is insufficient and the round limit is reached. */
 	readonly forcedEnd: boolean;
 }
 
 /**
- * Judges whether the requirements are sufficient (Req 5.4, 5.5). The code has the last word:
+ * Judges whether the requirements are sufficient. The code has the last word:
  * `sufficient: true` with a non-empty `missing` is insufficient, and `forcedEnd` is
  * `!sufficient && round >= maxRounds`. Pass the result straight to `closeRound` as its verdict.
  *

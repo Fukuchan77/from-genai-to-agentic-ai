@@ -46,7 +46,7 @@ export interface E2bProviderParams {
 	readonly sdk?: E2bSdk | (() => Promise<E2bSdk>);
 	/**
 	 * Set to `false` to cut outbound network access from the sandbox. Left out, the SDK's own
-	 * default applies (outbound access allowed; research S-4, handed to 004 by CL-21).
+	 * default applies (outbound access allowed; research S-4, handed to 004).
 	 */
 	readonly allowInternetAccess?: boolean;
 }
@@ -72,7 +72,7 @@ function unavailable(message: string): PlatformError {
 const CLOSED = "サンドボックスは終了しています。";
 const EXPIRED = "サンドボックスの有効期限が切れました。もう一度実行してください。";
 
-/** Runs generated code in an E2B cloud sandbox (Req 3.1). */
+/** Runs generated code in an E2B cloud sandbox. */
 export function createE2bProvider(params: E2bProviderParams): SandboxProvider {
 	const { apiKey, allowInternetAccess } = params;
 	let loading: Promise<E2bSdk> | undefined;

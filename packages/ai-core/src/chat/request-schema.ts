@@ -21,7 +21,7 @@ const personaIdSchema = z.enum(PERSONA_IDS, {
 /**
  * The envelope of one `UIMessage`. Parts are only checked for a `type` here and keep every field;
  * the route validates their content with the AI SDK's `validateUIMessages` before converting them.
- * `system` is not accepted: the server's persona is the only system prompt (Req 3.10).
+ * `system` is not accepted: the server's persona is the only system prompt.
  */
 const uiMessageSchema = z.strictObject({
 	id: idSchema,

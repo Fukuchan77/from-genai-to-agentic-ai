@@ -504,9 +504,9 @@ export function workflowTitle(name: string): string {
 }
 
 /**
- * The result of one workflow run (plan C14, Req 3.2-3.12): a view per `name`, drawn from the
+ * The result of one workflow run: a view per `name`, drawn from the
  * server's JSON. The footer shows the model calls and tokens the run used, which is the cost bound
- * of plan C13 made visible.
+ * made visible.
  */
 export function WorkflowResultView({ run }: { readonly run: WorkflowRun }) {
 	const { usage } = run;

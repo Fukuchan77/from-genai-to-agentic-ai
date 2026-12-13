@@ -4,7 +4,7 @@ import type { ModelEntry, ProviderId } from "../models/types";
 
 type Part = UIMessage["parts"][number];
 
-/** Text that replaces an image part when the target model cannot take image input (ADR-7). */
+/** Text that replaces an image part when the target model cannot take image input. */
 export const IMAGE_OMITTED_TEXT = "[画像は省略されました]";
 
 const PROVIDER_FIELDS = [
@@ -85,7 +85,7 @@ function adaptPart(part: Part, { target, sameProvider }: PartContext): Part | un
 }
 
 /**
- * Adapts a UI history for the model that will answer the next turn (Req 3.3, ADR-7).
+ * Adapts a UI history for the model that will answer the next turn.
  *
  * Applied on the server right before `convertToModelMessages`, so the learner's displayed history
  * keeps everything. The history is client-supplied, so provider fields (`providerMetadata`,

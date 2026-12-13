@@ -2,7 +2,7 @@ import { AISDKError } from "ai";
 import { PlatformError } from "../errors";
 
 /**
- * A workflow stage failed (plan C11). `step` is the failed stage's name; the learner-facing message
+ * A workflow stage failed. `step` is the failed stage's name; the learner-facing message
  * and `details` carry only that name, never the cause's message, which can hold provider text.
  * The cause stays on `cause` for the server-side log.
  */

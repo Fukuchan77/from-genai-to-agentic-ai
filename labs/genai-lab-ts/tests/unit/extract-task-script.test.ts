@@ -25,8 +25,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { automationFiles, expectGateSuccess, resolveTool, runCommand } from "./helpers/sandbox";
 
 /**
- * Static checks of `scripts/extract-task.ts` and the `extract` task (spec 004, 6.2 to 6.9, 7.10; spec 006, 3.3,
- * 4.2, 4.4 to 4.7). The script is only read, as text or as a syntax tree: it is never imported or run here,
+ * Static checks of `scripts/extract-task.ts` and the `extract` task. The script is only read, as text or as a syntax tree: it is never imported or run here,
  * because it needs a model. Its behavior is measured by hand; what
  * `hello.ts` does with an invalid setting is run in `model-choice.test.ts` (006), and the script that takes
  * the model from `chooseModel` in the same way is checked here by its text.
@@ -680,12 +679,12 @@ function scriptLeaks(source: string): string[] {
 }
 
 // Reads only the script's text and the files of the repository: no process starts and no model is called.
-describe("scripts/extract-task.ts, read as text only (6.2, 6.3, 6.4, 6.5, 6.6)", {
+describe("scripts/extract-task.ts, read as text only", {
   timeout: 1000,
 }, () => {
   const code = () => stripComments(readText(SCRIPT_PATH));
 
-  it("holds the sentence as one string constant and reads no command-line argument (6.2)", () => {
+  it("holds the sentence as one string constant and reads no command-line argument", () => {
     const text = code();
     expect(
       text.match(/^const TEXT =\s*"[^"\n]*\S[^"\n]*";$/gm),
@@ -696,7 +695,7 @@ describe("scripts/extract-task.ts, read as text only (6.2, 6.3, 6.4, 6.5, 6.6)",
     expect(text).not.toContain("parseArgs");
   });
 
-  it("builds the reference date from the local date parts, not from toISOString (6.2)", () => {
+  it("builds the reference date from the local date parts, not from toISOString", () => {
     const text = code();
     expect(text).toMatch(/\.getFullYear\(\)/);
     expect(text).toMatch(/\.getMonth\(\)\s*\+\s*1\b/);
@@ -708,7 +707,7 @@ describe("scripts/extract-task.ts, read as text only (6.2, 6.3, 6.4, 6.5, 6.6)",
     expect(text).not.toContain("toISOString");
   });
 
-  it("calls extractTask once, with the sentence, a reference date, and maxRetries: 2 (6.2)", () => {
+  it("calls extractTask once, with the sentence, a reference date, and maxRetries: 2", () => {
     const text = code();
     expect(text.match(/\bextractTask\(/g), "extractTask( must appear once").toHaveLength(1);
     const args = argumentsAfter(text, "extractTask(");
@@ -759,7 +758,7 @@ describe("scripts/extract-task.ts, read as text only (6.2, 6.3, 6.4, 6.5, 6.6)",
     ).toBeGreaterThan(branchEnd);
   });
 
-  it("imports the model choice, the extraction, and the errors it asks about by name (6.3)", () => {
+  it("imports the model choice, the extraction, and the errors it asks about by name", () => {
     const imports = namedImports(readText(SCRIPT_PATH));
     expect(imports.get("../src/lib/ai/model.ts")).toEqual(
       expect.arrayContaining(["selectModelFromEnv"]),
@@ -776,7 +775,7 @@ describe("scripts/extract-task.ts, read as text only (6.2, 6.3, 6.4, 6.5, 6.6)",
     );
   });
 
-  it("prints the five lines of a success, in order, after the two lines of chooseModel (plan C6, 006: 4.5)", () => {
+  it("prints the five lines of a success, in order, after the two lines of chooseModel", () => {
     const text = code();
     const labels = [...text.matchAll(/console\.log\(`(\w+): /g)].map((match) => match[1]);
     expect(labels).toEqual(["title", "priority", "dueDate", "inputTokens", "outputTokens"]);
@@ -800,7 +799,7 @@ describe("scripts/extract-task.ts, read as text only (6.2, 6.3, 6.4, 6.5, 6.6)",
     expect(branch).toMatch(/\bconnectionHelp\(\s*selected\s*,\s*error\.cause\.statusCode\s*\)/);
   });
 
-  it("shows the reason, and for schema-mismatch the violations, of an ExtractFailedError (6.6)", () => {
+  it("shows the reason, and for schema-mismatch the violations, of an ExtractFailedError", () => {
     const branch = blockAfter(code(), "error instanceof ExtractFailedError");
     expect(branch, "the ExtractFailedError branch must be found").toBeDefined();
     expect(branch).toMatch(/\berror\.reason\b/);
@@ -808,7 +807,7 @@ describe("scripts/extract-task.ts, read as text only (6.2, 6.3, 6.4, 6.5, 6.6)",
     expect(branch).toMatch(/\berror\.violations\b/);
   });
 
-  it("names the setting of an ExtractConfigError, and only the name of any other error (6.4, 6.5)", () => {
+  it("names the setting of an ExtractConfigError, and only the name of any other error", () => {
     const text = code();
     const branch = blockAfter(text, "error instanceof ExtractConfigError");
     expect(branch, "the ExtractConfigError branch must be found").toBeDefined();
@@ -819,7 +818,7 @@ describe("scripts/extract-task.ts, read as text only (6.2, 6.3, 6.4, 6.5, 6.6)",
     expect(last).not.toMatch(/\.(message|cause|stack)\b/);
   });
 
-  it("prints a failure to standard error only through explain(error), and exits with 1 (6.4, 6.5, 6.6)", () => {
+  it("prints a failure to standard error only through explain(error), and exits with 1", () => {
     const handler = blockAfter(code(), "catch (error)");
     expect(handler, "the catch block must be found").toBeDefined();
     expect(handler).toMatch(/console\.error\(explain\(error, selected\)\);/);
@@ -828,7 +827,7 @@ describe("scripts/extract-task.ts, read as text only (6.2, 6.3, 6.4, 6.5, 6.6)",
 });
 
 // Child processes run mise, git, and the TypeScript compiler.
-describe("the extract task and the script's output (6.7, 6.8, 6.9, 7.10)", {
+describe("the extract task and the script's output", {
   timeout: 120_000,
 }, () => {
   it("runs one command that reads .env.local, then runs scripts/extract-task.ts (6.8, 006: 4.4)", () => {
@@ -837,7 +836,7 @@ describe("the extract task and the script's output (6.7, 6.8, 6.9, 7.10)", {
     expect(task?.run).toEqual([EXTRACT_COMMAND]);
   });
 
-  it("has a description (6.8)", () => {
+  it("has a description", () => {
     const description = readMiseTasks().get("extract")?.description ?? "";
     expect(description.trim()).not.toBe("");
   });
@@ -848,7 +847,7 @@ describe("the extract task and the script's output (6.7, 6.8, 6.9, 7.10)", {
     expect(description, "the description of the extract task").toContain("AI_MODEL");
   });
 
-  it.each(["verify", "security"])("is not reached from the %s task (6.9)", (name) => {
+  it.each(["verify", "security"])("is not reached from the %s task", (name) => {
     const { tasks, commands } = reach(readMiseTasks(), name);
 
     expect(tasks.size, `${name} must reach other tasks`).toBeGreaterThan(0);
@@ -859,7 +858,7 @@ describe("the extract task and the script's output (6.7, 6.8, 6.9, 7.10)", {
     }
   });
 
-  it("is not referenced by the git hooks or the CI workflows (6.9)", () => {
+  it("is not referenced by the git hooks or the CI workflows", () => {
     const files = automationFiles();
     expect(
       files.map((entry) => entry.path),
@@ -873,18 +872,18 @@ describe("the extract task and the script's output (6.7, 6.8, 6.9, 7.10)", {
     }
   });
 
-  it("reads no environment variable (6.7)", () => {
+  it("reads no environment variable", () => {
     expect(stripComments(readText(SCRIPT_PATH))).not.toContain("import.meta.env");
     expect(scriptLeaks(readText(SCRIPT_PATH))).not.toContain(
       "process used other than process.exitCode = n",
     );
   });
 
-  it("never reads the message of an error to decide what to print (6.7)", () => {
+  it("never reads the message of an error to decide what to print", () => {
     expect(stripComments(readText(SCRIPT_PATH))).not.toMatch(/\.message\b/);
   });
 
-  it("explain() and every output are made only of allowed values, and none copies the sentence (6.7)", () => {
+  it("explain() and every output are made only of allowed values, and none copies the sentence", () => {
     expect(scriptLeaks(readText(SCRIPT_PATH))).toEqual([]);
   });
 

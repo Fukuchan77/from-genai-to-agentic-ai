@@ -53,9 +53,9 @@ function validateSubQueries(queries: readonly string[], count: number): string[]
 }
 
 /**
- * Multi-Query (plan C7): has the model write `count` different sub-queries for the question.
+ * Multi-Query: has the model write `count` different sub-queries for the question.
  * Wrong counts, blanks, and duplicates count as invalid output and are regenerated through
- * `generateValidated` (CL-2); after the last attempt it throws `StructuredOutputError`.
+ * `generateValidated`; after the last attempt it throws `StructuredOutputError`.
  */
 export async function expandQuery(params: ExpandQueryParams): Promise<ExpandQueryResult> {
 	const { model, question, abortSignal } = params;

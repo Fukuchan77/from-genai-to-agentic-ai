@@ -1,6 +1,6 @@
 import type { Clock } from "@platform/ai-core/ports";
 
-// In-process learner sessions (plan C13, CL-8, CL-11): a session lives in memory, is identified by
+// In-process learner sessions: a session lives in memory, is identified by
 // an id the server hands out, and is disposed of when it has been idle for `idleTimeoutMs` (counted
 // with the injected `Clock`) or when its owner ends it. Nothing is persisted: this is a single-learner
 // learning app, and a restart ends the sessions.

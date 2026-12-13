@@ -1,4 +1,4 @@
-// Public API of `@platform/ai-core/rag` (plan C4-C10, C13). Everything here is server-only: it pulls in the
+// Public API of `@platform/ai-core/rag`. Everything here is server-only: it pulls in the
 // database drivers, `node:fs` and the embedding SDK, so client components must not import it.
 
 export {

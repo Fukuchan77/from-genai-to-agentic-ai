@@ -233,8 +233,8 @@ function BlockView({ block }: { readonly block: Block }) {
 }
 
 /**
- * The finished report with its citation warnings and the aspects that could not be researched
- * (plan C14, Req 4.2, 4.5, 4.6). The server decided what was removed and what is missing; this
+ * The finished report with its citation warnings and the aspects that could not be researched.
+ *The server decided what was removed and what is missing; this
  * shows the outcome. Warnings and gaps are `status` regions so that they are announced on arrival.
  */
 export function ReportView({ result }: ReportViewProps) {

@@ -54,7 +54,7 @@ export interface HelpdeskView {
 }
 
 /**
- * Folds the newest assistant message into what the screen shows (plan C14). Plan and progress
+ * Folds the newest assistant message into what the screen shows. Plan and progress
  * parts keep one id each, so the newest of each wins; the result is the newest result part.
  */
 export function selectHelpdeskView(messages: readonly HelpdeskMessage[]): HelpdeskView {
@@ -196,7 +196,7 @@ function statusText(options: {
 type PlanHistory = Readonly<Record<number, readonly PlanTaskView[]>>;
 
 /**
- * The help-desk screen (plan C14, Req 2.1 to 2.8): an inquiry form, the plan dashboard, the final
+ * The help-desk screen: an inquiry form, the plan dashboard, the final
  * result and the ticket history. It sends the inquiry and shows what the server streamed; the
  * length limit is mirrored from the server only to stop a doomed request early.
  */

@@ -96,7 +96,7 @@ async function readChunks(response: Response): Promise<Chunk[]> {
 }
 
 describe("POST /api/chat", () => {
-	it("streams text, reasoning and message metadata in mock mode (Req 3.1, 3.4, 3.7)", async () => {
+	it("streams text, reasoning and message metadata in mock mode", async () => {
 		setPlatformForTesting(await mockPlatform());
 
 		const response = await POST(chatRequest([userMessage("推論してください")]));
@@ -122,7 +122,7 @@ describe("POST /api/chat", () => {
 		});
 	});
 
-	it("uses the persona prompt with the catalog model name as the system prompt (Req 3.10)", async () => {
+	it("uses the persona prompt with the catalog model name as the system prompt", async () => {
 		const model = createTextStreamModel("ok");
 		const platform = await mockPlatform();
 		setPlatformForTesting({
@@ -140,7 +140,7 @@ describe("POST /api/chat", () => {
 		expect(JSON.stringify(prompt[0])).toContain("Deterministic Mock Model");
 	});
 
-	it("drops reasoning from the history sent after a model switch (Req 3.3)", async () => {
+	it("drops reasoning from the history sent after a model switch", async () => {
 		const model = createTextStreamModel("ok");
 		const platform = await mockPlatform();
 		setPlatformForTesting({
@@ -175,7 +175,7 @@ describe("POST /api/chat", () => {
 		expect(sent).not.toContain('"reasoning"');
 	});
 
-	it("aborts generation when the request is aborted (Req 3.5, 6.3)", async () => {
+	it("aborts generation when the request is aborted", async () => {
 		const model = createTextStreamModel("ok");
 		const platform = await mockPlatform();
 		setPlatformForTesting({
@@ -196,7 +196,7 @@ describe("POST /api/chat", () => {
 		expect(signal?.aborted).toBe(true);
 	});
 
-	it("converts a mid-stream provider failure to a code and Japanese message (Req 3.6)", async () => {
+	it("converts a mid-stream provider failure to a code and Japanese message", async () => {
 		const failing = createTextStreamModel("x");
 		failing.doStream = async () => {
 			throw new Error("secret upstream detail sk-abc");
@@ -221,7 +221,7 @@ describe("POST /api/chat", () => {
 		expect(JSON.stringify(chunks)).not.toContain("sk-abc");
 	});
 
-	it("requires image input only when the newest message carries an image (Req 3.9)", async () => {
+	it("requires image input only when the newest message carries an image", async () => {
 		const requests: { require?: readonly string[] }[] = [];
 		const platform = await mockPlatform();
 		setPlatformForTesting({
@@ -284,7 +284,7 @@ describe("POST /api/chat", () => {
 		);
 	});
 
-	it("returns 503 provider-unavailable when the gateway cannot reach the provider (Req 3.8)", async () => {
+	it("returns 503 provider-unavailable when the gateway cannot reach the provider", async () => {
 		const platform = await mockPlatform();
 		setPlatformForTesting({
 			...platform,
@@ -305,7 +305,7 @@ describe("POST /api/chat", () => {
 		["local", "ollama"],
 		["mock", "mock"],
 	] as const)(
-		"sends the shared Ollama num_ctx only to Ollama models (%s / %s, plan C11)",
+		"sends the shared Ollama num_ctx only to Ollama models (%s / %s)",
 		async (mode, provider) => {
 			const platform = await mockPlatform();
 			const model = createTextStreamModel("こんにちは。");
@@ -326,7 +326,7 @@ describe("POST /api/chat", () => {
 		},
 	);
 
-	it("matches the generated SSE fixture used by the E2E specs (Req 1.17)", async () => {
+	it("matches the generated SSE fixture used by the E2E specs", async () => {
 		// The shared m1-2 scenarios are what the real server answers with in mock mode.
 		setPlatformForTesting(
 			await createPlatform({

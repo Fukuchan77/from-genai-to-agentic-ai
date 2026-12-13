@@ -139,10 +139,10 @@ function reach(tasks: ReadonlyMap<string, MiseTask>, name: string) {
 }
 
 // Reads only the script's text and the files of the repository: no process starts and no model is called.
-describe("scripts/task-agent.ts, read as text only (9.2, 9.6, 9.8)", { timeout: 1000 }, () => {
+describe("scripts/task-agent.ts, read as text only", { timeout: 1000 }, () => {
   const code = () => stripComments(readText(SCRIPT_PATH));
 
-  it("holds the request as one string constant and reads no command-line argument (9.2)", () => {
+  it("holds the request as one string constant and reads no command-line argument", () => {
     const text = code();
     expect(
       text.match(/^const REQUEST =\s*"[^"\n]*\S[^"\n]*";$/gm),
@@ -152,14 +152,14 @@ describe("scripts/task-agent.ts, read as text only (9.2, 9.6, 9.8)", { timeout: 
     expect(text).not.toContain("parseArgs");
   });
 
-  it("holds the first tasks as one constant, one of them titled as done, and gives them to the store (9.2)", () => {
+  it("holds the first tasks as one constant, one of them titled as done, and gives them to the store", () => {
     const text = code();
     expect(text.match(/^const INITIAL_TASKS\b/gm), "one const INITIAL_TASKS").toHaveLength(1);
     expect(text).toMatch(/title:\s*"[^"\n]*\bdone\b[^"\n]*"/i);
     expect(text).toMatch(/createTaskStore\(\s*INITIAL_TASKS\s*\)/);
   });
 
-  it("takes the model from chooseModel before the agent is built, and writes no model ID or address (9.6; spec 006, 4.2, 4.5)", () => {
+  it("takes the model from chooseModel before the agent is built, and writes no model ID or address", () => {
     const text = code();
     expect(
       text.match(
@@ -183,7 +183,7 @@ describe("scripts/task-agent.ts, read as text only (9.2, 9.6, 9.8)", { timeout: 
     }
   });
 
-  it("builds no agent and sets exit code 1 when chooseModel gives null (spec 006, 3.4)", () => {
+  it("builds no agent and sets exit code 1 when chooseModel gives null", () => {
     const text = code();
     const branch = /^if \(selected === null\) \{\s*process\.exitCode = 1;\s*\} else \{$/m.exec(
       text,
@@ -202,7 +202,7 @@ describe("scripts/task-agent.ts, read as text only (9.2, 9.6, 9.8)", { timeout: 
     }
   });
 
-  it("imports the model choice, the store, the agent, the terminal and the session by name (9.6; spec 006, 4.2)", () => {
+  it("imports the model choice, the store, the agent, the terminal and the session by name", () => {
     const imports = namedImports(readText(SCRIPT_PATH));
     expect(imports.get("../src/lib/ai/model.ts")).toEqual(
       expect.arrayContaining(["selectModelFromEnv"]),
@@ -225,7 +225,7 @@ describe("scripts/task-agent.ts, read as text only (9.2, 9.6, 9.8)", { timeout: 
     );
   });
 
-  it("builds the agent once and runs runAgentSession once, its exit code to process.exitCode (9.5)", () => {
+  it("builds the agent once and runs runAgentSession once, its exit code to process.exitCode", () => {
     const text = code();
     expect(text.match(/\bcreateGuardedAgent\(/g), "createGuardedAgent( once").toHaveLength(1);
     expect(text.match(/\brunAgentSession\(/g), "runAgentSession( once").toHaveLength(1);
@@ -233,7 +233,7 @@ describe("scripts/task-agent.ts, read as text only (9.2, 9.6, 9.8)", { timeout: 
     expect(text).not.toMatch(/\bprocess\.exit\(/);
   });
 
-  it("passes the REQUEST constant itself as the request, and reads the final list from the store the agent works on (9.1, 9.2)", () => {
+  it("passes the REQUEST constant itself as the request, and reads the final list from the store the agent works on", () => {
     const text = code();
     const call = /\brunAgentSession\(\{([\s\S]*?)\n\s*\}\)/.exec(text)?.[1];
     expect(call, "the runAgentSession({ ... }) call").toBeDefined();
@@ -245,7 +245,7 @@ describe("scripts/task-agent.ts, read as text only (9.2, 9.6, 9.8)", { timeout: 
     expect(text).toMatch(/\bcreateGuardedAgent\(\{[^}]*,\s*store\s*\}\)/);
   });
 
-  it("wires the terminal, the console and the help of the chosen provider as the plan says (9.3, 9.4, 9.7; spec 006, 4.6, 4.7)", () => {
+  it("wires the terminal, the console and the help of the chosen provider as the plan says", () => {
     const text = code();
     expect(text).toMatch(/\binteractive:\s*process\.stdin\.isTTY === true\b/);
     expect(text).toMatch(/\bterminal\.question\(/);
@@ -262,7 +262,7 @@ describe("scripts/task-agent.ts, read as text only (9.2, 9.6, 9.8)", { timeout: 
     expect(text).toMatch(/\bterminal\.close\(\)/);
   });
 
-  it.each([SCRIPT_PATH, SESSION_PATH])("%s reads no environment variable (9.8)", (path) => {
+  it.each([SCRIPT_PATH, SESSION_PATH])("%s reads no environment variable", (path) => {
     const text = stripComments(readText(path));
     expect(text).not.toMatch(/\bprocess\.env\b/);
     expect(text).not.toContain("import.meta.env");
@@ -272,8 +272,8 @@ describe("scripts/task-agent.ts, read as text only (9.2, 9.6, 9.8)", { timeout: 
 });
 
 // Reads only the text of the session module: it may import `../src/lib/ai/limits.ts` at run time (for
-// MAX_APPROVAL_ROUNDS, spec 008 5.5) and nothing else, so the unit tests need no model and no SDK.
-describe("scripts/agent-session.ts loads only limits.ts at run time (ADR-10; spec 008, 5.5)", {
+// MAX_APPROVAL_ROUNDS) and nothing else, so the unit tests need no model and no SDK.
+describe("scripts/agent-session.ts loads only limits.ts at run time (ADR-10)", {
   timeout: 1000,
 }, () => {
   it("allows ../src/lib/ai/limits.ts as the sole runtime import, with no AI SDK, model, agent, dynamic import, require, or re-export", () => {
@@ -298,19 +298,19 @@ describe("scripts/agent-session.ts loads only limits.ts at run time (ADR-10; spe
 });
 
 // Child processes run mise and git.
-describe("the agent task and the script's wiring (9.9, 9.10)", { timeout: 120_000 }, () => {
-  it("runs one command that reads .env.local, `node --env-file-if-exists=.env.local --conditions=react-server scripts/task-agent.ts` (9.9; spec 006, 4.4)", () => {
+describe("the agent task and the script's wiring", { timeout: 120_000 }, () => {
+  it("runs one command that reads .env.local, `node --env-file-if-exists=.env.local --conditions=react-server scripts/task-agent.ts`", () => {
     const task = readMiseTasks().get("agent");
     expect(task, "mise.toml must define [tasks.agent]").toBeDefined();
     expect(task?.run).toEqual([AGENT_COMMAND]);
   });
 
-  it("has a description (9.9)", () => {
+  it("has a description", () => {
     const description = readMiseTasks().get("agent")?.description ?? "";
     expect(description.trim()).not.toBe("");
   });
 
-  it.each(["verify", "security"])("is not reached from the %s task (9.10)", (name) => {
+  it.each(["verify", "security"])("is not reached from the %s task", (name) => {
     const { tasks, commands } = reach(readMiseTasks(), name);
 
     expect(tasks.size, `${name} must reach other tasks`).toBeGreaterThan(0);
@@ -321,7 +321,7 @@ describe("the agent task and the script's wiring (9.9, 9.10)", { timeout: 120_00
     }
   });
 
-  it("is not referenced by the git hooks or the CI workflows (9.10)", () => {
+  it("is not referenced by the git hooks or the CI workflows", () => {
     const files = automationFiles();
     expect(
       files.map((entry) => entry.path),
@@ -336,7 +336,7 @@ describe("the agent task and the script's wiring (9.9, 9.10)", { timeout: 120_00
   });
 });
 
-describe("the unit tests do not run the agent script (10.13)", { timeout: 1000 }, () => {
+describe("the unit tests do not run the agent script", { timeout: 1000 }, () => {
   it("no other unit test starts the script or the agent task", () => {
     const files = readdirSync(join(REPO_ROOT, "tests/unit")).filter(
       (file) => file.endsWith(".test.ts") && file !== THIS_FILE,

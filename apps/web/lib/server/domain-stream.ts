@@ -10,7 +10,7 @@ import type {
 import type { Question, Requirements, SufficiencyVerdict } from "@platform/ai-core/requirements";
 import type { ResearchEvent, ResearchResult, ResearchUsage } from "@platform/ai-core/research";
 
-// Maps the domain agents' events to UI message stream parts (plan C13, "ストリームのパート"). A state
+// Maps the domain agents' events to UI message stream parts. A state
 // part keeps one `id`, so each write replaces the one before and the client holds the newest; an
 // event part gets a running number, so every one is kept. Route Handlers pass the events of
 // `runHelpdesk` (and, in later waves, of the other agents) here and write nothing else themselves.
@@ -24,9 +24,9 @@ const KNOWN_KINDS: readonly string[] = CREDENTIAL_KINDS;
 
 /**
  * Returns the function to hand to `runHelpdesk` as `onEvent`. It writes synchronously, so a state
- * change reaches the stream before the next step starts (Req 2.5). Each field is copied by name:
+ * change reaches the stream before the next step starts. Each field is copied by name:
  * an event is never spread into a part, and a credential kind outside the closed vocabulary (which
- * could be a value) is dropped (Req 2.8).
+ * could be a value) is dropped.
  */
 export function createHelpdeskStreamer(writer: DomainStreamWriter): (event: HelpdeskEvent) => void {
 	let results = 0;
@@ -96,7 +96,7 @@ export function createHelpdeskStreamer(writer: DomainStreamWriter): (event: Help
 	};
 }
 
-// --- Data analysis (Req 3.5, 3.6) ---
+// --- Data analysis ---
 
 const MAX_ALT_CHARACTERS = 200;
 
@@ -192,7 +192,7 @@ export function writeAnalysisResult(writer: DomainStreamWriter, result: Analysis
 	});
 }
 
-// --- Hierarchical research (Req 4.2, 4.5, 4.6, 4.8–4.10) ---
+// --- Hierarchical research ---
 
 const RESEARCH_AGENTS: readonly string[] = ["supervisor", "search", "reading", "market"];
 
@@ -290,7 +290,7 @@ export function writeResearchUsage(writer: DomainStreamWriter, report: ResearchU
 	});
 }
 
-/** The end of a research run: the checked report, the citation warnings and the gaps (Req 4.5, 4.6). */
+/** The end of a research run: the checked report, the citation warnings and the gaps. */
 export function writeResearchResult(writer: DomainStreamWriter, result: ResearchResult): void {
 	writer.write({
 		type: "data-research-result",
@@ -303,13 +303,13 @@ export function writeResearchResult(writer: DomainStreamWriter, result: Research
 	});
 }
 
-// --- Requirements interview (Req 5.3, 5.4) ---
+// --- Requirements interview ---
 
 function requirementItems(items: Requirements[keyof Requirements]) {
 	return items.map(({ text, personaId }) => ({ text, personaId }));
 }
 
-/** The requirements so far, as a state part: each write replaces the one before (Req 5.3). */
+/** The requirements so far, as a state part: each write replaces the one before. */
 export function writeRequirementsPreview(
 	writer: DomainStreamWriter,
 	requirements: Requirements,
@@ -326,7 +326,7 @@ export function writeRequirementsPreview(
 	});
 }
 
-/** One round's sufficiency verdict, an event part with one id per round (Req 5.4). */
+/** One round's sufficiency verdict, an event part with one id per round. */
 export function writeRequirementsJudgement(
 	writer: DomainStreamWriter,
 	round: number,
@@ -345,7 +345,7 @@ export function writeRequirementsJudgement(
 }
 
 /**
- * The next round's questions, an event part with one id per round (Req 5.2, 5.5). Each question is
+ * The next round's questions, an event part with one id per round. Each question is
  * copied by name and its text is clamped like a council statement.
  */
 export function writeRequirementsQuestions(
@@ -367,7 +367,7 @@ export function writeRequirementsQuestions(
 	});
 }
 
-// --- Marketing council (Req 6.2, 6.3) ---
+// --- Marketing council ---
 
 /** The longest statement or draft sent to the browser, in characters (code points). */
 export const MAX_COUNCIL_TEXT_CHARACTERS = 4000;
@@ -381,7 +381,7 @@ function clampText(text: string): string {
 
 /**
  * Returns the function to hand to `runCouncil` as `onTurn`. Each statement is one
- * `data-council-turn` part (not a `text-delta`) with a running id and the persona's name (Req 6.3).
+ * `data-council-turn` part (not a `text-delta`) with a running id and the persona's name.
  */
 export function createCouncilStreamer(
 	writer: DomainStreamWriter,
@@ -413,7 +413,7 @@ function councilVerdict(verdict: CouncilVerdict) {
 	};
 }
 
-/** One round's agreement verdict, an event part with one id per round (Req 6.2). */
+/** One round's agreement verdict, an event part with one id per round. */
 export function writeCouncilVerdict(
 	writer: DomainStreamWriter,
 	round: number,
@@ -428,7 +428,7 @@ export function writeCouncilVerdict(
 
 /**
  * The end of a council: the improved draft, why it ended, a per-round summary and the tokens. The
- * statements and intermediate drafts were streamed as turns, so they are not repeated (Req 6.2).
+ * statements and intermediate drafts were streamed as turns, so they are not repeated.
  */
 export function writeCouncilResult(writer: DomainStreamWriter, result: CouncilResult): void {
 	writer.write({
@@ -452,9 +452,9 @@ export function writeCouncilResult(writer: DomainStreamWriter, result: CouncilRe
 	});
 }
 
-// --- Marketing profile and recommendation (Req 6.4, 6.5) ---
+// --- Marketing profile and recommendation ---
 
-/** What is known about the shopper, as a state part: each write replaces the one before (Req 6.4). */
+/** What is known about the shopper, as a state part: each write replaces the one before. */
 export function writeMarketingProfile(writer: DomainStreamWriter, profile: Profile): void {
 	writer.write({
 		type: "data-marketing-profile",
@@ -467,7 +467,7 @@ export function writeMarketingProfile(writer: DomainStreamWriter, profile: Profi
 	});
 }
 
-/** The recommended products and how many ids the catalog check dropped (Req 6.5). */
+/** The recommended products and how many ids the catalog check dropped. */
 export function writeMarketingRecommendation(
 	writer: DomainStreamWriter,
 	result: RecommendResult,
