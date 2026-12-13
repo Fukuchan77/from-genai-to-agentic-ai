@@ -1,18 +1,19 @@
+# SCA of security/ (moved from secure-dev-roadmap's own ci setup, spec 017 C2).
 # 依存関係の脆弱性監査（SCA）。PR と毎週の定期実行
 # docs/03-supply-chain-sca.md
-name: sca
+name: security-sca
 
 on:
   pull_request:
     paths:
-      - "**/requirements*.txt"
-      - "mise.toml"
-      - "**/pyproject.toml"
-      - "**/uv.lock"
-      - "**/package.json"
-      - "**/pnpm-lock.yaml"
-      - "**/pnpm-workspace.yaml"
-      - ".github/workflows/sca.yml"
+      - "security/**/requirements*.txt"
+      - "security/mise.toml"
+      - "security/**/pyproject.toml"
+      - "security/**/uv.lock"
+      - "security/**/package.json"
+      - "security/**/pnpm-lock.yaml"
+      - "security/**/pnpm-workspace.yaml"
+      - ".github/workflows/security-sca.yml"
   schedule:
     - cron: "17 1 * * 1"   # 毎週月曜 10:17 JST（毎時0分の混雑を避ける）
   workflow_dispatch:
@@ -43,9 +44,10 @@ jobs:
           version: "2026.10.1"
           cache: false
           install_args: "python uv"
+          working_directory: security
       # uv.lock をハッシュ付きの requirements 形式に書き出して pip-audit に渡す（mise.toml の audit:py と同じ手順）
       - name: pip-audit (OSV)
-        working-directory: examples/python-api
+        working-directory: security/examples/python-api
         run: |
           uv export --locked --format requirements-txt --no-emit-project -o "$RUNNER_TEMP/requirements.txt" --quiet
           uvx --from 'pip-audit==2.10.1' pip-audit \
@@ -69,7 +71,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: examples/ts-api
+        working-directory: security/examples/ts-api
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -84,6 +86,7 @@ jobs:
           version: "2026.10.1"
           cache: false
           install_args: "node pnpm"
+          working_directory: security
       - name: pnpm audit (prod, high+)
         run: |
           pnpm --version

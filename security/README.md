@@ -1,5 +1,21 @@
 # secure-dev-roadmap
 
+> **このディレクトリは、旧 `secure-dev-roadmap` リポジトリです(2026-12-13 に履歴ごと `from-genai-to-agentic-ai` の `security/` へ統合)。**
+> GitHub は根の `.github/` と `.gitleaks.toml` だけを読むため、次のファイルは移りました。本文中の旧パスは、この表で読み替えてください。
+>
+> | 旧パス | 今のパス |
+> |---|---|
+> | `.github/workflows/ci.yml` | `.github/workflows/security-ci.yml`(集約ジョブは `Security CI status`。gitleaks のジョブは根の `Secret scan` に統合) |
+> | `.github/workflows/sca.yml` | `.github/workflows/security-sca.yml` |
+> | `.github/workflows/dast.yml` | `.github/workflows/security-dast.yml` |
+> | `.github/workflows/codeql.yml` | `.github/workflows/codeql.yml`(根のもの。`python` を足した) |
+> | `.github/dependabot.yml` | 根の `.github/dependabot.yml`(`/security/...` の 3 エントリ。クールダウンは 3 日のまま) |
+> | `.github/zizmor.yml` | 根の `.github/zizmor.yml`(しきい値は根の方針の 1 日。`security/` の依存は 3 日のまま) |
+> | `.gitleaks.toml` | 根の `.gitleaks.toml`(許可リストのパスは `security/` あり・なしの両方に一致) |
+>
+> 経緯は `specs/008-secure-dev-import/spec.md`、版方針の区分は学習(3 日クールダウンは `security/` の pnpm・uv・Dependabot で維持)です。
+> `mise` のコマンドは `security/` で実行します(`cd security && mise run gate`)。
+
 企業を狙ったサイバー攻撃・情報漏えいへの対策を、**理解（学習）→ 実装 → 検知** の順で身につけるための学習ロードマップと実装リファレンスです。
 「体系的セキュリティ学習ロードマップ＆実践ガイド」を **2026年10月11日時点** の一次情報で検証し、その結果を反映しました。
 

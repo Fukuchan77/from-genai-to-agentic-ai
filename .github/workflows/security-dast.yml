@@ -1,6 +1,7 @@
+# DAST of security/ (moved from secure-dev-roadmap, spec 017 C2). Manual only.
 # DAST：Juice Shop をサービスコンテナとしてジョブ内で起動し、ZAP Baseline（パッシブ）を実行する
 # 外部のサイトはスキャンしない。手動実行のみ（docs/05-dast-zap.md）
-name: dast
+name: security-dast
 
 on:
   workflow_dispatch:
@@ -39,7 +40,7 @@ jobs:
         with:
           target: "http://localhost:3000"            # ZAP の Action は --network=host で起動するため localhost で届く
           docker_name: "ghcr.io/zaproxy/zaproxy:stable"
-          rules_file_name: "config/zap/rules.tsv"
+          rules_file_name: "security/config/zap/rules.tsv"
           cmd_options: "-a"                          # -a: alpha のパッシブルールも含める（SPA には -j で AJAX スパイダーを追加）
           allow_issue_writing: false                 # Issue を作らない（issues: write を付与しない）
           fail_action: false                         # 演習用の脆弱アプリなので失敗扱いにしない。自社アプリでは true

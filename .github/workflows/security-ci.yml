@@ -1,6 +1,14 @@
+# CI of security/ (spec 017 C2, hub ADR-0014). secure-dev-roadmap was a repository of its own; this is its
+# ci.yml, moved to the repository root because GitHub only reads workflows from there. The jobs run inside
+# security/ (defaults.run.working-directory and the mise-action `working_directory`).
+#
+# Differences from the original: the gitleaks job is gone (the root `Secret scan` job scans the whole
+# history with the root .gitleaks.toml); zizmor audits every workflow of the repository; there is no path
+# filter, so the jobs report on every pull request (they are quick), but they are separate from the root
+# `CI status`, so a ruleset has to list `Security CI status` to require them.
 # 実装例のテストと、ワークフロー・シークレットの静的監査
 # 方針: すべての uses: を40桁のコミット SHA で固定し、# vX.Y.Z を併記する（docs/04-cicd-hardening.md）
-name: ci
+name: security-ci
 
 on:
   push:
@@ -9,6 +17,10 @@ on:
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: security
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -33,6 +45,7 @@ jobs:
           version: "2026.10.1"
           cache: false
           install_args: "python uv"
+          working_directory: security
       - name: Install dependencies (uv.lock)
         run: mise run setup:py
       - name: Lint and format check (ruff)
@@ -58,6 +71,7 @@ jobs:
           version: "2026.10.1"
           cache: false
           install_args: "node pnpm"
+          working_directory: security
       - name: Install dependencies (pnpm-lock.yaml)
         run: mise run setup:ts
       - name: Lint and format check (Biome)
@@ -81,30 +95,11 @@ jobs:
           advanced-security: false   # private リポジトリで GHAS がなくても動くよう、SARIF アップロードを無効化
           min-severity: low
 
-  gitleaks:
-    name: gitleaks (secret scan)
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      pull-requests: read   # PR イベントでは gitleaks-action が PR のコミット一覧を API で取得する
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
-          GITLEAKS_ENABLE_COMMENTS: false   # PR へのコメントには pull-requests: write が必要になるため無効化
-          # 組織アカウントのリポジトリでは GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }} が必要
-
-  # 必須チェックを 1 つにまとめる集約ジョブ。ブランチ保護にはこのジョブだけを登録すればよい。
+  # security/ のジョブを 1 つにまとめる集約ジョブ。必須にするなら、ルールセットにはこのジョブを登録する。
   ci-status:
-    name: ci status
+    name: Security CI status
     if: always()
-    needs: [python-tests, ts-tests, zizmor, gitleaks]
+    needs: [python-tests, ts-tests, zizmor]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
