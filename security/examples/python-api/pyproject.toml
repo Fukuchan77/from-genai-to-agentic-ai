@@ -1,0 +1,52 @@
+# BOLA / BFLA / マスアサインメント / ページング上限の Python 実装例
+# authz.py とテストは標準ライブラリのみで動く。依存は fastapi_app.py の実行用
+[project]
+name = "secure-api-example-py"
+version = "0.1.0"
+description = "API 認可パターン（BOLA/BOPLA/BFLA/NoSQLi/ページング上限）の Python 実装例"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi>=0.115",
+    "pydantic[email]>=2.13",
+    "uvicorn>=0.32",
+]
+
+# 開発用ツール。uv sync で既定で入り、uv.lock でハッシュ固定される
+[dependency-groups]
+dev = [
+    "ruff==0.17.6",
+]
+
+[tool.uv]
+# パッケージとしてはビルドしない（実装例を uv run で動かすだけ）
+package = false
+# 公開から3日未満の版を解決しない（pnpm の minimumReleaseAge / Dependabot の cooldown と揃える）
+exclude-newer = "3 days"
+
+# --- ruff（lint と format）。mise run lint / mise run format から呼ぶ ---------------
+[tool.ruff]
+line-length = 120
+# target-version は requires-python から自動で決まる
+
+[tool.ruff.lint]
+# 既定（E4/E7/E9/F）に加えて、セキュリティ（S = flake8-bandit）と取りこぼしやすい不具合を検出する
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # import の並び順
+    "B",        # flake8-bugbear（よくある不具合）
+    "BLE",      # 例外の握りつぶし（except Exception）を明示させる
+    "UP",       # pyupgrade（新しい構文への置き換え）
+    "S",        # flake8-bandit（セキュリティ）
+    "SIM",      # flake8-simplify
+    "RUF",      # ruff 固有のルール
+]
+# 日本語のコメントや docstring で全角の括弧・記号を使うため、紛らわしい文字の検出（RUF001〜003）は外す
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+# テストでは assert を使う（S101）
+"tests/**" = ["S101"]
+
+[tool.ruff.format]
+quote-style = "double"

@@ -1,0 +1,48 @@
+title: WAR Deployment or Suspicious JSP Access Indicating Web Shell
+id: ec0f55c7-e649-4335-97fe-45605c90da0a
+status: experimental
+description: |
+    Detects WAR deployment via the Tomcat manager endpoints and requests to JSP files that commonly indicate
+    web shell usage (JPCERT-AT-2026-0030 case D). Tune the JSP name list and exclude legitimate deployment hosts.
+references:
+    - https://www.jpcert.or.jp/at/2026/at260030.html
+author: secure-dev-roadmap
+date: 2026-10-11
+tags:
+    - attack.persistence
+    - attack.t1505.003
+logsource:
+    category: webserver
+detection:
+    selection_deploy:
+        cs-method:
+            - 'PUT'
+            - 'POST'
+        cs-uri-stem|contains:
+            - '/manager/text/deploy'
+            - '/manager/html/upload'
+    selection_war_put:
+        cs-method: 'PUT'
+        cs-uri-stem|endswith: '.war'
+    selection_jsp_cmd:
+        cs-uri-stem|endswith: '.jsp'
+        cs-uri-query|contains:
+            - 'cmd='
+            - 'exec='
+            - 'command='
+            - 'pwd='
+    filter_deploy_hosts:
+        c-ip|cidr:
+            - '192.0.2.0/24'    # プレースホルダー（TEST-NET-1）。正規のデプロイ元に置き換える。置き換えるまでは何も除外しない
+    # デプロイ元の除外は WAR のデプロイにだけ適用する。JSP 経由のコマンド実行は、送信元がデプロイ元でも検知する
+    condition: selection_jsp_cmd or ((selection_deploy or selection_war_put) and not filter_deploy_hosts)
+fields:
+    - c-ip
+    - cs-method
+    - cs-uri-stem
+    - cs-uri-query
+    - sc-status
+    - cs-user-agent
+falsepositives:
+    - Legitimate CI/CD deployments to Tomcat manager from hosts not listed in the filter
+level: high

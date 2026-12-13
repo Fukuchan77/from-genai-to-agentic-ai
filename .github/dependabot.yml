@@ -63,6 +63,43 @@ updates:
       - dependency-name: "typescript"
         versions: [">= 7.1.0-dev, < 7.1.0-rc"]
 
+  # security/ (spec 017 C2) keeps the 3-day cooldown of its own pnpm `minimumReleaseAge` (4320) and uv
+  # `exclude-newer = "3 days"`; keep the three equal, or Dependabot opens PRs that pnpm / uv refuse to resolve.
+  # The repository's github-actions entry above covers the security-*.yml workflows.
+  - package-ecosystem: "uv"
+    directory: "/security/examples/python-api"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    groups:
+      python-minor-and-patch:
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "deps"
+
+  - package-ecosystem: "npm"
+    directory: "/security/examples/ts-api"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    groups:
+      ts-dev-tooling:
+        dependency-type: development
+    commit-message:
+      prefix: "deps"
+
+  # The exercise environment's container images (security/labs/docker-compose.yml).
+  - package-ecosystem: "docker-compose"
+    directory: "/security/labs"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "lab"
+
   # Compose images are pinned by digest; Dependabot proposes tag and digest updates.
   - package-ecosystem: "docker-compose"
     directory: "/"

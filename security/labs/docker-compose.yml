@@ -1,0 +1,34 @@
+# 演習環境（自分の PC の中だけで動かすこと）
+#   docker compose -f labs/docker-compose.yml up -d juice-shop        → http://127.0.0.1:3000
+#   docker compose -f labs/docker-compose.yml run --rm zap-baseline   → labs/zap-out/ にレポート
+#   docker compose -f labs/docker-compose.yml down
+# ⚠ ポートは必ず 127.0.0.1 にバインドする。0.0.0.0 で公開すると、意図しない外部公開になる。
+name: secure-dev-lab
+
+services:
+  juice-shop:
+    image: bkimminich/juice-shop:v20.5.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [lab]
+    restart: "no"
+
+  zap-baseline:
+    image: ghcr.io/zaproxy/zaproxy:stable
+    profiles: ["scan"]           # up では起動せず、run で明示的に実行する
+    depends_on: [juice-shop]
+    networks: [lab]
+    volumes:
+      - ./zap-out:/zap/wrk:rw
+      - ../config/zap/rules.tsv:/zap/wrk-config/rules.tsv:ro
+    command: >
+      zap-baseline.py
+        -t http://juice-shop:3000
+        -c /zap/wrk-config/rules.tsv
+        -r baseline-report.html
+        -J baseline-report.json
+        -I
+
+networks:
+  lab:
+    internal: false   # イメージ取得後に外部通信を断ちたい場合は true にする

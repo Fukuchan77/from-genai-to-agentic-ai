@@ -1,0 +1,18 @@
+# 設定専用ファイル（単一パッケージのため packages は定義しない）
+# サプライチェーン対策の設定の意味は config/pnpm/pnpm-workspace.yaml と docs/03 を参照
+
+# 公開から3日（4320分）未満の版を解決しない。Dependabot の cooldown（3日）と揃える
+minimumReleaseAge: 4320
+
+# 前の版より来歴の信頼度が下がった版を拒否する
+trustPolicy: no-downgrade
+
+# 推移的な依存が git や tarball の URL を直接参照するのを禁止する
+blockExoticSubdeps: true
+
+# 未承認のライフサイクルスクリプトがあればインストールを失敗させる
+strictDepBuilds: true
+
+audit:
+  level: high
+  ignore: []

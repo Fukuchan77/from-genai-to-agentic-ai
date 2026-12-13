@@ -1,0 +1,38 @@
+# pnpm 11 / 12 向けのサプライチェーン対策つき pnpm-workspace.yaml の雛形
+# - pnpm 11 以降、package.json の "pnpm" フィールドは読まれません。設定はこのファイルに書きます。
+# - pnpm 12 は未知のキーを報告します（packageManager の固定と一致するとエラー）。typo に注意してください。
+# - 関連: docs/03-supply-chain-sca.md
+
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# --- 悪性の新版を「入れない」 -----------------------------------------------
+# 公開から一定時間が経つまでインストールしない（単位は分）。v11 の既定は 1440（1日）、ここでは3日にしている
+minimumReleaseAge: 4320
+minimumReleaseAgeExclude:
+  - "@your-org/*"            # 自社パッケージは除外（即時に使いたい場合）
+
+# 前の版より来歴（provenance など）の信頼度が下がった版を拒否する
+trustPolicy: no-downgrade
+
+# 推移的な依存が git や tarball の URL を直接参照するのを禁止する
+blockExoticSubdeps: true
+
+# --- インストール時に「実行させない」 ------------------------------------------
+# 未承認のライフサイクルスクリプト（preinstall / postinstall など）があればインストールを失敗させる
+strictDepBuilds: true
+# ビルドスクリプトの実行を許可するパッケージだけを明示する（旧 onlyBuiltDependencies）
+allowBuilds:
+  esbuild: true
+
+# --- 脆弱性監査 ------------------------------------------------------------
+audit:
+  level: high                 # pnpm audit の既定の閾値（--audit-level と同じ意味）
+  ignore: []                  # GHSA ID のみ指定できる。例外にするときは理由と期限をコメントで残す
+  #  - GHSA-xxxx-xxxx-xxxx    # 例: 2026-12-31 まで。到達不能な経路であることを確認済み（担当: xxx）
+
+# --- 推移的な依存の強制固定（旧 package.json の pnpm.overrides）----------------
+# 通常は pnpm audit --fix=update で lockfile を更新する方法を優先し、overrides は最後の手段にする
+# overrides:
+#   "lodash@<4.17.21": "^4.17.21"

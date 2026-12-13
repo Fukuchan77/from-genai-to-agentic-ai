@@ -1,0 +1,9 @@
+# zizmor config (security-ci.yml runs it over the whole repository; spec 017 C2).
+# `dependabot-cooldown` flags a cooldown under 7 days by default. This repository's pnpm
+# `minimumReleaseAge` (1440) and its Dependabot cooldowns are 1 day (hub docs/dependency-policy.md 9.5), so the
+# threshold is the same 1 day: the policy value, not a disabled rule. The security/ entries keep 3 days, which
+# is above it; keep pnpm, uv and Dependabot equal there, or Dependabot opens PRs that pnpm / uv refuse.
+rules:
+  dependabot-cooldown:
+    config:
+      days: 1
