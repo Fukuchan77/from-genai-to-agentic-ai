@@ -394,10 +394,11 @@ describe("actions-pinned (M-3)", () => {
 describe("actions-pinned: local reusable workflows", () => {
 	test("accepts a call to a workflow of the same repository but not a remote one without a SHA", async () => {
 		const root = await fixture({
-			".github/workflows/ci.yml": `permissions:\n  contents: read\njobs:\n  lab:\n    uses: ./.github/workflows/lab-ci.yml\n`,
+			".github/workflows/ci.yml": `permissions:\n  contents: read\njobs:\n  lab:\n    uses: $/.github/workflows/lab-ci.yml\n`,
+			".github/workflows/old.yml": `permissions:\n  contents: read\njobs:\n  lab:\n    uses: ./.github/workflows/lab-ci.yml\n`,
 		});
 		await expect(run(root, "actions-pinned")).resolves.toMatchObject({
-			reports: [{ fileCount: 1, violations: [] }],
+			reports: [{ fileCount: 2, violations: [] }],
 		});
 		await expectViolation(
 			"actions-pinned",

@@ -134,7 +134,7 @@ jobs:
       - name: Build and scan the client bundle with sentinel secrets
         run: mise run check:client-bundle
 
-  # Changes under labs/genai-lab-ts decide whether the lab's own gate (lab-ci.yml, called below) runs.
+  # Changes under labs/genai-lab-ts decide whether the lab's own gate (lab-ci.yml, called below with the self-repository syntax) runs.
   # A plain `git diff` on the merge commit is enough, so no third-party path-filter action is needed.
   changes:
     name: Detect lab changes
@@ -168,7 +168,7 @@ jobs:
     if: ${{ needs.changes.outputs.lab == 'true' }}
     permissions:
       contents: read
-    uses: ./.github/workflows/lab-ci.yml
+    uses: $/.github/workflows/lab-ci.yml
 
   ci-status:
     name: CI status
