@@ -558,10 +558,13 @@ function runSteps(block: string): string[] {
 }
 
 describe("CI workflow", { timeout: 120_000 }, () => {
-  it("runs on push to main and exp/**, on pull requests, weekly and by hand (10.1, 10.3)", () => {
+  it("runs on push to main and exp/**, when ci.yml calls it for a pull request, and by hand (10.1, 10.3)", () => {
     const text = ciText();
     expect(text).toMatch(/^ {2}push:\s*\n {4}branches:\s*\[main, "exp\/\*\*"\]/m);
-    expect(text).toMatch(/^ {2}pull_request:\s*$/m);
+    // Pull requests reach this file through the root ci.yml (`lab` job), so the lab result sits under
+    // the single required check `CI status`; a `pull_request:` trigger here would run the lab twice.
+    expect(text).toMatch(/^ {2}workflow_call:\s*$/m);
+    expect(text).not.toMatch(/^ {2}pull_request:/m);
     expect(text).not.toMatch(/^ {2}schedule:/m);
     expect(text).toMatch(/^ {2}workflow_dispatch:\s*$/m);
   });

@@ -1,0 +1,46 @@
+# Mutation tests (Stryker), moved out of ci.yml: the run takes 33-45 minutes and was part of `CI status` on
+# every pull request, which made every merge wait for it and once failed a Dependabot PR on the timeout.
+# It still runs weekly and on demand: `workflow_dispatch`, or add the `run-mutation` label to a pull request
+# (re-add the label to re-run after new commits).
+name: Mutation
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  mutation:
+    name: Mutation tests
+    # Runs weekly, by hand, or when a pull request is labelled `run-mutation`; it is not part of `CI status`.
+    if: ${{ github.event_name != 'pull_request' || github.event.label.name == 'run-mutation' }}
+    # The run takes 33-45 minutes and the number varies with runner load (main at
+    # 43 min on 2026-11-11; a Dependabot PR finished the Stryker run in 44m48s and was
+    # then cancelled by the 45-minute limit, failing `CI status`). 60 leaves headroom
+    # without hiding a hang for long.
+    timeout-minutes: 60
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install mise and toolchain
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.11.12
+          install: true
+          cache: true
+      - name: Install dependencies
+        run: mise run setup
+      - name: Run mutation tests
+        run: mise run test:mutation
