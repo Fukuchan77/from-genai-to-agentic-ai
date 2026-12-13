@@ -1,0 +1,119 @@
+# 実装例のテストと、ワークフロー・シークレットの静的監査
+# 方針: すべての uses: を40桁のコミット SHA で固定し、# vX.Y.Z を併記する（docs/04-cicd-hardening.md）
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-tests:
+    name: python tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit   # 外向き通信を記録する。許可先が固まったら block にする
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Python / uv / Node / pnpm は mise.toml の固定版で用意する。mise 本体の版も固定し、
+      # キャッシュは使わない（キャッシュ汚染の経路を減らす）
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: "2026.10.1"
+          cache: false
+          install_args: "python uv"
+      - name: Install dependencies (uv.lock)
+        run: mise run setup:py
+      - name: Lint and format check (ruff)
+        run: mise run lint:py
+      - name: Run unit tests
+        run: mise run test:py
+
+  ts-tests:
+    name: typescript tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Python / uv / Node / pnpm は mise.toml の固定版で用意する。mise 本体の版も固定し、
+      # キャッシュは使わない（キャッシュ汚染の経路を減らす）
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: "2026.10.1"
+          cache: false
+          install_args: "node pnpm"
+      - name: Install dependencies (pnpm-lock.yaml)
+        run: mise run setup:ts
+      - name: Lint and format check (Biome)
+        run: mise run lint:ts
+      - name: Run unit tests
+        run: mise run test:ts
+      - name: Type check
+        run: mise run typecheck
+
+  zizmor:
+    name: zizmor (workflow audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: "1.30.1"
+          advanced-security: false   # private リポジトリで GHAS がなくても動くよう、SARIF アップロードを無効化
+          min-severity: low
+
+  gitleaks:
+    name: gitleaks (secret scan)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read   # PR イベントでは gitleaks-action が PR のコミット一覧を API で取得する
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
+          GITLEAKS_ENABLE_COMMENTS: false   # PR へのコメントには pull-requests: write が必要になるため無効化
+          # 組織アカウントのリポジトリでは GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }} が必要
+
+  # 必須チェックを 1 つにまとめる集約ジョブ。ブランチ保護にはこのジョブだけを登録すればよい。
+  ci-status:
+    name: ci status
+    if: always()
+    needs: [python-tests, ts-tests, zizmor, gitleaks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every required job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS"
+          if echo "$NEEDS" | grep -qE '"result": "(failure|cancelled|skipped)"'; then
+            echo "A required job did not succeed." >&2
+            exit 1
+          fi

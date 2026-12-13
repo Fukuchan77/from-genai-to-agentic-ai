@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Node
+node_modules/
+
+# レポート・生成物
+labs/zap-out/
+zap-report.*
+pip-audit.json
+sbom*.json
+
+# 秘密情報（誤コミット防止）
+.env
+.env.*
+*.pem
+*.key

@@ -1,0 +1,55 @@
+# 依存と Action の自動更新。cooldown で公開直後の版を避ける（Shai-Hulud 型の攻撃対策）
+# クールダウンは pnpm の minimumReleaseAge（4320分）と uv の exclude-newer（3 days）に揃えて3日にする。
+# これより短いと、pnpm / uv が解決を拒否する版の PR が作られる。
+#
+# 対象外: mise.toml のランタイム（Python / uv / Node / pnpm）は Dependabot が読めないため、
+# `mise run outdated` で確認して手動（または定期タスク）で上げる。
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
+
+  # pyproject.toml と uv.lock をまとめて更新する
+  - package-ecosystem: uv
+    directory: "/examples/python-api"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      python-minor-and-patch:
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "deps"
+
+  # pnpm は npm エコシステムで扱う（pnpm-lock.yaml を更新する）
+  - package-ecosystem: npm
+    directory: "/examples/ts-api"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      ts-dev-tooling:
+        dependency-type: development
+    commit-message:
+      prefix: "deps"
+
+  # 演習環境のコンテナイメージ（labs/docker-compose.yml）
+  - package-ecosystem: docker-compose
+    directory: "/labs"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "lab"

@@ -1,0 +1,7 @@
+# zizmor の設定。dependabot-cooldown の既定は 7 日未満を指摘する。
+# 本リポジトリは pnpm の minimumReleaseAge / uv の exclude-newer / Dependabot の cooldown を
+# 3 日にそろえているので、基準も 3 日にする（無効化ではなく、方針と同じ値にする）。
+rules:
+  dependabot-cooldown:
+    config:
+      days: 3

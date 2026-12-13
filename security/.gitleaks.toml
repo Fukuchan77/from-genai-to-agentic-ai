@@ -1,0 +1,11 @@
+# gitleaks の設定。既定ルールを継承し、確認済みの偽陽性だけを許可する。
+# 注意: CI の gitleaks-action は 8.24.3 を使うため、単数形の [allowlist] で書く（[[allowlists]] は 8.25 以降）
+[extend]
+useDefault = true
+
+[allowlist]
+description = "labs/crapi/README.md の固定した crAPI コミット SHA（公開された git のハッシュで、認証情報ではない）"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^labs/crapi/README\.md$''']
+regexes = ['''^\s*CRAPI_SHA=[0-9a-f]{40}\s*$''']

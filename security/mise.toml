@@ -1,0 +1,146 @@
+# ランタイムとパッケージマネージャの版をここで一元管理する（ローカルと CI で共通）
+# 使い方: `mise install` → `mise run setup` → `mise run gate`（タスク一覧は `mise tasks`）
+#
+# "latest" は公開直後の不正な版を取り込むリスクがあるため、すべて固定する。
+# 更新は `mise run outdated` で確認し、公開から3日以上経った版に上げる（docs/03 のクールダウン方針）。
+# Dependabot は mise.toml を更新しないため、ここだけは定期的に手動（または定期タスク）で上げる。
+[tools]
+python = "3.14.10"
+uv = "0.13.13"
+node = "26.15.0"
+# examples/ts-api/package.json の packageManager と一致させること
+pnpm = "12.28.0"
+# 追加スキャナー（ローカルの /dependency-security-refresh などが mise のシム経由で呼ぶ）。
+# 版を固定しないとシムが解決できないため、ここで公開から3日以上経った版に固定する
+osv-scanner = "2.7.1"
+gitleaks = "8.30.1"
+trivy = "0.77.0"
+"pipx:semgrep" = "1.188.0"
+
+[env]
+# uv が mise の Python を使うようにする（uv 側で別の Python をダウンロードさせない）
+UV_PYTHON_DOWNLOADS = "never"
+
+# --- セットアップ ---------------------------------------------------------------
+
+[tasks.setup]
+description = "Install all dependencies from the lockfiles (uv.lock / pnpm-lock.yaml)"
+depends = ["setup:py", "setup:ts"]
+
+[tasks."setup:py"]
+description = "Sync the Python example's virtualenv from uv.lock"
+dir = "examples/python-api"
+run = "uv sync --locked"
+
+[tasks."setup:ts"]
+description = "Install the TypeScript example's dependencies from pnpm-lock.yaml"
+dir = "examples/ts-api"
+run = "pnpm install --frozen-lockfile"
+
+# --- テスト・型チェック ----------------------------------------------------------
+
+[tasks.test]
+description = "Run the Python and TypeScript example tests"
+depends = ["test:py", "test:ts"]
+
+[tasks."test:py"]
+description = "Run the Python example tests (stdlib unittest)"
+dir = "examples/python-api"
+run = "uv run --locked python -m unittest discover -s . -t . -v"
+
+[tasks."test:ts"]
+description = "Run the TypeScript example tests (node:test with type stripping)"
+dir = "examples/ts-api"
+run = "pnpm test"
+
+[tasks.typecheck]
+description = "Type-check the TypeScript example (tsc --noEmit)"
+dir = "examples/ts-api"
+run = "pnpm run typecheck"
+
+# --- lint・format ---------------------------------------------------------------
+# Python は ruff（examples/python-api/pyproject.toml の [tool.ruff]）、
+# TypeScript / JSON は Biome（examples/ts-api/biome.json）。どちらも lockfile で版を固定している
+
+[tasks.lint]
+description = "Lint and check formatting of both examples (ruff / Biome). Does not modify files"
+depends = ["lint:py", "lint:ts"]
+
+[tasks."lint:py"]
+description = "Run ruff check and ruff format --check on the Python example"
+dir = "examples/python-api"
+run = [
+  "uv run --locked ruff check .",
+  "uv run --locked ruff format --check .",
+]
+
+[tasks."lint:ts"]
+description = "Run biome check (lint + format + import order) on the TypeScript example"
+dir = "examples/ts-api"
+run = "pnpm run check"
+
+[tasks.format]
+description = "Apply safe lint fixes and formatting to both examples (rewrites files)"
+depends = ["format:py", "format:ts"]
+
+[tasks."format:py"]
+description = "Apply ruff's safe fixes and ruff format to the Python example"
+dir = "examples/python-api"
+run = [
+  "uv run --locked ruff check --fix .",
+  "uv run --locked ruff format .",
+]
+
+[tasks."format:ts"]
+description = "Apply Biome's safe fixes and formatting to the TypeScript example"
+dir = "examples/ts-api"
+run = "pnpm exec biome check --write ."
+
+# 完了前の標準ゲート。depends は並列に実行され、1つが失敗しても残りの結果を確認できる
+[tasks.check]
+description = "Run lint, all tests, and the type check"
+depends = ["lint", "test", "typecheck"]
+
+# 変更を完了と報告する前の単一ゲート。check（lint・テスト・型チェック）と audit（依存の脆弱性監査）をまとめる。
+# audit は OSV / npm レジストリへ問い合わせるため、ネットワークが必要
+[tasks.gate]
+description = "Full verification gate: lint, tests, type check, and dependency audit"
+depends = ["check", "audit"]
+
+# --- 実行 -----------------------------------------------------------------------
+
+[tasks."dev:py"]
+description = "Serve the FastAPI example on 127.0.0.1:8888 (local only)"
+dir = "examples/python-api"
+run = "uv run --locked uvicorn secure_api.fastapi_app:app --host 127.0.0.1 --port 8888 --reload"
+
+# --- 依存の監査と更新 -----------------------------------------------------------
+
+[tasks.audit]
+description = "Audit dependencies for known vulnerabilities (pip-audit / pnpm audit)"
+depends = ["audit:py", "audit:ts"]
+
+# pip-audit は uv.lock を直接読めないため、ハッシュ付きの requirements 形式に書き出して渡す
+[tasks."audit:py"]
+description = "Audit the Python example with pip-audit (OSV) against uv.lock"
+dir = "examples/python-api"
+run = """
+# 共有 /tmp 上の固定パスを避け、実行ごとに 0700 の一時ディレクトリを使う
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+uv export --locked --format requirements-txt --no-emit-project -o "$tmp/requirements.txt" --quiet
+uvx --from 'pip-audit==2.10.1' pip-audit -r "$tmp/requirements.txt" --require-hashes --disable-pip -s osv --desc on --progress-spinner off
+"""
+
+[tasks."audit:ts"]
+description = "Audit the TypeScript example with pnpm audit (prod, high+)"
+dir = "examples/ts-api"
+run = "pnpm audit --prod"
+
+[tasks.outdated]
+description = "List newer versions of runtimes (mise.toml) and libraries (uv / pnpm)"
+run = [
+  "mise outdated --bump || true",
+  "cd examples/python-api && uv tree --outdated --depth 1 || true",
+  "cd examples/ts-api && pnpm outdated || true",
+]

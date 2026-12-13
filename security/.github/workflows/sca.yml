@@ -1,0 +1,91 @@
+# 依存関係の脆弱性監査（SCA）。PR と毎週の定期実行
+# docs/03-supply-chain-sca.md
+name: sca
+
+on:
+  pull_request:
+    paths:
+      - "**/requirements*.txt"
+      - "mise.toml"
+      - "**/pyproject.toml"
+      - "**/uv.lock"
+      - "**/package.json"
+      - "**/pnpm-lock.yaml"
+      - "**/pnpm-workspace.yaml"
+      - ".github/workflows/sca.yml"
+  schedule:
+    - cron: "17 1 * * 1"   # 毎週月曜 10:17 JST（毎時0分の混雑を避ける）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pip-audit:
+    name: pip-audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Python / uv / Node / pnpm は mise.toml の固定版で用意する。mise 本体の版も固定し、
+      # キャッシュは使わない（キャッシュ汚染の経路を減らす）
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: "2026.10.1"
+          cache: false
+          install_args: "python uv"
+      # uv.lock をハッシュ付きの requirements 形式に書き出して pip-audit に渡す（mise.toml の audit:py と同じ手順）
+      - name: pip-audit (OSV)
+        working-directory: examples/python-api
+        run: |
+          uv export --locked --format requirements-txt --no-emit-project -o "$RUNNER_TEMP/requirements.txt" --quiet
+          uvx --from 'pip-audit==2.10.1' pip-audit \
+            -r "$RUNNER_TEMP/requirements.txt" --require-hashes --disable-pip \
+            -s osv --desc on --progress-spinner off \
+            -f json -o "$GITHUB_WORKSPACE/pip-audit.json"
+      - name: Show result
+        if: always()
+        run: test -f pip-audit.json && python -m json.tool pip-audit.json | head -200 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pip-audit
+          path: pip-audit.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  pnpm-audit:
+    name: pnpm audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: examples/ts-api
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Python / uv / Node / pnpm は mise.toml の固定版で用意する。mise 本体の版も固定し、
+      # キャッシュは使わない（キャッシュ汚染の経路を減らす）
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: "2026.10.1"
+          cache: false
+          install_args: "node pnpm"
+      - name: pnpm audit (prod, high+)
+        run: |
+          pnpm --version
+          pnpm install --frozen-lockfile
+          pnpm audit --audit-level high --prod

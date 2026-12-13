@@ -1,0 +1,48 @@
+# ZAP Automation Framework の定義例（OpenAPI を読み込んでスキャンし、レポートを出力する）
+# 実行例:
+#   docker run --rm --network host -v "$(pwd)/config/zap":/zap/wrk/:rw -t ghcr.io/zaproxy/zaproxy:stable \
+#     zap.sh -cmd -autorun /zap/wrk/automation.yaml
+# ⚠ activeScan は実際に攻撃リクエストを送ります。自分の管理下にあり、許可を得た環境だけを対象にしてください。
+env:
+  contexts:
+    - name: secure-api-example
+      urls:
+        - http://127.0.0.1:8888
+      includePaths:
+        - "http://127.0.0.1:8888/api/.*"
+  parameters:
+    failOnError: true
+    failOnWarning: false
+    progressToStdout: true
+
+jobs:
+  - type: openapi
+    parameters:
+      apiUrl: http://127.0.0.1:8888/openapi.json
+      targetUrl: http://127.0.0.1:8888
+      context: secure-api-example
+
+  - type: passiveScan-config
+    parameters:
+      maxAlertsPerRule: 10
+
+  - type: spider
+    parameters:
+      context: secure-api-example
+      maxDuration: 2
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+
+  - type: activeScan
+    parameters:
+      context: secure-api-example
+      maxScanDurationInMins: 10
+
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk
+      reportFile: zap-report
+      reportTitle: secure-api-example ZAP report

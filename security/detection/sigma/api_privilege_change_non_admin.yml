@@ -1,0 +1,40 @@
+title: Privilege Change API Called Successfully
+id: a9514848-23ab-46b9-9849-d2edcce9c22d
+status: experimental
+description: |
+    Detects successful calls to role/permission change endpoints (JPCERT-AT-2026-0030 case B, OWASP API5 BFLA).
+    Web server logs usually lack the caller's role, so correlate hits with the application audit log
+    (actor_role != admin) or restrict the filter to the admin console source addresses.
+references:
+    - https://www.jpcert.or.jp/at/2026/at260030.html
+    - https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/
+author: secure-dev-roadmap
+date: 2026-10-11
+tags:
+    - attack.privilege-escalation
+    - attack.t1098
+logsource:
+    category: webserver
+detection:
+    selection_method:
+        cs-method:
+            - 'POST'
+            - 'PUT'
+            - 'PATCH'
+    selection_path:
+        cs-uri-stem|re: '(?i)/(roles?|permissions?|privileges?)(/|$)|/admin/users'
+    selection_success:
+        sc-status|re: '^2\d\d$'
+    filter_admin_console:
+        c-ip|cidr:
+            - '198.51.100.0/24' # プレースホルダー（TEST-NET-2）。管理コンソールの送信元に置き換える。置き換えるまでは何も除外しない
+    condition: selection_method and selection_path and selection_success and not filter_admin_console
+fields:
+    - c-ip
+    - cs-method
+    - cs-uri-stem
+    - sc-status
+    - cs-user-agent
+falsepositives:
+    - Administrators operating from outside the admin console network
+level: high
