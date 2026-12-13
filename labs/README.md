@@ -16,6 +16,6 @@ mise run verify        # ラボのゲート(lint・型・モデル ID・秘密�
 ```
 
 - ラボには専用の `mise.toml`、lockfile、pnpm の設定があります。ルートの `mise run gate` はラボを走らせません。ラボの CI は
-  [`.github/workflows/lab-ci.yml`](../.github/workflows/lab-ci.yml)(ラボかこのファイルが変わったときだけ動く)です。
+  [`.github/workflows/lab-ci.yml`](../.github/workflows/lab-ci.yml)(ラボかこのファイルが変わった PR では、ルートの `ci.yml` が呼び出し、結果は必須チェック `CI status` に入る。main への push は直接動く)です。
 - Git フックはリポジトリの `.githooks/` です。ラボで `lefthook install` は使いません(`core.hooksPath` が設定済みのため)。
 - 経緯は [`specs/007-genai-lab-import/spec.md`](../specs/007-genai-lab-import/spec.md) にあります。

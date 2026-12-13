@@ -11,6 +11,10 @@ osv-scanner = "2.7.1"
 
 [env]
 NEXT_TELEMETRY_DISABLED = "1"
+# gitleaks reads its config from the directory it scans, which here is labs/genai-lab-ts, so it never
+# saw the repository's allowlist (the pinned crAPI SHA in the imported history, false positive). Point it
+# at the root file; `check:secrets` scans the whole repository history, not just this directory.
+GITLEAKS_CONFIG = "{{config_root}}/../../.gitleaks.toml"
 
 [tasks.check]
 description = "Biome lint and format check (no writes)"
@@ -24,9 +28,6 @@ run = "node scripts/check-model-ids.mjs"
 description = "Scan the commit history reachable from HEAD for secrets (values redacted)"
 # --log-opts=HEAD limits the scan to what HEAD reaches. gitleaks' default (`git log --all`) also reads
 # other branches and stashes, which would make the result depend on which refs exist (spec 3.7).
-# GITLEAKS_CONFIG (not a --config argument) keeps the command line unchanged for the tests that run it in a
-# temporary repository; there the default rules apply.
-env = { GITLEAKS_CONFIG = "{{config_root}}/gitleaks-history.toml" }
 run = "gitleaks git --redact --ignore-gitleaks-allow --verbose --log-opts=HEAD"
 
 [tasks.typecheck]

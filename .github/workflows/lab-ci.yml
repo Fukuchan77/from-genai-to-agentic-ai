@@ -17,10 +17,9 @@ on:
     paths:
       - "labs/genai-lab-ts/**"
       - ".github/workflows/lab-ci.yml"
-  pull_request:
-    paths:
-      - "labs/genai-lab-ts/**"
-      - ".github/workflows/lab-ci.yml"
+  # Pull requests do not trigger this file directly: ci.yml calls it (`workflow_call`, job `lab`) when the
+  # lab changed, so the result lands under the one required check, `CI status`.
+  workflow_call:
   workflow_dispatch:
 
 # No permission at the top; each job asks only for what it needs.
@@ -33,7 +32,8 @@ defaults:
 
 jobs:
   # The lab's gate. It runs only when the lab or this file changes, so it cannot be a required check of
-  # the repository (a skipped required check never reports); the root `CI status` job is the required one.
+  # the repository (a skipped required check never reports); ci.yml calls this file on pull requests that
+  # touch the lab, and its `CI status` job is the required one.
   verify:
     runs-on: ubuntu-24.04
     permissions:

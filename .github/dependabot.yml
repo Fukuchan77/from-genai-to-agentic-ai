@@ -30,6 +30,12 @@ updates:
           - "@types/react-dom"
       dev-tooling:
         dependency-type: "development"
+      # Remaining production minor/patch bumps in one PR. It must stay last: Dependabot puts a dependency
+      # in the first group that matches. Majors stay individual; the cooldown is unchanged.
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "github-actions"
     directory: "/"
