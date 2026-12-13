@@ -884,7 +884,7 @@ erDiagram
 
 ## Constitution Compliance
 
-`.sdd/memory/constitution.md`（v1.0.2）の原則 1〜11 に対して検査した（2026-09-27、[レビュー記録](../../.sdd/reviews/001-agentic-ai-platform-plan-review-2026-09-27.md) の指摘を反映）。各原則の「検証」欄が求める手段を、どのコンポーネントが提供するかを示す。
+`.sdd/memory/constitution.md`（v1.0.2）の原則 1〜11 に対して検査した（2026-09-27、[レビュー記録](../../../.sdd/reviews/001-agentic-ai-platform-plan-review-2026-09-27.md) の指摘を反映）。各原則の「検証」欄が求める手段を、どのコンポーネントが提供するかを示す。
 
 | Principle | Status | 設計での対応 | 検証手段 |
 |-----------|--------|--------------|----------|
