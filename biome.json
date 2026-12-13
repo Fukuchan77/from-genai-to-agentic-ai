@@ -7,7 +7,15 @@
 	},
 	"files": {
 		"ignoreUnknown": true,
-		"includes": ["**", "!!specs", "!!.sdd", "!!.serena", "!!.turbo", "!!apps/web/e2e/fixtures"]
+		"includes": [
+			"**",
+			"!!specs",
+			"!!.sdd",
+			"!!labs",
+			"!!.serena",
+			"!!.turbo",
+			"!!apps/web/e2e/fixtures"
+		]
 	},
 	"formatter": {
 		"enabled": true,
