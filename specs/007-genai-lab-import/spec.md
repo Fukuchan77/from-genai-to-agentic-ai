@@ -15,7 +15,7 @@
 - **R3 (CI の移設)**: GitHub は根の `.github/` だけを読むため、ラボの `ci.yml` と `security-daily.yml` を `.github/workflows/lab-ci.yml` と `lab-security-daily.yml` に移す。手順はそのまま、`defaults.run.working-directory` と `jdx/mise-action` の `working_directory` で `labs/genai-lab-ts` を指す。`lab-ci.yml` は `labs/genai-lab-ts/**` か自身が変わったときだけ動くので、必須チェックにはしない(動かなかった必須チェックは報告されず、PR が止まる)。ラボの `codeql.yml` は、ルートの CodeQL がリポジトリ全体を見るため移さない。
 - **R4 (Dependabot)**: ルートの `.github/dependabot.yml` に、`/labs/genai-lab-ts` の npm エントリ(週 1 回、クールダウン 1 日、npm を 1 PR にまとめる、TypeScript の `-dev` ビルドを除外)を足す。ラボのワークフローはルートの github-actions エントリが見る。
 - **R5 (ラボのテストの追従)**: ラボの `tests/unit/` は「このプロジェクトが git リポジトリの根にある」ことを前提にしていた(`.github/`、`lefthook.yml`、`lefthook dump`)。`tests/unit/helpers/sandbox.ts` に置き場所の解決(`GIT_ROOT`、`workflowFiles()`、`automationFiles()`、`lefthookDump()`、`DEPENDABOT_DIRECTORY`)を足し、各テストはそれを使う。単独のチェックアウトでは従来と同じ場所を読むので、挙動は変わらない。
-- **R6 (フック)**: ラボの lefthook はラボの中に残す(テストの対象で、学習内容でもある)。リポジトリのフックは `.githooks/pre-commit` で、ラボのファイルが staged のときだけラボの Biome とモデル ID 検査を足す。ラボで `lefthook install` は使わない(`core.hooksPath` が `.githooks` のため)。
+- **R6 (フック)**: ラボの lefthook はラボの中に残す(テストの対象で、学習内容でもある)。リポジトリのフックは `.githooks/` で、ラボのファイルが staged のときだけ、`pre-commit` がラボの Biome とモデル ID 検査を、`commit-msg` がラボの Conventional Commits 検査(`labs/genai-lab-ts/scripts/check-commit-msg.mjs`)を足す。ラボで `lefthook install` は使わない(`core.hooksPath` が `.githooks` のため)。
 - **R7 (文書)**: `README.md` の「関連リポジトリとの役割分担」と `labs/README.md` に、新しい場所を書く。
 
 ## Non-Functional Requirements
@@ -26,7 +26,7 @@
 ## Out of Scope / Future Work
 
 - ラボの文書(`labs/genai-lab-ts/docs/`、`README.md`、`AGENTS.md`)の、本リポジトリへの相互リンクの相対化。
-- ラボの `commit-msg` フック(Conventional Commits)を `.githooks` へ移すか。移すまでは、ラボの lefthook を手で入れない限り効かない。
+- (完了)ラボの `commit-msg` フックは `.githooks/commit-msg` に移した(ラボのファイルが staged のときだけ効く。リポジトリ全体の規則にはしていない)。
 - 旧 `genai-lab-ts` リポジトリの archive(README で本リポジトリへ誘導する PR を先に入れる)。
 - `secure-dev-roadmap` の統合(spec `017` の段階 C2)。
 

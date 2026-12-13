@@ -49,10 +49,10 @@ gh api repos/$REPO/commits/<SHA>/branches-where-head --jq '.[].name'   # また�
 
 | ファイル | トリガー | 内容 |
 |---|---|---|
-| [`ci.yml`](../.github/workflows/ci.yml) | push / PR | 実装例のテスト（Python・TypeScript）、zizmor、gitleaks |
-| [`sca.yml`](../.github/workflows/sca.yml) | PR / 毎週 | pip-audit（OSV）、pnpm audit |
-| [`dast.yml`](../.github/workflows/dast.yml) | 手動実行のみ | Juice Shop をサービスコンテナとして起動し、ZAP Baseline を実行 |
-| [`codeql.yml`](../.github/workflows/codeql.yml) | push / PR / 毎週 | CodeQL（javascript-typescript・python・actions、`build-mode: none`）。public 化により code scanning が使える |
+| [`security-ci.yml`](../../.github/workflows/security-ci.yml) | push / PR | 実装例のテスト（Python・TypeScript）、zizmor。gitleaks は根の `Secret scan` ジョブが履歴全体を調べる |
+| [`security-sca.yml`](../../.github/workflows/security-sca.yml) | PR / 毎週 | pip-audit（OSV）、pnpm audit |
+| [`security-dast.yml`](../../.github/workflows/security-dast.yml) | 手動実行のみ | Juice Shop をサービスコンテナとして起動し、ZAP Baseline を実行 |
+| [`codeql.yml`](../../.github/workflows/codeql.yml)(リポジトリ根の共通ワークフロー) | push / PR / 毎週 | CodeQL（javascript-typescript・python・actions、`build-mode: none`）。public 化により code scanning が使える |
 
 ## OpenSSF Scorecard
 

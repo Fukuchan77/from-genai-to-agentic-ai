@@ -56,7 +56,7 @@
 git ls-remote --tags --sort=-v:refname https://github.com/actions/checkout | grep -E 'refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(\^\{\})?$' | head -2
 ```
 
-通常は Dependabot（`.github/dependabot.yml`）の PR に任せてください。手で書き換えるのは、Dependabot が対応していないときだけにします。
+通常は Dependabot（リポジトリ根の `.github/dependabot.yml`、`/security/...` の 3 エントリ）の PR に任せてください。手で書き換えるのは、Dependabot が対応していないときだけにします。
 
 ---
 

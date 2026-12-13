@@ -16,7 +16,7 @@
 - **R4 (Dependabot)**: ルートの `.github/dependabot.yml` に、`/security/examples/python-api`(uv)、`/security/examples/ts-api`(npm)、`/security/labs`(docker-compose)の 3 エントリをクールダウン 3 日で足す。github-actions はルートの既存エントリが見る。
 - **R5 (gitleaks)**: 旧 `.gitleaks.toml` の許可リスト(crAPI の固定 SHA の 1 行)をルートの `.gitleaks.toml` に移す。`gitleaks git` は全コミットを読むため、パスの正規表現は `security/` ありとなしの両方に一致させる。単数形の `[allowlist]` を保つ。
 - **R6 (zizmor)**: ルートの `.github/zizmor.yml` で `dependabot-cooldown` のしきい値をリポジトリの方針の 1 日にする(無効化ではなく、方針と同じ値)。`security/` の依存は 3 日のまま、しきい値より上にある。
-- **R7 (文書)**: `security/README.md` の先頭に旧パスと今のパスの対応表を置く。`README.md` と `AGENTS.md` に新しい場所を書く。`security/docs/` 本文の旧パスは、この表で読み替える(本文は変えない)。
+- **R7 (文書)**: `security/README.md` の先頭に旧パスと今のパスの対応表を置く。`README.md` と `AGENTS.md` に新しい場所を書く。`security/docs/` 本文のうち、ワークフローへのリンクと旧パスの記述は後続の PR で今のパスに書き換えた。`.sdd/` の記録(脅威モデル、レビュー、判断台帳)は当時のまま残し、脅威モデルの先頭に注記を足した。
 
 ## Non-Functional Requirements
 
@@ -26,7 +26,7 @@
 
 ## Out of Scope / Future Work
 
-- `security/docs/` 本文の旧ワークフロー名・旧パスの書き換え。
+- (完了)`security/docs/` 本文の旧ワークフロー名・旧パスの書き換え。`.sdd/` の記録は当時のまま。
 - 旧 `secure-dev-roadmap` の archive(README で誘導する PR を先に入れる)。リポジトリ名の変更と archive は所有者の操作。
 - ハブの `docs/dependency-policy.md` §9.1 / §9.4 / §9.5 の区分変更(spec `017` の段階 C3)。それまで、ハブは本リポジトリを「本番」と書いている。
 

@@ -75,4 +75,4 @@ uv export --format requirements-txt -o requirements.txt && uvx pip-audit -r requ
 - Dependabot の security updates は cooldown の対象外です。一方、pnpm と uv のネイティブ設定は修正版も止めます。緊急の修正は `minimumReleaseAgeExclude` / `exclude-newer-package` で対象パッケージだけを、期限とコメントつきで例外にし、導入後に外します。
 - クールダウンはタイポスクワットや長期潜伏型の侵害には効きません。`trustPolicy: no-downgrade` や `strictDepBuilds` と併用します。
 
-本リポジトリの [`sca.yml`](../.github/workflows/sca.yml) で pip-audit と pnpm audit を実行しています。
+本リポジトリの [`security-sca.yml`](../../.github/workflows/security-sca.yml) で pip-audit と pnpm audit を実行しています。

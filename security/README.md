@@ -69,7 +69,6 @@ config/pnpm/          サプライチェーン対策を入れた pnpm-workspace.
 config/zap/           ZAP のルールファイルと Automation Framework の定義
 detection/            ログ検知クエリ（SQL）と Sigma ルール
 labs/                 Juice Shop と ZAP の演習用 compose（127.0.0.1 バインド）、crAPI の手順
-.github/              SHA固定の CI・SCA・DAST ワークフローと Dependabot 設定
 mise.toml             ランタイム（Python / uv / Node / pnpm）の固定版と開発タスク
 ```
 
