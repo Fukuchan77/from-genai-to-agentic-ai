@@ -1,5 +1,15 @@
 # From GenAI to Agentic AI
 
+> **3 つの部分、最初に打つコマンドは 1 つ。**
+> `mise install && mise run setup:all && mise run gate:all` で、学習パス本体（ルート）・前段ラボ（`labs/genai-lab-ts`）・
+> セキュリティ補講（`security/`）の検査が順に通ります（`setup:all` が 3 つの依存をまとめて入れます）。
+>
+> | 部分 | 場所 | 役割 | 個別に動かす |
+> |---|---|---|---|
+> | 学習パス（本体） | ルート（`apps/`・`packages/`・`docs/`） | 19 モジュールを順に進める | `mise run gate` |
+> | 前段ハンズオン | [`labs/genai-lab-ts`](labs/genai-lab-ts/README.md) | 1 アプリで 8 段、初学者向け | `mise run gate:lab` |
+> | セキュリティ補講 | [`security/`](security/README.md) | 開発基盤とエージェントの安全 | `mise run gate:security` |
+
 本番品質のAIエージェントをTypeScriptとWeb標準スタックで設計・構築・評価するための、
 日本語エンジニアリングガイドとリファレンス実装です。
 
@@ -88,7 +98,8 @@ Webアプリには認証がありません。`mise run dev`と`next start`は`12
 
 ```bash
 mise tasks              # 利用可能なタスクを表示
-mise run gate           # 現在の品質ゲート
+mise run gate           # 学習パス本体（このリポジトリのルート）の品質ゲート
+mise run gate:all       # ルート gate に加え、labs/ と security/ のゲートも実行する
 mise run dev            # Webアプリ（next dev）をルートの.env.local付きで起動（127.0.0.1のみで待ち受け）
 mise run dev:lan        # 全インターフェースで待ち受ける（LANに公開。認証なし。ALLOWED_HOSTSが必要）
 mise run lint:fix       # Biomeによるformat/lint修正

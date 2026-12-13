@@ -113,6 +113,32 @@ run = [
   "mise run docs:check",
 ]
 
+[tasks."setup:all"]
+description = "Install the dependencies of all three parts (root, labs/genai-lab-ts, security/)"
+run = [
+  "mise run setup",
+  "cd labs/genai-lab-ts && pnpm install --frozen-lockfile",
+  "cd security && mise run setup",
+]
+
+[tasks."gate:lab"]
+description = "Run the lab's offline gate (labs/genai-lab-ts is its own pnpm root; run `pnpm install` there first)"
+dir = "labs/genai-lab-ts"
+run = "mise run verify"
+
+[tasks."gate:security"]
+description = "Run security/'s offline checks (lint, tests, types; its own roots, run `mise run setup` there first). The network audit stays in `cd security && mise run gate`"
+dir = "security"
+run = "mise run check"
+
+[tasks."gate:all"]
+description = "Run the root gate, then the lab gate and the security checks (the CI jobs of all three parts)"
+run = [
+  "mise run gate",
+  "mise run gate:lab",
+  "mise run gate:security",
+]
+
 [tasks."gate:repeat"]
 description = "Run the quality gate ten times to check determinism"
 # Bypass the Turborepo cache so every run executes the tests instead of replaying logs.
