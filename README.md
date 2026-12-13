@@ -35,7 +35,7 @@ pnpm workspaces + Turborepo のモノレポで、`apps/web`、`packages/ai-core`
 | 本リポジトリ | 学習パス。19 モジュールを順に進める。リファレンス実装は教材用に最小限 | 概念の理解と、自分で組めるようになる手順 |
 | [`vaz-agentic-ai-next`](https://github.com/Fukuchan77/vaz-agentic-ai-next) | 本番の統合ハブ（Next.js + AI SDK と FastAPI + Pydantic AI のモノレポ）。`docs/guide/` は 8 手法（PE / CE / LE / HE / AE / AO / MCP / EV）別の本番エンジニアリング・リファレンス | 本番で使う判断（ADR）・防御・運用の実例 |
 | [`labs/genai-lab-ts`](labs/genai-lab-ts/README.md)(旧 `genai-lab-ts` リポジトリ。2026-12-13 に履歴ごと統合) | 本リポジトリの**前段**。1 つの Next.js アプリで LLM 呼び出しから承認つきツール呼び出しまでを 8 段で学ぶ、初学者向けハンズオン | まず手を動かして基礎をつかむ。終えたら本リポジトリへ進む |
-| [`secure-dev-roadmap`](https://github.com/Fukuchan77/secure-dev-roadmap) | セキュリティ基礎の学習ロードマップ。本リポジトリの `specs/curriculum/security.md`(セキュリティ補講)の元ネタ | 開発基盤とエージェントのセキュリティを体系的に学ぶ |
+| [`security/`](security/README.md)(旧 `secure-dev-roadmap` リポジトリ。2026-12-13 に履歴ごと統合) | セキュリティ基礎の学習ロードマップ。本リポジトリの `specs/curriculum/security.md`(セキュリティ補講)の元ネタ | 開発基盤とエージェントのセキュリティを体系的に学ぶ |
 | [`next-agentic-stack`](https://github.com/Fukuchan77/next-agentic-stack) / [`pydantic-ai-sandbox`](https://github.com/Fukuchan77/pydantic-ai-sandbox) | TypeScript / Python のベータ検証レーン | 次の版で何が変わるか |
 
 運用ルール:
