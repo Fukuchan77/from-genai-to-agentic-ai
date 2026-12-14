@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | マイルストーン | M1（MVP） |
-| 要件 | [spec 001](../001-agentic-ai-platform/spec.md)（Req 1〜7、NFR）。設計は [plan](../001-agentic-ai-platform/plan.md) |
+| 要件 | [spec 001](../archive/001-agentic-ai-platform/spec.md)（Req 1〜7、NFR）。設計は [plan](../archive/001-agentic-ai-platform/plan.md) |
 | 成熟度 | 主に Level 1（Generative AI）。1-2 のツール呼び出しで Level 2（AI Agents）の入口を扱う |
 | 主な元教材 | 教材 A（1_llm-agent）全編、教材 B（2_ai-agent）第1〜3章、Guide モジュール1 |
 

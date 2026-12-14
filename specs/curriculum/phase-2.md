@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | マイルストーン | M2 |
-| 要件 | [spec 002](../002-rag-and-workflows/spec.md)（Req 1〜4）。前提は 001 を継承する |
+| 要件 | [spec 002](../archive/002-rag-and-workflows/spec.md)（Req 1〜4）。前提は 001 を継承する |
 | 成熟度 | 主に Level 1（Generative AI）から Level 2（AI Agents）への移行 |
 | 主な元教材 | 教材 B（2_ai-agent）第4〜12章、教材 A（1_llm-agent）第9・10章、Guide モジュール2 |
 

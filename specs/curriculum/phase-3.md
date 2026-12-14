@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | マイルストーン | M3 |
-| 要件 | [spec 003](../003-domain-agents/spec.md)（Req 1〜6）。前提は 001 を継承する |
+| 要件 | [spec 003](../archive/003-domain-agents/spec.md)（Req 1〜6）。前提は 001 を継承する |
 | 成熟度 | 主に Level 2（AI Agents）から Level 3（Agentic AI） |
 | 主な元教材 | 教材 C（3_genai-agent）第2〜7章、教材 B（2_ai-agent）第10章、Guide モジュール3 |
 
