@@ -31,7 +31,7 @@
 
 ## 3. AI SDK の API
 
-ドラフトは AI SDK v4〜v6 の API 名で書かれている。v7 での対応は research の [I-1](../001-agentic-ai-platform/research.md#i-1-ai-sdk-v7-のバージョンと改名) 〜 I-6 にある。
+ドラフトは AI SDK v4〜v6 の API 名で書かれている。v7 での対応は research の [I-1](../archive/001-agentic-ai-platform/research.md#i-1-ai-sdk-v7-のバージョンと改名) 〜 I-6 にある。
 
 | ドラフトの記述 | 確定版 | 根拠 |
 |---|---|---|
@@ -95,7 +95,7 @@
 
 ## 9. M2 の実装で実測により確定した API・設定（002）
 
-M2（モジュール 2-1〜2-4）の実装で確かめた、ドラフト（Python / LangChain / LangGraph を前提にした記述）との差分を記録する。数値と版の根拠は [002 research.md](../002-rag-and-workflows/research.md) の I-1〜I-10 と ADR-1〜12 にある。2-1〜2-4 の解説「移植時の変更点」はこの節を元に書く。
+M2（モジュール 2-1〜2-4）の実装で確かめた、ドラフト（Python / LangChain / LangGraph を前提にした記述）との差分を記録する。数値と版の根拠は [002 research.md](../archive/002-rag-and-workflows/research.md) の I-1〜I-10 と ADR-1〜12 にある。2-1〜2-4 の解説「移植時の変更点」はこの節を元に書く。
 
 | ドラフトの記述 | 確定版 | 根拠 |
 |---|---|---|
@@ -118,7 +118,7 @@ M2（モジュール 2-1〜2-4）の実装で確かめた、ドラフト（Pytho
 
 ## 10. M3 の実装で実測により確定した API・設定（003）
 
-M3（モジュール 3-1〜3-6）の実装で確かめた、ドラフト（Python / LangChain / LangGraph / E2B Python SDK を前提にした記述）との差分を記録する。判断の根拠は [003 research.md](../003-domain-agents/research.md) の I-9〜I-12、ADR-1〜10、実測の節（S-1〜S-6、W2〜W8 の実測）と [plan.md](../003-domain-agents/plan.md) の CL にある。3-1〜3-6 の解説「移植時の変更点」はこの節を元に書く。**実機で確かめていないものは「未実測」と書く。** 小さなローカルモデルでの観察値は少数回のもので、手法の優劣の根拠ではない。
+M3（モジュール 3-1〜3-6）の実装で確かめた、ドラフト（Python / LangChain / LangGraph / E2B Python SDK を前提にした記述）との差分を記録する。判断の根拠は [003 research.md](../archive/003-domain-agents/research.md) の I-9〜I-12、ADR-1〜10、実測の節（S-1〜S-6、W2〜W8 の実測）と [plan.md](../archive/003-domain-agents/plan.md) の CL にある。3-1〜3-6 の解説「移植時の変更点」はこの節を元に書く。**実機で確かめていないものは「未実測」と書く。** 小さなローカルモデルでの観察値は少数回のもので、手法の優劣の根拠ではない。
 
 ### 10.1 サンドボックス（3-3）
 

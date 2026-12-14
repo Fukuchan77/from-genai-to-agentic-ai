@@ -31,7 +31,7 @@ pnpm workspaces + Turborepo のモノレポで、`apps/web`、`packages/ai-core`
 
 確定済みの要件・設計・カリキュラムは次を参照してください。
 
-- 〜: マイルストーンごとの要件、設計、タスク
+- `specs/`: 進行中の spec（M4 など）と、完了して `specs/archive/` に移した spec の記録（[読み方](specs/README.md)）
 - `specs/curriculum/`: 4フェーズ・19モジュールのカリキュラム
 - `.sdd/memory/constitution.md`: 変更できない開発原則
 

@@ -6,7 +6,7 @@
 
 - **モジュール番号**: そのモジュールで扱う。括弧内は対応する要件。
 - **解説**: 主に解説のトピックとして扱う（001 Req 7.9）。
-- **除外**: 意図的に扱わない。理由は 001 の [Out of Scope / Future Work](../001-agentic-ai-platform/spec.md#out-of-scope--future-work) にある。
+- **除外**: 意図的に扱わない。理由は 001 の [Out of Scope / Future Work](../archive/001-agentic-ai-platform/spec.md#out-of-scope--future-work) にある。
 
 ## 1. 教材一覧
 
