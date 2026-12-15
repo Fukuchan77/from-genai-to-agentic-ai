@@ -8,6 +8,9 @@ import { PlatformError } from "../../errors";
 import { createPgliteDatabase, createPostgresDatabase, type RagDatabaseHandle } from "./client";
 import { KnowledgeBaseUnavailableError } from "./errors";
 import {
+	agentMemories,
+	agentNotes,
+	helpdeskOutbox,
 	helpdeskPlanRevisions,
 	helpdeskTickets,
 	marketingPersonas,
@@ -41,6 +44,9 @@ const TABLES: readonly PgTable[] = [
 	helpdeskPlanRevisions,
 	marketingProducts,
 	marketingPersonas,
+	agentNotes,
+	agentMemories,
+	helpdeskOutbox,
 ];
 const NOW = new Date("2026-10-12T00:00:00.000Z");
 
@@ -128,6 +134,8 @@ describe("createPgliteDatabase", () => {
 			"0001_rag_schema.sql",
 			"0002_helpdesk.sql",
 			"0003_marketing.sql",
+			"0004_agent_memory.sql",
+			"0005_helpdesk_outbox.sql",
 		]);
 	});
 
@@ -786,5 +794,227 @@ describe("marketing tables (0003_marketing.sql, 003 plan Data Model)", () => {
 
 		const documents = await rows<{ id: string }>(sql`SELECT id FROM rag_documents`);
 		expect(documents.map((row) => row.id)).toEqual(["kb:keep.md"]);
+	});
+});
+
+describe("agent memory tables (0004_agent_memory.sql)", () => {
+	type Note = typeof agentNotes.$inferInsert;
+	type Memory = typeof agentMemories.$inferInsert;
+
+	const MEMORY_ID = "11111111-1111-4111-8111-111111111111";
+
+	function note(overrides: Partial<Note> = {}): Note {
+		return { scope: "agent-a:conv-1", key: "goal", content: "本文", updatedAt: NOW, ...overrides };
+	}
+
+	function memory(overrides: Partial<Memory> = {}): Memory {
+		return {
+			id: MEMORY_ID,
+			scope: "agent-a:conv-1",
+			body: "覚えておく内容",
+			embedding: unitVector(0),
+			createdAt: NOW,
+			...overrides,
+		};
+	}
+
+	beforeEach(async () => {
+		await handle.db.execute(sql`TRUNCATE agent_notes, agent_memories`);
+	});
+
+	describe("agent_notes", () => {
+		it("accepts a note and reads it back unchanged", async () => {
+			await handle.db.insert(agentNotes).values(note());
+
+			const [stored] = await handle.db.select().from(agentNotes);
+			expect(stored).toEqual(note());
+		});
+
+		it("accepts keys of 1 and 100 characters and rejects an empty key and 101 characters", async () => {
+			await handle.db
+				.insert(agentNotes)
+				.values([note({ key: "k" }), note({ key: "あ".repeat(100) })]);
+
+			expect(await failureOf(handle.db.insert(agentNotes).values(note({ key: "" })))).toMatch(
+				/agent_notes_key_check/,
+			);
+			expect(
+				await failureOf(handle.db.insert(agentNotes).values(note({ key: "あ".repeat(101) }))),
+			).toMatch(/agent_notes_key_check/);
+		});
+
+		it("accepts content of 4,000 characters and rejects 4,001", async () => {
+			await handle.db.insert(agentNotes).values(note({ content: "あ".repeat(4000) }));
+
+			expect(
+				await failureOf(
+					handle.db.insert(agentNotes).values(note({ key: "other", content: "あ".repeat(4001) })),
+				),
+			).toMatch(/agent_notes_content_check/);
+		});
+
+		it("keys a note by (scope, key): the same key lives once per scope", async () => {
+			await handle.db.insert(agentNotes).values(note());
+			await handle.db.insert(agentNotes).values(note({ scope: "agent-a:conv-2" }));
+
+			expect(await failureOf(handle.db.insert(agentNotes).values(note()))).toMatch(
+				/agent_notes_pkey/,
+			);
+		});
+
+		it("takes updated_at from the caller: no column default", async () => {
+			const [column] = await rows<{ column_default: string | null }>(
+				sql`SELECT column_default FROM information_schema.columns
+					WHERE table_name = 'agent_notes' AND column_name = 'updated_at'`,
+			);
+			expect(column?.column_default).toBeNull();
+		});
+	});
+
+	describe("agent_memories", () => {
+		it("accepts a memory and reads it back unchanged, embedding included", async () => {
+			await handle.db.insert(agentMemories).values(memory());
+
+			const [stored] = await handle.db.select().from(agentMemories);
+			expect(stored).toEqual(memory());
+		});
+
+		it("accepts a body of 2,000 characters and rejects 2,001", async () => {
+			await handle.db.insert(agentMemories).values(memory({ body: "あ".repeat(2000) }));
+
+			expect(
+				await failureOf(
+					handle.db
+						.insert(agentMemories)
+						.values(
+							memory({ id: "22222222-2222-4222-8222-222222222222", body: "あ".repeat(2001) }),
+						),
+				),
+			).toMatch(/agent_memories_body_check/);
+		});
+
+		it("rejects a second row with the same id and an id that is not a uuid", async () => {
+			await handle.db.insert(agentMemories).values(memory());
+
+			expect(await failureOf(handle.db.insert(agentMemories).values(memory()))).toMatch(
+				/agent_memories_pkey/,
+			);
+			expect(
+				await failureOf(handle.db.insert(agentMemories).values(memory({ id: "not-a-uuid" }))),
+			).toMatch(/invalid input syntax for type uuid/);
+		});
+
+		it("rejects an embedding that is not 768-dimensional", async () => {
+			expect(
+				await failureOf(
+					handle.db.insert(agentMemories).values(memory({ embedding: unitVector(0, 3) })),
+				),
+			).toMatch(/expected 768 dimensions, not 3/);
+		});
+
+		it("creates an HNSW index with cosine operators on the embedding", async () => {
+			const indexes = await rows<{ indexname: string; indexdef: string }>(
+				sql`SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'agent_memories'`,
+			);
+			const byName = Object.fromEntries(indexes.map((index) => [index.indexname, index.indexdef]));
+
+			expect(byName.agent_memories_embedding_hnsw).toMatch(
+				/USING hnsw \(embedding vector_cosine_ops\)/,
+			);
+		});
+	});
+});
+
+describe("helpdesk_outbox (0005_helpdesk_outbox.sql)", () => {
+	const OUTBOX_ID = "33333333-3333-4333-8333-333333333333";
+
+	function outboxRow(overrides: Partial<typeof helpdeskOutbox.$inferInsert> = {}) {
+		return {
+			id: OUTBOX_ID,
+			ticketId: "T-0001",
+			body: "設定画面から再接続してください。",
+			approvalId: "approval-1",
+			sentAt: NOW,
+			...overrides,
+		};
+	}
+
+	async function insertTicket(id: string) {
+		await handle.db.insert(helpdeskTickets).values({
+			id,
+			inquiry: "VPN に接続できません",
+			status: "open",
+			stepsUsed: 0,
+			createdAt: NOW,
+			updatedAt: NOW,
+		});
+	}
+
+	beforeEach(async () => {
+		await handle.db.execute(
+			sql`TRUNCATE helpdesk_outbox, helpdesk_plan_revisions, helpdesk_tickets CASCADE`,
+		);
+	});
+
+	it("stores a reply for an existing ticket and reads it back unchanged", async () => {
+		await insertTicket("T-0001");
+		await handle.db.insert(helpdeskOutbox).values(outboxRow());
+
+		const [stored] = await handle.db.select().from(helpdeskOutbox);
+		expect(stored).toEqual(outboxRow());
+	});
+
+	it("rejects a reply for a ticket that does not exist", async () => {
+		expect(await failureOf(handle.db.insert(helpdeskOutbox).values(outboxRow()))).toMatch(
+			/helpdesk_outbox_ticket_id_fkey/,
+		);
+	});
+
+	it("rejects a second row with the same id", async () => {
+		await insertTicket("T-0001");
+		await handle.db.insert(helpdeskOutbox).values(outboxRow());
+
+		expect(await failureOf(handle.db.insert(helpdeskOutbox).values(outboxRow()))).toMatch(
+			/helpdesk_outbox_pkey/,
+		);
+	});
+
+	it("requires the approval id: a reply never lacks the approval that allowed it", async () => {
+		await insertTicket("T-0001");
+
+		expect(
+			await failureOf(
+				handle.db.execute(
+					sql`INSERT INTO helpdesk_outbox (id, ticket_id, body, approval_id, sent_at)
+						VALUES (${OUTBOX_ID}, 'T-0001', 'b', NULL, ${NOW.toISOString()})`,
+				),
+			),
+		).toMatch(/null value in column "approval_id"/);
+	});
+
+	it("deletes a ticket's replies with it (ON DELETE CASCADE) and leaves other tickets alone", async () => {
+		await insertTicket("T-0001");
+		await insertTicket("T-0002");
+		await handle.db
+			.insert(helpdeskOutbox)
+			.values([
+				outboxRow(),
+				outboxRow({ id: "44444444-4444-4444-8444-444444444444", ticketId: "T-0002" }),
+			]);
+
+		await handle.db.execute(sql`DELETE FROM helpdesk_tickets WHERE id = 'T-0001'`);
+
+		const left = await rows<{ ticket_id: string }>(sql`SELECT ticket_id FROM helpdesk_outbox`);
+		expect(left.map((row) => row.ticket_id)).toEqual(["T-0002"]);
+	});
+
+	it("lets the ticket store's reset delete tickets that already have a reply", async () => {
+		await insertTicket("T-0001");
+		await handle.db.insert(helpdeskOutbox).values(outboxRow());
+
+		await handle.db.delete(helpdeskTickets);
+
+		const left = await rows<{ id: string }>(sql`SELECT id FROM helpdesk_outbox`);
+		expect(left).toEqual([]);
 	});
 });
