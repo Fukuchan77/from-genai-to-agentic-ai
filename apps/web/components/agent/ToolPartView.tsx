@@ -37,7 +37,19 @@ const STATE_LABELS: Readonly<Record<string, string>> = {
 	"input-available": "実行しています",
 	"output-available": "完了",
 	"output-error": "失敗",
+	"approval-requested": "承認待ち",
+	"approval-responded": "判断を送信しました",
+	"output-denied": "拒否されました",
 };
+
+/** States in which the call has arguments worth showing but no result yet (or none will come). */
+const INPUT_ONLY_STATES: ReadonlySet<string> = new Set([
+	"input-streaming",
+	"input-available",
+	"approval-requested",
+	"approval-responded",
+	"output-denied",
+]);
 
 const FAILURE_LABELS: Readonly<Record<string, string>> = {
 	recoverable: "再試行できる失敗",
@@ -130,9 +142,7 @@ export function ToolPartView({ part }: { readonly part: ToolPartLike }) {
 					{stateLabel}
 				</Badge>
 			</div>
-			{part.state === "input-streaming" || part.state === "input-available" ? (
-				<RawJsonView label="引数" value={part.input} />
-			) : null}
+			{INPUT_ONLY_STATES.has(part.state) ? <RawJsonView label="引数" value={part.input} /> : null}
 			{part.state === "output-available" ? <ResultBody part={part} name={name} /> : null}
 			{part.state === "output-error" ? (
 				<p className="text-sm text-destructive">
