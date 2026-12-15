@@ -12,6 +12,12 @@ export interface SessionRegistryOptions<T> {
 	readonly onDispose?: (id: string, value: T) => void;
 }
 
+/** A session removed by `take`: its value and when it was last active, so `restore` can keep the deadline. */
+export interface TakenSession<T> {
+	readonly value: T;
+	readonly lastActive: number;
+}
+
 export interface SessionRegistry<T> {
 	/** The live session, or undefined. An expired session is disposed of here and not returned. */
 	get(id: string): T | undefined;
@@ -19,6 +25,19 @@ export interface SessionRegistry<T> {
 	create(id: string, factory: () => T): T;
 	/** Counts as activity. A plain `get` does not. Unknown ids are ignored. */
 	touch(id: string): void;
+	/**
+	 * Removes a live session and returns it in one synchronous step, so two callers cannot both get
+	 * it. The dispose hook is not called: the caller owns the session now. An expired session is
+	 * disposed of as in `get` and not returned.
+	 */
+	take(id: string): TakenSession<T> | undefined;
+	/**
+	 * Puts a taken session back with its original last activity, so the idle deadline does not move.
+	 * Returns false, and registers nothing, when a live session already holds the id (it is left
+	 * alone and the dispose hook is not called) or when the taken session is already expired (it is
+	 * disposed of once, as in `get`).
+	 */
+	restore(id: string, taken: TakenSession<T>): boolean;
 	/** Ends a session. True if there was one. A throwing hook does not keep it alive. */
 	dispose(id: string): boolean;
 	/** Disposes of every expired session and returns their ids. */
@@ -74,6 +93,24 @@ export function createSessionRegistry<T>(options: SessionRegistryOptions<T>): Se
 		touch(id) {
 			const entry = live(id);
 			if (entry) entry.lastActive = clock.now();
+		},
+
+		take(id) {
+			const entry = live(id);
+			if (!entry) return undefined;
+			entries.delete(id);
+			return { value: entry.value, lastActive: entry.lastActive };
+		},
+
+		restore(id, taken) {
+			if (live(id)) return false;
+			const entry = { value: taken.value, lastActive: taken.lastActive };
+			if (expired(entry)) {
+				remove(id, entry);
+				return false;
+			}
+			entries.set(id, entry);
+			return true;
 		},
 
 		dispose(id) {
