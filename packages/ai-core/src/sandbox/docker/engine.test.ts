@@ -1,10 +1,99 @@
+import http from "node:http";
+import { Duplex } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { PlatformError } from "../../errors";
-import { createDockerEngine, type DockerContainerSpec, type DockerEngine } from "./engine";
+import {
+	createDockerEngine,
+	type DockerContainerSpec,
+	type DockerExecEngine,
+	type DockerExecSpec,
+} from "./engine";
 import { createFakeEngine, type FakeEngineHandler } from "./fake-socket";
-import { createSingleFileTar } from "./tar";
+import { createSingleFileTar, extractSingleFileFromTar } from "./tar";
 
 const ID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const EXEC_ID = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
+const EXEC_SPEC: DockerExecSpec = {
+	Cmd: ["node", "--test", "tests/a b; $(touch x).mjs"],
+	WorkingDir: "/work/repo",
+	Env: ["HOME=/work/home", "CI=1"],
+	User: "10001:10001",
+};
+
+function frame(stream: number, payload: string | Uint8Array): Uint8Array {
+	const body = typeof payload === "string" ? new TextEncoder().encode(payload) : payload;
+	const out = new Uint8Array(8 + body.length);
+	out[0] = stream;
+	new DataView(out.buffer).setUint32(4, body.length, false);
+	out.set(body, 8);
+	return out;
+}
+
+function joinBytes(...parts: Uint8Array[]): Uint8Array {
+	const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+	let offset = 0;
+	for (const part of parts) {
+		out.set(part, offset);
+		offset += part.length;
+	}
+	return out;
+}
+
+/**
+ * An agent whose daemon answers like a hijacked exec stream: a head with neither a length nor
+ * chunked framing, then the given pieces as separate writes (so the client sees them as separate
+ * `data` events), then the end of the connection.
+ */
+function streamingAgent(pieces: readonly Uint8Array[], options: { keepOpen?: boolean } = {}) {
+	class StreamingAgent extends http.Agent {
+		override createConnection(): Duplex {
+			let received = Buffer.alloc(0);
+			let answered = false;
+			const socket = new Duplex({
+				read() {},
+				write(chunk: Buffer, _encoding, callback) {
+					received = Buffer.concat([received, chunk]);
+					callback();
+					if (answered || !received.includes("\r\n\r\n")) return;
+					answered = true;
+					socket.push(
+						Buffer.from(
+							"HTTP/1.1 200 OK\r\nContent-Type: application/vnd.docker.raw-stream\r\n\r\n",
+						),
+					);
+					let index = 0;
+					const next = () => {
+						const piece = pieces[index];
+						index += 1;
+						if (piece === undefined) {
+							if (!options.keepOpen) socket.push(null);
+							return;
+						}
+						socket.push(Buffer.from(piece));
+						setImmediate(next);
+					};
+					setImmediate(next);
+				},
+			});
+			Object.assign(socket, {
+				setTimeout: () => socket,
+				setNoDelay: () => socket,
+				setKeepAlive: () => socket,
+				ref: () => socket,
+				unref: () => socket,
+			});
+			return socket;
+		}
+	}
+	return new StreamingAgent({ keepAlive: false });
+}
+
+function splitEvery(bytes: Uint8Array, size: number): Uint8Array[] {
+	const parts: Uint8Array[] = [];
+	for (let at = 0; at < bytes.length; at += size) parts.push(bytes.subarray(at, at + size));
+	return parts;
+}
 
 const SPEC: DockerContainerSpec = {
 	Image: "agentic-ai-sandbox:local",
@@ -23,7 +112,7 @@ function setup(
 	handler: FakeEngineHandler,
 	timeouts: { requestTimeoutMs?: number; quickTimeoutMs?: number } = {},
 ): {
-	engine: DockerEngine;
+	engine: DockerExecEngine;
 	requests: ReturnType<typeof createFakeEngine>["requests"];
 } {
 	const fake = createFakeEngine(handler);
@@ -297,6 +386,407 @@ describe("createDockerEngine", () => {
 		});
 	});
 
+	describe("execCreate", () => {
+		it("posts the argv as Cmd, untouched, with the working directory, environment and user", async () => {
+			const { engine, requests } = setup(() => json(201, { Id: EXEC_ID }));
+
+			expect(await engine.execCreate(ID, EXEC_SPEC)).toBe(EXEC_ID);
+
+			const request = requests[0];
+			expect(request).toMatchObject({ method: "POST", path: `/v1.44/containers/${ID}/exec` });
+			expect(request?.headers["content-type"]).toBe("application/json");
+			expect(JSON.parse(request?.body.toString() ?? "")).toEqual({
+				AttachStdin: false,
+				AttachStdout: true,
+				AttachStderr: true,
+				Tty: false,
+				Cmd: ["node", "--test", "tests/a b; $(touch x).mjs"],
+				WorkingDir: "/work/repo",
+				Env: ["HOME=/work/home", "CI=1"],
+				User: "10001:10001",
+			});
+		});
+
+		it("leaves Env and User out of the body when they are not given", async () => {
+			const { engine, requests } = setup(() => json(201, { Id: EXEC_ID }));
+
+			await engine.execCreate(ID, { Cmd: ["git", "status"], WorkingDir: "/work" });
+
+			const body = JSON.parse(requests[0]?.body.toString() ?? "") as Record<string, unknown>;
+			expect(body).not.toHaveProperty("Env");
+			expect(body).not.toHaveProperty("User");
+			expect(body.Cmd).toEqual(["git", "status"]);
+		});
+
+		it.each([
+			["an empty argv", { Cmd: [], WorkingDir: "/work" }],
+			["an empty program name", { Cmd: ["", "x"], WorkingDir: "/work" }],
+			["an empty working directory", { Cmd: ["ls"], WorkingDir: "" }],
+		])("rejects %s before any request", async (_label, spec) => {
+			const { engine, requests } = setup(() => json(201, { Id: EXEC_ID }));
+
+			await expect(engine.execCreate(ID, spec)).rejects.toMatchObject({ code: "invalid-request" });
+			expect(requests).toEqual([]);
+		});
+
+		it("rejects a container id that is not an id before any request", async () => {
+			const { engine, requests } = setup(() => json(201, { Id: EXEC_ID }));
+
+			await expect(engine.execCreate("../images", EXEC_SPEC)).rejects.toMatchObject({
+				code: "invalid-request",
+			});
+			expect(requests).toEqual([]);
+		});
+
+		it.each([
+			["no such container", () => json(404, { message: "No such container" })],
+			["a paused container", () => json(409, { message: "Container is paused" })],
+			["a server error", () => json(500, { message: "boom" })],
+			["a 200 where 201 is expected", () => json(200, { Id: EXEC_ID })],
+			["a body without an id", () => json(201, {})],
+			["an id that is not an exec id", () => json(201, { Id: "../images/json" })],
+			["a body that is not JSON", () => ({ status: 201, body: "no" })],
+			["a dropped connection", () => ({ status: 201, destroy: true })],
+		])("fails with provider-unavailable on %s", async (_label, handler) => {
+			await expect(setup(handler).engine.execCreate(ID, EXEC_SPEC)).rejects.toMatchObject({
+				code: "provider-unavailable",
+			});
+		});
+
+		it("keeps the daemon's status but not its text", async () => {
+			const { engine } = setup(() => json(404, { message: "no such path /Users/secret/dir" }));
+
+			const error = (await engine
+				.execCreate(ID, EXEC_SPEC)
+				.catch((caught: unknown) => caught)) as PlatformError;
+
+			expect(error.details).toMatchObject({ operation: "exec-create", status: 404 });
+			expect(error.message).not.toContain("/Users/secret");
+			expect(JSON.stringify(error.details)).not.toContain("/Users/secret");
+		});
+	});
+
+	describe("execStart", () => {
+		const STDOUT = 1;
+		const STDERR = 2;
+
+		it("starts the exec attached and not detached, and splits stdout from stderr", async () => {
+			const stream = joinBytes(
+				frame(STDOUT, "out1\n"),
+				frame(STDERR, "err\n"),
+				frame(STDOUT, "out2\n"),
+			);
+			const { engine, requests } = setup(() => ({ status: 200, body: stream }));
+
+			const output = await engine.execStart(EXEC_ID);
+
+			expect(output).toEqual({ stdout: "out1\nout2\n", stderr: "err\n", warnings: [] });
+			const request = requests[0];
+			expect(request).toMatchObject({ method: "POST", path: `/v1.44/exec/${EXEC_ID}/start` });
+			expect(request?.headers["content-type"]).toBe("application/json");
+			expect(JSON.parse(request?.body.toString() ?? "")).toEqual({ Detach: false, Tty: false });
+		});
+
+		it("returns empty output for a command that printed nothing", async () => {
+			const { engine } = setup(() => ({ status: 200, body: "" }));
+
+			expect(await engine.execStart(EXEC_ID)).toEqual({ stdout: "", stderr: "", warnings: [] });
+		});
+
+		it.each([
+			["a header cut after 3 bytes", 3],
+			["every byte on its own", 1],
+			["a payload cut in the middle", 11],
+			["blocks of 5 bytes", 5],
+			["blocks of 8 bytes", 8],
+		])("reads the same output when the stream arrives in pieces: %s", async (_label, size) => {
+			const stream = joinBytes(
+				frame(STDOUT, new TextEncoder().encode("売上\n")),
+				frame(STDERR, "warning: x\n"),
+				frame(STDOUT, "done\n"),
+			);
+			const engine = createDockerEngine({
+				socketPath: "/fake/docker.sock",
+				agent: streamingAgent(splitEvery(stream, size)),
+			});
+
+			expect(await engine.execStart(EXEC_ID)).toEqual({
+				stdout: "売上\ndone\n",
+				stderr: "warning: x\n",
+				warnings: [],
+			});
+		});
+
+		it("returns what was read, with a warning, when the stream ends inside a frame", async () => {
+			const stream = joinBytes(
+				frame(STDOUT, "complete\n"),
+				frame(STDOUT, "cut off here").subarray(0, 14),
+			);
+			const engine = createDockerEngine({
+				socketPath: "/fake/docker.sock",
+				agent: streamingAgent(splitEvery(stream, 4)),
+			});
+
+			const output = await engine.execStart(EXEC_ID);
+
+			// 14 bytes are 8 of header and 6 of payload.
+			expect(output.stdout).toBe("complete\ncut of");
+			expect(output.warnings).not.toEqual([]);
+		});
+
+		it("cuts the output at maxBytes, with a warning, even at a frame boundary", async () => {
+			const first = frame(STDOUT, "0123456789");
+			const stream = joinBytes(first, frame(STDOUT, "more output"));
+			const { engine } = setup(() => ({ status: 200, body: stream }));
+
+			const output = await engine.execStart(EXEC_ID, { maxBytes: first.length });
+
+			expect(output.stdout).toBe("0123456789");
+			expect(output.warnings).toEqual([expect.stringContaining("上限")]);
+		});
+
+		it("keeps all of an output that is exactly maxBytes long, without a warning", async () => {
+			const stream = frame(STDOUT, "0123456789");
+			const { engine } = setup(() => ({ status: 200, body: stream }));
+
+			expect(await engine.execStart(EXEC_ID, { maxBytes: stream.length })).toEqual({
+				stdout: "0123456789",
+				stderr: "",
+				warnings: [],
+			});
+		});
+
+		it("stops reading an endless stream once maxBytes is exceeded", async () => {
+			const engine = createDockerEngine({
+				socketPath: "/fake/docker.sock",
+				agent: streamingAgent([frame(STDOUT, "x".repeat(100))], { keepOpen: true }),
+			});
+
+			const output = await engine.execStart(EXEC_ID, { maxBytes: 50 });
+
+			expect(output.stdout.length).toBe(42);
+			expect(output.warnings).not.toEqual([]);
+		});
+
+		it("stops waiting and rejects with the reason when the signal aborts", async () => {
+			const engine = createDockerEngine({
+				socketPath: "/fake/docker.sock",
+				agent: streamingAgent([frame(STDOUT, "started\n")], { keepOpen: true }),
+			});
+			const controller = new AbortController();
+			const outcome = engine
+				.execStart(EXEC_ID, { signal: controller.signal })
+				.catch((error: unknown) => error);
+
+			await new Promise((resolve) => setTimeout(resolve, 30));
+			controller.abort(new Error("command timed out"));
+
+			expect(((await outcome) as Error).message).toBe("command timed out");
+		});
+
+		it("rejects at once when the signal is already aborted", async () => {
+			const { engine, requests } = setup(() => ({ status: 200, body: "" }));
+			const controller = new AbortController();
+			controller.abort(new Error("already"));
+
+			await expect(engine.execStart(EXEC_ID, { signal: controller.signal })).rejects.toThrow(
+				"already",
+			);
+			expect(requests).toEqual([]);
+		});
+
+		it.each([
+			["no such exec", 404],
+			["a stopped container", 409],
+			["a server error", 500],
+		])(
+			"fails with provider-unavailable and does not read the error body as output: %s",
+			async (_label, status) => {
+				const { engine } = setup(() => json(status, { message: "failed at /Users/secret/dir" }));
+
+				const error = (await engine
+					.execStart(EXEC_ID)
+					.catch((caught: unknown) => caught)) as PlatformError;
+
+				expect(error.code).toBe("provider-unavailable");
+				expect(error.details).toMatchObject({ operation: "exec-start", status });
+				expect(error.message).not.toContain("/Users/secret");
+			},
+		);
+
+		it("fails with provider-unavailable when the connection drops before an answer", async () => {
+			const { engine } = setup(() => ({ status: 200, destroy: true }));
+
+			await expect(engine.execStart(EXEC_ID)).rejects.toMatchObject({
+				code: "provider-unavailable",
+			});
+		});
+
+		it("rejects an exec id that is not an id before any request", async () => {
+			const { engine, requests } = setup(() => ({ status: 200 }));
+
+			await expect(engine.execStart("../x")).rejects.toMatchObject({ code: "invalid-request" });
+			expect(requests).toEqual([]);
+		});
+	});
+
+	describe("execInspect", () => {
+		it("returns the exit code of a finished command", async () => {
+			const { engine, requests } = setup(() => json(200, { Running: false, ExitCode: 3 }));
+
+			expect(await engine.execInspect(EXEC_ID)).toEqual({ running: false, exitCode: 3 });
+			expect(requests[0]).toMatchObject({ method: "GET", path: `/v1.44/exec/${EXEC_ID}/json` });
+		});
+
+		it("returns exit code 0 as 0, not as missing", async () => {
+			const { engine } = setup(() => json(200, { Running: false, ExitCode: 0 }));
+
+			expect(await engine.execInspect(EXEC_ID)).toEqual({ running: false, exitCode: 0 });
+		});
+
+		it("reports a command that is still running without an exit code", async () => {
+			const { engine } = setup(() => json(200, { Running: true, ExitCode: null }));
+
+			expect(await engine.execInspect(EXEC_ID)).toEqual({ running: true, exitCode: undefined });
+		});
+
+		it.each([
+			["a finished command without an exit code", { Running: false, ExitCode: null }],
+			["an exit code that is not an integer", { Running: false, ExitCode: "3" }],
+			["a fractional exit code", { Running: false, ExitCode: 1.5 }],
+			["a body without Running", { ExitCode: 0 }],
+			["a body that is not an object", "oops"],
+		])("fails with provider-unavailable on %s", async (_label, body) => {
+			const { engine } = setup(() => json(200, body));
+
+			await expect(engine.execInspect(EXEC_ID)).rejects.toMatchObject({
+				code: "provider-unavailable",
+			});
+		});
+
+		it.each([404, 500])("fails with provider-unavailable on status %i", async (status) => {
+			const { engine } = setup(() => json(status, { message: "x" }));
+
+			await expect(engine.execInspect(EXEC_ID)).rejects.toMatchObject({
+				code: "provider-unavailable",
+				details: { status },
+			});
+		});
+
+		it("rejects an exec id that is not an id before any request", async () => {
+			const { engine, requests } = setup(() => json(200, {}));
+
+			await expect(engine.execInspect("a/b")).rejects.toMatchObject({ code: "invalid-request" });
+			expect(requests).toEqual([]);
+		});
+	});
+
+	describe("getArchive", () => {
+		it("asks for the path as a tar and returns the bytes as sent", async () => {
+			const tar = createSingleFileTar("repo.bundle", new TextEncoder().encode("bundle bytes"));
+			const { engine, requests } = setup(() => ({ status: 200, body: tar }));
+
+			const bytes = await engine.getArchive(ID, "/work/repo.bundle");
+
+			expect(bytes).toEqual(tar);
+			expect(requests[0]).toMatchObject({
+				method: "GET",
+				path: `/v1.44/containers/${ID}/archive?path=%2Fwork%2Frepo.bundle`,
+			});
+			expect(extractSingleFileFromTar(bytes, "repo.bundle")).toEqual(
+				new TextEncoder().encode("bundle bytes"),
+			);
+		});
+
+		it("encodes a path with characters that would change the query", async () => {
+			const { engine, requests } = setup(() => ({ status: 200, body: "" }));
+
+			await engine.getArchive(ID, "/work/a&b=c d#e.bundle");
+
+			expect(requests[0]?.path).toBe(
+				`/v1.44/containers/${ID}/archive?path=%2Fwork%2Fa%26b%3Dc%20d%23e.bundle`,
+			);
+		});
+
+		it.each([
+			["a missing path", 404],
+			["a bad parameter", 400],
+			["a server error", 500],
+		])("fails with provider-unavailable and the status on %s", async (_label, status) => {
+			const { engine } = setup(() => json(status, { message: "no such file /Users/secret/x" }));
+
+			const error = (await engine
+				.getArchive(ID, "/work/x")
+				.catch((caught: unknown) => caught)) as PlatformError;
+
+			expect(error.code).toBe("provider-unavailable");
+			expect(error.details).toMatchObject({ operation: "get-archive", status });
+			expect(error.message).not.toContain("/Users/secret");
+		});
+
+		it("fails with provider-unavailable when the connection drops", async () => {
+			const { engine } = setup(() => ({ status: 200, destroy: true }));
+
+			await expect(engine.getArchive(ID, "/work/x")).rejects.toMatchObject({
+				code: "provider-unavailable",
+			});
+		});
+
+		it("accepts an archive of exactly maxBytes and refuses a larger one instead of cutting it", async () => {
+			const { engine } = setup(() => ({ status: 200, body: new Uint8Array(100).fill(7) }));
+
+			expect((await engine.getArchive(ID, "/work/x", { maxBytes: 100 })).length).toBe(100);
+			await expect(engine.getArchive(ID, "/work/x", { maxBytes: 99 })).rejects.toMatchObject({
+				code: "output-invalid",
+			});
+		});
+
+		it("stops reading a stream that never ends once maxBytes is exceeded", async () => {
+			const { engine } = setup(() => ({
+				status: 200,
+				body: new Uint8Array(100).fill(7),
+				hang: true,
+			}));
+
+			await expect(engine.getArchive(ID, "/work/x", { maxBytes: 10 })).rejects.toMatchObject({
+				code: "output-invalid",
+			});
+		});
+
+		it("rejects with the reason when the signal aborts", async () => {
+			const { engine } = setup(() => ({ status: 200, hang: true, body: "partial" }));
+			const controller = new AbortController();
+			const outcome = engine
+				.getArchive(ID, "/work/x", { signal: controller.signal })
+				.catch((error: unknown) => error);
+
+			await new Promise((resolve) => setTimeout(resolve, 30));
+			controller.abort(new Error("cancelled"));
+
+			expect(((await outcome) as Error).message).toBe("cancelled");
+		});
+
+		it.each([
+			["a relative path", "work/x"],
+			["an empty path", ""],
+			["a path with a NUL byte", "/work/a\0b"],
+		])("rejects %s before any request", async (_label, path) => {
+			const { engine, requests } = setup(() => ({ status: 200 }));
+
+			await expect(engine.getArchive(ID, path)).rejects.toMatchObject({ code: "invalid-request" });
+			expect(requests).toEqual([]);
+		});
+
+		it("rejects a container id that is not an id before any request", async () => {
+			const { engine, requests } = setup(() => ({ status: 200 }));
+
+			await expect(engine.getArchive("../x", "/work/x")).rejects.toMatchObject({
+				code: "invalid-request",
+			});
+			expect(requests).toEqual([]);
+		});
+	});
+
 	describe("a daemon that never answers", () => {
 		const silentDaemon = () => ({ status: 200, silent: true });
 		const FAST = { requestTimeoutMs: 60, quickTimeoutMs: 60 };
@@ -306,12 +796,18 @@ describe("createDockerEngine", () => {
 		});
 
 		it.each([
-			["imageExists", (engine: DockerEngine) => engine.imageExists("a:b")],
-			["createContainer", (engine: DockerEngine) => engine.createContainer(SPEC)],
-			["putFile", (engine: DockerEngine) => engine.putFile(ID, "/work", "a.csv", new Uint8Array())],
-			["start", (engine: DockerEngine) => engine.start(ID)],
-			["logs", (engine: DockerEngine) => engine.logs(ID)],
-			["remove", (engine: DockerEngine) => engine.remove(ID)],
+			["imageExists", (engine: DockerExecEngine) => engine.imageExists("a:b")],
+			["createContainer", (engine: DockerExecEngine) => engine.createContainer(SPEC)],
+			[
+				"putFile",
+				(engine: DockerExecEngine) => engine.putFile(ID, "/work", "a.csv", new Uint8Array()),
+			],
+			["start", (engine: DockerExecEngine) => engine.start(ID)],
+			["logs", (engine: DockerExecEngine) => engine.logs(ID)],
+			["remove", (engine: DockerExecEngine) => engine.remove(ID)],
+			["execCreate", (engine: DockerExecEngine) => engine.execCreate(ID, EXEC_SPEC)],
+			["execInspect", (engine: DockerExecEngine) => engine.execInspect(EXEC_ID)],
+			["getArchive", (engine: DockerExecEngine) => engine.getArchive(ID, "/work/x")],
 		])("fails %s with provider-unavailable instead of waiting forever", async (_name, call) => {
 			const failure = await call(setup(silentDaemon, FAST).engine).catch((error: unknown) => error);
 
@@ -337,6 +833,19 @@ describe("createDockerEngine", () => {
 			controller.abort(new Error("deadline"));
 
 			expect(((await waiting) as Error).message).toBe("deadline");
+		});
+
+		it("does not time execStart out: it ends only by the command or by its own signal", async () => {
+			const { engine } = setup(() => ({ status: 200, hang: true }), FAST);
+			const controller = new AbortController();
+			const running = engine
+				.execStart(EXEC_ID, { signal: controller.signal })
+				.catch((error: unknown) => error);
+
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			controller.abort(new Error("deadline"));
+
+			expect(((await running) as Error).message).toBe("deadline");
 		});
 
 		it("keeps the longer limit for the calls that move data and the shorter one for the quick checks", async () => {
