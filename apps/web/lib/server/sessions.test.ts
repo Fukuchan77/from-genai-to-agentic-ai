@@ -160,6 +160,196 @@ describe("createSessionRegistry", () => {
 		});
 	});
 
+	describe("take and restore", () => {
+		it("removes a live session in one step, returns its value and last activity, and does not dispose it", () => {
+			const onDispose = vi.fn();
+			const { registry, clock } = setup(onDispose);
+			const created = registry.create("s1", () => ({ name: "one" }));
+			clock.advanceBy(500);
+
+			const taken = registry.take("s1");
+
+			expect(taken?.value).toBe(created);
+			expect(taken?.lastActive).toBe(1_000);
+			expect(registry.get("s1")).toBeUndefined();
+			expect(registry.size()).toBe(0);
+			expect(registry.take("s1")).toBeUndefined();
+			expect(onDispose).not.toHaveBeenCalled();
+		});
+
+		it("reports the last touch, not the creation time, as the last activity", () => {
+			const { registry, clock } = setup();
+			registry.create("s1", () => ({ name: "one" }));
+			clock.advanceBy(700);
+			registry.touch("s1");
+
+			expect(registry.take("s1")?.lastActive).toBe(1_700);
+		});
+
+		it("returns nothing for an unknown id", () => {
+			const onDispose = vi.fn();
+			const { registry } = setup(onDispose);
+
+			expect(registry.take("never-seen")).toBeUndefined();
+			expect(onDispose).not.toHaveBeenCalled();
+		});
+
+		it("takes a session idle for exactly the timeout, and disposes one a millisecond later, once", () => {
+			const onDispose = vi.fn();
+			const { registry, clock } = setup(onDispose);
+			registry.create("edge", () => ({ name: "edge" }));
+			clock.advanceBy(IDLE);
+			expect(registry.take("edge")?.value).toEqual({ name: "edge" });
+			expect(onDispose).not.toHaveBeenCalled();
+
+			registry.create("late", () => ({ name: "late" }));
+			clock.advanceBy(IDLE + 1);
+			expect(registry.take("late")).toBeUndefined();
+			expect(onDispose).toHaveBeenCalledTimes(1);
+			expect(onDispose).toHaveBeenCalledWith("late", { name: "late" });
+			expect(registry.size()).toBe(0);
+			expect(registry.take("late")).toBeUndefined();
+			expect(onDispose).toHaveBeenCalledTimes(1);
+		});
+
+		it("forgets an expired session even when the dispose hook throws", () => {
+			const onDispose = vi.fn(() => {
+				throw new Error("hook failed");
+			});
+			const { registry, clock } = setup(onDispose);
+			registry.create("s1", () => ({ name: "one" }));
+			clock.advanceBy(IDLE + 1);
+
+			expect(registry.take("s1")).toBeUndefined();
+			expect(onDispose).toHaveBeenCalledTimes(1);
+			expect(registry.size()).toBe(0);
+		});
+
+		it("puts a taken session back with its original last activity, so the deadline does not move", () => {
+			const onDispose = vi.fn();
+			const { registry, clock } = setup(onDispose);
+			registry.create("s1", () => ({ name: "one" }));
+			clock.advanceBy(IDLE - 100);
+			const taken = registry.take("s1");
+			if (!taken) throw new Error("expected a live session");
+			clock.advanceBy(50);
+
+			expect(registry.restore("s1", taken)).toBe(true);
+
+			expect(registry.get("s1")).toBe(taken.value);
+			expect(registry.size()).toBe(1);
+			clock.advanceBy(50);
+			expect(registry.get("s1")).toBe(taken.value);
+			clock.advanceBy(1);
+			expect(registry.get("s1")).toBeUndefined();
+			expect(onDispose).toHaveBeenCalledTimes(1);
+			expect(onDispose).toHaveBeenCalledWith("s1", taken.value);
+		});
+
+		it("puts back a session that is exactly at its deadline, and does not put back one a millisecond later", () => {
+			const onDispose = vi.fn();
+			const { registry, clock } = setup(onDispose);
+			registry.create("edge", () => ({ name: "edge" }));
+			registry.create("late", () => ({ name: "late" }));
+			const edge = registry.take("edge");
+			const late = registry.take("late");
+			if (!edge || !late) throw new Error("expected live sessions");
+
+			clock.advanceBy(IDLE);
+			expect(registry.restore("edge", edge)).toBe(true);
+			expect(onDispose).not.toHaveBeenCalled();
+
+			clock.advanceBy(1);
+			expect(registry.restore("late", late)).toBe(false);
+
+			expect(registry.get("late")).toBeUndefined();
+			expect(registry.size()).toBe(1);
+			expect(onDispose).toHaveBeenCalledTimes(1);
+			expect(onDispose).toHaveBeenCalledWith("late", late.value);
+		});
+
+		it("still forgets the session when the hook throws while restoring an expired one", () => {
+			const onDispose = vi.fn(() => {
+				throw new Error("hook failed");
+			});
+			const { registry, clock } = setup(onDispose);
+			registry.create("s1", () => ({ name: "one" }));
+			const taken = registry.take("s1");
+			if (!taken) throw new Error("expected a live session");
+			clock.advanceBy(IDLE + 1);
+
+			expect(registry.restore("s1", taken)).toBe(false);
+			expect(registry.size()).toBe(0);
+		});
+
+		it("leaves a session that was registered again under the same id untouched", () => {
+			const onDispose = vi.fn();
+			const { registry } = setup(onDispose);
+			registry.create("s1", () => ({ name: "old" }));
+			const taken = registry.take("s1");
+			if (!taken) throw new Error("expected a live session");
+			const fresh = registry.create("s1", () => ({ name: "new" }));
+
+			expect(registry.restore("s1", taken)).toBe(false);
+
+			expect(registry.get("s1")).toBe(fresh);
+			expect(registry.size()).toBe(1);
+			expect(onDispose).not.toHaveBeenCalled();
+		});
+
+		it("replaces an expired session registered again under the same id, disposing that one once", () => {
+			const onDispose = vi.fn();
+			const { registry, clock } = setup(onDispose);
+			registry.create("s1", () => ({ name: "old" }));
+			clock.advanceBy(IDLE - 10);
+			const taken = registry.take("s1");
+			if (!taken) throw new Error("expected a live session");
+			registry.create("s1", () => ({ name: "new" }));
+			clock.advanceBy(IDLE + 1);
+			// The newcomer is past its deadline; the taken session was last active 10 ms later than it.
+			const returning = { value: taken.value, lastActive: clock.now() - 5 };
+
+			expect(registry.restore("s1", returning)).toBe(true);
+
+			expect(registry.get("s1")).toBe(taken.value);
+			expect(registry.size()).toBe(1);
+			expect(onDispose).toHaveBeenCalledTimes(1);
+			expect(onDispose).toHaveBeenCalledWith("s1", { name: "new" });
+		});
+
+		it("lets a sweep dispose a restored session once it is past its original deadline", () => {
+			const onDispose = vi.fn();
+			const { registry, clock } = setup(onDispose);
+			registry.create("s1", () => ({ name: "one" }));
+			const taken = registry.take("s1");
+			if (!taken) throw new Error("expected a live session");
+			clock.advanceBy(IDLE);
+			registry.restore("s1", taken);
+			expect(registry.sweep()).toEqual([]);
+
+			clock.advanceBy(1);
+
+			expect(registry.sweep()).toEqual(["s1"]);
+			expect(onDispose).toHaveBeenCalledTimes(1);
+		});
+
+		it("is shared through the named registries like the other operations", () => {
+			resetSessionRegistriesForTesting();
+			try {
+				const options = { clock: createFakeClock(), idleTimeoutMs: IDLE };
+				const registry = getSessionRegistry<{ n: number }>("pending", options);
+				registry.create("s1", () => ({ n: 1 }));
+
+				expect(getSessionRegistry<{ n: number }>("pending", options).take("s1")?.value).toEqual({
+					n: 1,
+				});
+				expect(registry.get("s1")).toBeUndefined();
+			} finally {
+				resetSessionRegistriesForTesting();
+			}
+		});
+	});
+
 	it("rejects an empty id and a non-positive timeout", () => {
 		const { registry } = setup();
 
