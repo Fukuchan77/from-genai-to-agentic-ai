@@ -10,6 +10,7 @@ import {
 	text,
 	timestamp,
 	unique,
+	uuid,
 	vector,
 } from "drizzle-orm/pg-core";
 
@@ -136,3 +137,50 @@ export const marketingPersonas = pgTable(
 	},
 	(table) => [unique("marketing_personas_ordinal_unique").on(table.ordinal)],
 );
+
+// 0004_agent_memory.sql. `scope` joins the agent id and the conversation id, so notes and
+// memories of different agents or conversations never mix; lengths are counted in characters,
+// not bytes.
+export const agentNotes = pgTable(
+	"agent_notes",
+	{
+		scope: text("scope").notNull(),
+		key: text("key").notNull(),
+		content: text("content").notNull(),
+		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.scope, table.key] }),
+		check("agent_notes_key_check", sql`char_length(${table.key}) BETWEEN 1 AND 100`),
+		check("agent_notes_content_check", sql`char_length(${table.content}) <= 4000`),
+	],
+);
+
+// Long-term semantic memory; recall stays inside one `scope` and ranks by cosine distance.
+export const agentMemories = pgTable(
+	"agent_memories",
+	{
+		id: uuid("id").primaryKey(),
+		scope: text("scope").notNull(),
+		body: text("body").notNull(),
+		embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }).notNull(),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+	},
+	(table) => [
+		check("agent_memories_body_check", sql`char_length(${table.body}) <= 2000`),
+		index("agent_memories_embedding_hnsw").using("hnsw", table.embedding.op("vector_cosine_ops")),
+	],
+);
+
+// 0005_helpdesk_outbox.sql. The pseudo mailbox never sends anything outside; `approvalId` is the
+// approval request that allowed the reply, kept to match the audit log. A reply goes with its
+// ticket (ON DELETE CASCADE), because the ticket store's reset deletes every ticket.
+export const helpdeskOutbox = pgTable("helpdesk_outbox", {
+	id: uuid("id").primaryKey(),
+	ticketId: text("ticket_id")
+		.notNull()
+		.references(() => helpdeskTickets.id, { onDelete: "cascade" }),
+	body: text("body").notNull(),
+	approvalId: text("approval_id").notNull(),
+	sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
+});
