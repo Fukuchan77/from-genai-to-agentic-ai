@@ -212,9 +212,62 @@ describe("sanitizeText: HTML", () => {
 		}
 	});
 
-	it("judges an unknown tag only within a bounded stretch of text", () => {
-		const far = `<foo ${"x ".repeat(300)} onclick=alert(1)>tail`;
-		expect(sanitizeText(far)).toEqual({ value: far, removed: [] });
+	it("finds the handler of an unknown tag however far into the tag it sits", () => {
+		const far = `<x-w a="${"a".repeat(600)}" onfocus=alert(1) autofocus tabindex=1>`;
+		expect(sanitizeText(far)).toEqual({ value: "", removed: ["html-tag"] });
+		expect(sanitizeText(`${far}tail`).value).toBe("tail");
+		const long = `<foo ${"x ".repeat(5000)} onclick=alert(1)>tail`;
+		expect(sanitizeText(long)).toEqual({ value: "tail", removed: ["html-tag"] });
+	});
+
+	it("keeps a far tag that has no handler", () => {
+		const text = `<x-w a="${"a".repeat(600)}" autofocus tabindex=1>`;
+		expect(sanitizeText(text)).toEqual({ value: text, removed: [] });
+	});
+
+	it("removes a handler that has whitespace or a line break before the equals sign", () => {
+		expect(sanitizeText("<x-w tabindex=1 autofocus onfocus =alert(1)>")).toEqual({
+			value: "",
+			removed: ["html-tag"],
+		});
+		expect(sanitizeText("<x-w autofocus onfocus\n=alert(1)>")).toEqual({
+			value: "",
+			removed: ["html-tag"],
+		});
+		expect(value("<x-w onclick\t\t = 1>t")).toBe("t");
+		expect(value("<x-w/onclick \r\n= 1>t")).toBe("t");
+	});
+
+	it("does not read an assignment in code as a handler unless it sits inside a tag-like name", () => {
+		const code = [
+			"const once = 3; if (a < b) { once = 4 }",
+			"if (a<b_) { once = 3 } c > d",
+			"x<y; once = 3; z>w",
+			"for (let i = 0; i<n; i++) { online = true } a > b",
+			"Foo<Bar, once = 3>",
+			"once = 3 > onion = 4",
+		];
+		for (const text of code) {
+			expect(sanitizeText(text), text).toEqual({ value: text, removed: [] });
+		}
+	});
+
+	it("reads whitespace before the equals sign only inside a tag with a plausible element name", () => {
+		// A deliberate trade-off: this is removed although it is code.
+		expect(value("x<y once = 3>z")).toBe("xz");
+		// `b` is a known element, so this goes up to the first `>` whatever it contains.
+		expect(value("if (a<b && once = 3 > c) {}")).toBe("if (a c) {}");
+		// A name with punctuation is not an element name, so code around it survives.
+		const code = "if (a<b_) { once = 3 } c > d; x<y; online = 1; z>w";
+		expect(sanitizeText(code)).toEqual({ value: code, removed: [] });
+	});
+
+	it("treats an unterminated unknown tag with a handler like an unterminated known tag", () => {
+		expect(sanitizeText(`ok <x-w a="${"a".repeat(600)}" onfocus=alert(1)`)).toEqual({
+			value: "ok ",
+			removed: ["html-tag"],
+		});
+		expect(value("ok <x-w autofocus onfocus =alert(1)")).toBe("ok ");
 	});
 
 	it("removes capitalized known elements that have attributes, and elements that change parsing", () => {
@@ -366,6 +419,60 @@ describe("sanitizeText: links", () => {
 		expect(inspectText("[r]: javascript:alert(1)")).toEqual(["javascript-link"]);
 	});
 
+	it("removes a definition whose label spans a line break", () => {
+		const text = "[a b]\n\n[a\nb]: javascript:alert(1)";
+		expect(sanitizeText(text)).toEqual({ value: "[a b]\n\n", removed: ["javascript-link"] });
+		expect(value("[a\r\nb]: data:text/html,x")).toBe("");
+	});
+
+	it("removes a definition inside a blockquote whose destination continues on the next line", () => {
+		const text = "> [a]\n>\n> [a]:\n> javascript:alert(1)";
+		expect(sanitizeText(text)).toEqual({ value: "> [a]\n>\n", removed: ["javascript-link"] });
+		expect(value("[a]:\r\n  javascript:alert(1)")).toBe("");
+		expect(value("> > [a]:\n> > vbscript:x\nrest")).toBe("\nrest");
+	});
+
+	it("removes a definition behind a container prefix of any length", () => {
+		expect(sanitizeText(`${"> ".repeat(17)}[a]: javascript:alert(1)`)).toEqual({
+			value: "",
+			removed: ["javascript-link"],
+		});
+		expect(value(`${"> ".repeat(500)}[a]: javascript:alert(1)\nnext`)).toBe("\nnext");
+	});
+
+	it("removes an inline link in a blockquote whose destination is on the next line", () => {
+		expect(sanitizeText("> [x](\n> javascript:alert(1))")).toEqual({
+			value: "> x",
+			removed: ["javascript-link"],
+		});
+		expect(value("[x](\r\n>> \n> data:text/html,x)")).toBe("x");
+		expect(value('[x](\n> javascript:alert(1) "t")')).toBe("x");
+	});
+
+	it("finds a definition right after another definition that eats the next line's markers", () => {
+		expect(value("> [a]:\n> [b]: javascript:x\nrest")).toBe("> [a]:\n\nrest");
+		expect(value("[a]:\n[b]: javascript:x")).toBe("[a]:\n");
+	});
+
+	it("does not take a label with a blank line or an unescaped bracket for a definition", () => {
+		const text = "[a\n\nb]: javascript:alert(1)";
+		expect(sanitizeText(text)).toEqual({ value: text, removed: [] });
+		const nested = "[a [b]: javascript:alert(1)";
+		expect(sanitizeText(nested).value).toBe(nested);
+	});
+
+	it("keeps safe links and definitions that continue on a quoted next line", () => {
+		const safe = [
+			"> [x](\n> https://example.test)",
+			"> [a]:\n> https://example.test",
+			"[x](\n/relative)",
+			"> [x](https://example.test)",
+		];
+		for (const text of safe) {
+			expect(sanitizeText(text), text).toEqual({ value: text, removed: [] });
+		}
+	});
+
 	it("keeps reference definitions that point at safe destinations", () => {
 		const text =
 			'[x][r]\n\n[r]: https://example.com "title"\n[s]: /local\n[t]: <https://a.example>';
@@ -461,7 +568,7 @@ describe("sanitizeText: properties", () => {
 			expect(once.value, JSON.stringify(text)).not.toMatch(/<\/?script(?:[\t\n\f\r />]|$)/i);
 			expect(once.value, JSON.stringify(text)).not.toMatch(/\]\(\s*<?javascript:/i);
 			expect(once.value, JSON.stringify(text)).not.toMatch(
-				/^[ \t>*+\-.)0-9]*\[[^\]\n]*\]:\s*javascript:/im,
+				/^[ \t>*+\-.)0-9]*\[[^[\]\n]*\]:\s*javascript:/im,
 			);
 		}
 	});
@@ -496,6 +603,61 @@ describe("sanitizeText: hostile input sizes", () => {
 			const text = unit.repeat(Math.floor(SIZE / unit.length));
 			expect(sanitizeText(text), unit).toEqual({ value: text, removed: [] });
 		}
+	});
+
+	it("stays linear for unknown tags that share one far closing bracket", () => {
+		const tail = ">";
+		const tags = "<x-w a ".repeat(SIZE / 7);
+		expect(sanitizeText(`${tags}${tail}`)).toEqual({
+			value: `${tags}${tail}`,
+			removed: [],
+		});
+		expect(sanitizeText(`${tags} onfocus=1${tail}`)).toEqual({ value: "", removed: ["html-tag"] });
+		expect(sanitizeText(`${tags} onfocus =1${tail}`)).toEqual({
+			value: "",
+			removed: ["html-tag"],
+		});
+		const closed = "<x-w a=1>".repeat(SIZE / 9);
+		expect(sanitizeText(`${closed} onfocus=1`)).toEqual({
+			value: `${closed} onfocus=1`,
+			removed: [],
+		});
+	});
+
+	it("stays linear when many handler words sit between many unknown tags", () => {
+		const unit = "<x-w a> onx=1 onx =2 ";
+		const text = unit.repeat(Math.floor(2_000_000 / unit.length));
+		expect(sanitizeText(text)).toEqual({ value: text, removed: [] });
+	}, 3000);
+
+	it("stays linear for handler-like words that are never followed by an equals sign", () => {
+		for (const unit of [" onx", " onx  ", "/on", " on a", " onx\n", `<zz a${" ".repeat(50)}onx`]) {
+			const text = `<x-w ${unit.repeat(Math.floor(SIZE / unit.length))}>`;
+			expect(sanitizeText(text), unit).toEqual({ value: text, removed: [] });
+		}
+		const spaced = `<x-w onx${" ".repeat(SIZE)}x>`;
+		expect(sanitizeText(spaced)).toEqual({ value: spaced, removed: [] });
+	});
+
+	it("stays linear for labels, line breaks and container prefixes that form no definition", () => {
+		for (const unit of [
+			"[\n",
+			"[a\n",
+			"[a]\n",
+			"> [a]:\n",
+			"> > ",
+			"> \n[a]:\n",
+			"]:\n",
+			"[a](\n>",
+		]) {
+			const text = unit.repeat(Math.floor(SIZE / unit.length));
+			expect(sanitizeText(text), unit).toEqual({ value: text, removed: [] });
+		}
+	});
+
+	it("removes many executable definitions and quoted links in one pass", () => {
+		expect(value("> [r]:\n> javascript:x\n".repeat(SIZE / 24))).toBe("\n".repeat(SIZE / 24));
+		expect(value("> [a](\n> javascript:x)".repeat(SIZE / 24))).toBe("> a".repeat(SIZE / 24));
 	});
 
 	it("removes many executable links in one pass", () => {

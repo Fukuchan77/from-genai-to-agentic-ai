@@ -78,9 +78,20 @@ function isBlank(char: string | undefined): boolean {
 	return char === " " || char === "\t" || char === "\n" || char === "\r";
 }
 
+/**
+ * Skips blanks and line breaks. A `>` that opens a continuation line (only blanks and `>` since the
+ * last line break) is a blockquote marker and is skipped too, so a link destination that continues
+ * on the next quoted line is still read.
+ */
 function skipBlank(text: string, from: number): number {
 	let position = from;
-	while (position < text.length && isBlank(text[position])) position++;
+	let lineStart = false;
+	while (position < text.length) {
+		const char = text[position];
+		if (char === "\n") lineStart = true;
+		else if (!(char === ">" && lineStart) && !isBlank(char)) break;
+		position++;
+	}
 	return position;
 }
 
@@ -122,17 +133,46 @@ const ALWAYS_REMOVED_ELEMENTS: ReadonlySet<string> = new Set([
 
 /** A tag name is read at most this far; no known element is longer than 15 characters. */
 const MAX_TAG_NAME = 64;
-/** A tag that is not certain is judged only within this many characters. */
-const MAX_UNCERTAIN_TAG = 512;
 /** An autolink longer than this is not treated as one. */
 const MAX_AUTOLINK = 2048;
 const SAFE_AUTOLINK = /^<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*>$/;
 /**
- * `onclick=`, `onfocus=` and the like, preceded by whitespace, a slash or a quote. Written with
- * no space before `=`: `once = 3` in code must not look like an attribute. Only tags of unknown
- * names are judged by this; every known element is removed whatever its attributes.
+ * `onclick=`, `onfocus=` and the like, preceded by whitespace, a slash or a quote. Only tags of
+ * unknown names are judged by these; every known element is removed whatever its attributes.
+ * `SPACED_HANDLER` is the form with whitespace or a line break before `=` (`onfocus =alert(1)`).
+ * It is the one that also matches `once = 3` in code, so it counts only inside a tag whose name
+ * is a plausible element name (`VALID_TAG_NAME`): `i<n; once = 3` is not read as a tag.
  */
-const HANDLER_ATTRIBUTE = /[\s/"'`]on[a-z]+=/i;
+const STRICT_HANDLER = /[\s/"'`]on[a-z]+=/gi;
+const SPACED_HANDLER = /[\s/"'`]on[a-z]+\s+=/gi;
+const VALID_TAG_NAME = /^[A-Za-z][A-Za-z0-9:._-]*$/;
+
+/**
+ * Where the handler attributes of a text start and end, found in one pass and read through a
+ * cursor: tags are visited in increasing order, so a lookup never rescans text, however many
+ * candidate tags share one far closing bracket.
+ */
+class HandlerIndex {
+	private readonly starts: number[] = [];
+	private readonly ends: number[] = [];
+	private cursor = 0;
+
+	constructor(pattern: RegExp, text: string) {
+		for (const match of text.matchAll(pattern)) {
+			this.starts.push(match.index);
+			this.ends.push(match.index + match[0].length);
+		}
+	}
+
+	/** Whether a handler starts after `open` and its `=` lies before `limit`. */
+	within(open: number, limit: number): boolean {
+		while (this.starts[this.cursor] !== undefined && (this.starts[this.cursor] as number) <= open) {
+			this.cursor++;
+		}
+		const end = this.ends[this.cursor];
+		return end !== undefined && end <= limit;
+	}
+}
 
 const SCRIPT_OPEN = /<script(?=[\t\n\f\r />]|$)/gi;
 const SCRIPT_CLOSE = /<\/script(?=[\t\n\f\r />]|$)/gi;
@@ -168,7 +208,8 @@ function removeScriptElements(text: string, report: (kind: RemovedKind) => void)
  * - an opening tag of a known HTML element goes, with or without attributes, unless it is a bare
  *   type-like name (`<Map<K, V>>`, `<A>`, `Array<Object>`): capitalized, nothing but `>` or `<`
  *   after the name, and not an element that changes how the rest of the text is parsed;
- * - a tag of any other name goes only when it carries an event-handler attribute and is short.
+ * - a tag of any other name goes only when it carries an event-handler attribute, wherever in the
+ *   tag it sits; with whitespace before `=` the name must also look like an element name.
  * So `Array<string>`, `Promise<Map<K, V>>` and `<T extends X = Y>` survive, while `<b>`, `<img …>`
  * and `<x-widget onfocus=1>` do not. The price: `a<b>c` loses `<b>`, and so does JSX.
  */
@@ -177,6 +218,8 @@ function removeHtmlTags(text: string, report: (kind: RemovedKind) => void): stri
 	// `>` is looked up through a cursor so a run of candidates that are kept scans each stretch of
 	// text once: a cached position is still the nearest one while it lies ahead.
 	let gt = 0;
+	let strictHandlers: HandlerIndex | undefined;
+	let spacedHandlers: HandlerIndex | undefined;
 	let open = text.indexOf("<");
 	while (open !== -1) {
 		const after = text[open + 1];
@@ -218,9 +261,15 @@ function removeHtmlTags(text: string, report: (kind: RemovedKind) => void): stri
 		if (gt !== -1 && gt <= open) gt = text.indexOf(">", open + 1);
 		const end = gt === -1 ? text.length : gt + 1;
 		let remove = certain;
-		if (!remove && end - open <= MAX_UNCERTAIN_TAG) {
-			const body = text.slice(open, end);
-			remove = HANDLER_ATTRIBUTE.test(body) && !SAFE_AUTOLINK.test(body);
+		if (!remove) {
+			const limit = gt === -1 ? text.length : gt;
+			strictHandlers ??= new HandlerIndex(STRICT_HANDLER, text);
+			remove = strictHandlers.within(open, limit);
+			if (!remove && VALID_TAG_NAME.test(rawName)) {
+				spacedHandlers ??= new HandlerIndex(SPACED_HANDLER, text);
+				remove = spacedHandlers.within(open, limit);
+			}
+			if (remove && gt !== -1 && SAFE_AUTOLINK.test(text.slice(open, end))) remove = false;
 		}
 		if (remove) {
 			cuts.push([open, end]);
@@ -436,7 +485,7 @@ function removeExecutableInlineLinks(text: string, report: (kind: RemovedKind) =
 		} else if (char === "]") {
 			const opener = openers.pop();
 			if (text[cursor + 1] === "(") {
-				const kind = schemeKindAt(text, cursor + 2);
+				const kind = schemeKindAt(text, skipBlank(text, cursor + 2));
 				if (kind !== undefined) {
 					const end = inlineLinkEnd(text, cursor + 2);
 					cuts.push([cursor, end]);
@@ -456,10 +505,14 @@ function removeExecutableInlineLinks(text: string, report: (kind: RemovedKind) =
 
 /**
  * `[label]: destination` definitions that make `[text][label]` an executable link. Block
- * containers (`>`, list markers) may precede the definition. The whole line is removed, so the
- * reference no longer resolves and renders as plain text.
+ * containers (`>`, list markers) may precede the definition, however many, and the destination
+ * may sit on the next line behind the same markers. The label may span lines but not a blank line,
+ * and holds no unescaped bracket, so a failed attempt ends at the next `[` and the scan stays
+ * linear. The whole definition is removed, so the reference no longer resolves and renders as
+ * plain text.
  */
-const REFERENCE_DEFINITION = /^[ \t>*+\-.)0-9]{0,32}\[(?:\\.|[^\]\\\n])*\]:[ \t]*\n?[ \t]*/gm;
+const REFERENCE_DEFINITION =
+	/^[ \t>*+\-.)0-9]*\[(?:\\.|[^[\]\\\n]|\n(?![ \t>\r]*\n))*\]:[ \t]*(?:\r?\n[ \t>]*)?/gm;
 
 function removeExecutableReferenceDefinitions(
 	text: string,
@@ -474,7 +527,12 @@ function removeExecutableReferenceDefinitions(
 	) {
 		const start = match.index + match[0].length;
 		const kind = schemeKindAt(text, start);
-		if (kind === undefined) continue;
+		if (kind === undefined) {
+			// The match may have eaten the next line's markers: look for a definition from the next
+			// character on, or `> [a]:\n> [b]: javascript:x` would hide the second one.
+			REFERENCE_DEFINITION.lastIndex = match.index + 1;
+			continue;
+		}
 		const lineEnd = text.indexOf("\n", destinationEnd(text, start));
 		const end = lineEnd === -1 ? text.length : lineEnd;
 		cuts.push([match.index, end]);
