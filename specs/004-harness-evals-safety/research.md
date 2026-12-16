@@ -300,3 +300,117 @@
 - ⚠️ **同じステップでの複数の承認要求**: 1 ステップで破壊的ツールが複数呼ばれると、承認要求が複数出る。— mitigation: すべての判断がそろうまで再開しない（再開エンドポイントは残りの件数を返す）。
 - ⚠️ **ストリーミングとサニタイズ**: テキストの差分の途中でパターンが分かれる。— mitigation: 安全設計の画面ではテキスト部品を `text-end` まで溜めて、サニタイズ後に 1 回で送る。
 - ❓ **005 の設計が未作成**: 承認ダイアログの部品（005 Req 3.1）はハブ側の部品が未確認のため、同じ props の形で作り、コピー元の記録は置換時に行う。— to resolve in: 005 の設計時。
+
+### スパイクの実測結果（タスク 1.3、2026-12-16）
+
+使い捨てのコードはリポジトリの外（`/private/tmp/claude-501/` の下）に置き、コミットしていない。作業ツリーへ一時的に置いたファイルは実測後に元へ戻した。
+
+- ✅ **S-1 承認の署名と再開 — SDK が検証する（ADR-1 の代替は不要）**
+  - 方法: `ai` 7.1.5（作業ツリーに導入済みの版）の `ToolLoopAgent` に、`MockLanguageModelV4`（1 回目はツール呼び出し、2 回目はテキスト）、
+    `toolApproval: { deleteThing: "user-approval" }`、`experimental_toolApprovalSecret`（32 バイト以上の固定値）を渡し、`agent.stream({ messages })` の
+    `fullStream` を最後まで読んだ。再開は、承認要求の `tool-call` と `tool-approval-request`（`signature` 付き）を含む assistant メッセージの後に
+    `{ role: "tool", content: [{ type: "tool-approval-response", approvalId, approved: true }] }` を足した履歴で、新しいエージェントから呼んだ。
+    コマンド: `node spike.mjs`、`node spike2.mjs`、`node spike3.mjs`、`node spike4.mjs`。
+  - 1 回目: パーツは `start, start-step, tool-call, tool-approval-request, finish-step, finish`（`finishReason` は `tool-calls`）。承認要求は
+    `{ approvalId: "aitxt-…", toolCall: {…}, signature: "<base64url 43 文字>" }` で、ツールは実行されない。
+  - 改ざんなしの再開: `tool-result`（`{"deleted":"A"}`）が出て、ツールが 1 回実行された。
+  - 入力の改ざん（`{id:"A"}` → `{id:"B"}`）、署名の改ざん（末尾 4 文字の書き換え）、別の鍵で作ったエージェントでの再開、承認 ID の改ざん
+    （要求と応答の両方を `approval-forged` に変える）: どれもパーツは `start, error` だけで、ツールは 0 回。エラーは
+    `InvalidToolApprovalSignatureError`（`name` は `AI_InvalidToolApprovalSignatureError`、`InvalidToolApprovalSignatureError.isInstance(e) === true`、
+    `reason` は `invalid signature`）。
+  - 署名の欠落（`signature` を消す）: 同じく `start, error`、ツール 0 回、`reason` は `missing signature`。秘密鍵を設定したエージェントは、
+    署名のない承認要求を拒否する。
+  - 応答の `approvalId` が履歴のどの要求とも一致しない: `InvalidToolApprovalError`（`AI_InvalidToolApprovalError`。署名のエラーではない）で、
+    同じく `start, error`、ツール 0 回。
+  - 伝わり方: `agent.stream()` 自体は reject せず、`fullStream` の読み出しも throw しない。**ストリームの `error` パーツとして出る**。
+    `toUIMessageStream({ onError })` では `[{type:"start"},{type:"error", errorText: onError の戻り値}]` になる。結果の `text` / `finishReason` /
+    `steps` の Promise は `NoOutputGeneratedError` で reject する。`ToolLoopAgent` の設定に渡した `onError` は 1 回呼ばれ、引数は
+    `InvalidToolApprovalSignatureError` だった。**`agent.stream({ messages, onError })` のように呼び出しごとの引数に渡した `onError` は呼ばれなかった**
+    （エージェントの設定に渡す必要がある。既存の `createGuardedAgent` は設定側に渡している）。`onError` を渡さないと SDK が `console.error` に
+    エラー全体を出す。`agent.generate()` に同じ改ざん履歴を渡すと、`InvalidToolApprovalSignatureError` で reject する（ツール 0 回）。
+  - 二重消費: 署名の正しい同じ履歴で 2 回再開すると、ツールは 2 回実行された。**SDK は 1 回限りの消費をしない**ことを実測で確認した（I-1 の
+    記述どおり。台帳の `consume` が唯一の防御になる）。
+  - 後続への影響: 9.1 は署名の鍵と `onError` を `ToolLoopAgent` の設定側へ写像する。15.4 の「署名の失敗で run を `error` で終える」は、
+    `error` パーツ（または設定側の `onError`）で `InvalidToolApprovalSignatureError` / `InvalidToolApprovalError` を `isInstance` で見分けて行う。
+    15.3 / 15.4 の二重実行の防止は台帳だけが担う。
+- ⏸️ **S-2 GitHub の issue 作成ツール名 — 未実測**
+  - 理由: この環境に `GITHUB_TOKEN` がない（`env` に変数がないことだけを確認し、トークンを探してはいない）。ホスト版の `tools/list` は認証が要る。
+  - 公開文書による期待（**未検証**）: Context7 `/github/github-mcp-server`（`README.md`、`docs/remote-server.md`、`docs/server-configuration.md`）では、
+    issue の作成と更新は 1 つのツール `issue_write`（`method: "create" | "update"` が必須、`owner`・`repo` が必須、OAuth スコープ `repo`）で、
+    `create_issue` という名前は載っていない。`X-MCP-Readonly` は read の道具だけを有効にし、外すか `false` にすると書き込みのツールが出る。
+    書き込みが出ないときの原因として文書は read-only モードを挙げる。公開するツールを絞る `X-MCP-Tools`（未知のツール名はサーバーの起動を失敗させる）、
+    `X-MCP-Toolsets`、URL の `/x/{toolset}` もある。`issue_write` は `update` もできるので、許可リストを 1 件にしても `method` の制限は別に要る。
+  - 確かめるタスク: 12.3（`GITHUB_TOKEN` のある環境で `tools/list` を実測し、定数と `method` の扱いを決める）。トークンがない環境では
+    12.3 も未実測と記録し、上の期待を「未検証」のまま扱う。
+- ✅ **S-3 Langfuse の OTLP 認証 — Basic（ADR-8 の既定どおり）**
+  - 方法: 学習者のボリュームに触れないよう、別の Compose プロジェクトで起動した。
+    `docker compose --env-file /dev/null -p sdd-spike-13 -f compose.yaml -f <override> --profile trace up -d --wait --wait-timeout 900`。
+    値はすべて明らかな偽物を環境変数で渡した（`LANGFUSE_PORT=13000`、`POSTGRES_PASSWORD`、`LANGFUSE_NEXTAUTH_SECRET`、`LANGFUSE_SALT`、
+    `LANGFUSE_ENCRYPTION_KEY` は 64 桁の `1`）。override はホスト側のポートをすべて 1xxxx にずらし、`langfuse-web` に `LANGFUSE_INIT_*`
+    （組織・プロジェクト `spike-project`、公開鍵 `pk-lf-spike-fake-public`、秘密鍵 `sk-lf-spike-fake-secret`、ユーザー）を足した。
+    イメージの取得を含めて全サービスが `Healthy`、`up-exit=0`。
+  - 送信: `fetch` で `POST http://127.0.0.1:13000/api/public/otel/v1/traces`（OTLP/HTTP JSON、`x-langfuse-ingestion-version: 4`）。結果:
+    認証なし → 401 `No authorization header`、Basic（秘密鍵が誤り）→ 401 `Invalid credentials`、Bearer（誤った鍵）→ 401 `Invalid public key`、
+    **Basic `base64(公開鍵:秘密鍵)` → 200**（`otel-ingestion-job`）、Bearer 秘密鍵 → 401、Bearer 公開鍵 → 403 `insufficient permissions`、
+    Bearer `公開鍵:秘密鍵` → 401、Bearer 秘密鍵 + `langfuse-project-id` → 401。
+  - 取り込みの確認: v4 は `events_only` モードで、`GET /api/public/traces` と `/api/public/observations` は 404（「v4 events_only mode では使えない」）。
+    `GET /api/public/v2/observations`（Basic）は 200 で、保存されたのは Basic で送った 1 件（`spike-s3-Basic pk:sk`、`projectId: spike-project`）だけだった。
+  - 後片付け: `docker compose -p sdd-spike-13 --profile trace down -v`（同じファイルと環境変数）で、コンテナ・名前付きボリューム 5 個・ネットワークを削除し、
+    `docker ps -a` と `docker volume ls` にプロジェクトのものが残っていないことを確かめた（プルしたイメージは残っている）。
+  - 後続への影響: 2.1 は既定のヘッダーを `Authorization: Basic base64(LANGFUSE_PUBLIC_KEY:LANGFUSE_SECRET_KEY)` と `x-langfuse-ingestion-version: 4`
+    にする。URL は `${LANGFUSE_BASE_URL}/api/public/otel/v1/traces`。`TRACE_EXPORTER_HEADERS` による上書きは残す。解説（4-4）で取り込みを確かめるなら、
+    v4 では `/api/public/v2/observations` か UI を使う（`/api/public/traces` は 404）。
+- ✅ **S-4 Next.js での OpenTelemetry SDK — 起動する。`serverExternalPackages` は不要**
+  - 方法: 作業ツリーに一時的な変更を加え、実測後に元のファイルで上書きして戻した（`git status` が空であることを確認）。
+    `ai-core/observability/` に `NodeTracerProvider`（`resourceFromAttributes`、`BatchSpanProcessor(new OTLPTraceExporter({ url }))`）で
+    スパン 1 本を作って `forceFlush` / `shutdown` する関数を置いて `observability/index.ts` から公開し、`web/instrumentation.ts` の `register` で
+    `NEXT_RUNTIME === "nodejs"` の後に `await import("@platform/ai-core/observability")` して呼んだ。送り先は自作の受信サーバー（`127.0.0.1:14100`）、
+    Next.js は `127.0.0.1:14101`、`AI_RUN_MODE=mock`。起動後に `GET /` を 1 回送った。
+  - 4 通り（`next build` + `next start`、`next dev --turbopack`、それぞれ `serverExternalPackages` に `@opentelemetry/api`・`sdk-trace-node`・
+    `exporter-trace-otlp-http`・`resources` を足す / 足さない）すべてで、`next build` は exit 0、ログに `[spike-s4] start flushed`、受信サーバーに
+    `POST /v1/traces content-type=application/json bytes=518`（スパン名を含む）が 1 件、`GET /` は 200。`next dev` では `Ready` の直後、
+    最初のリクエストの前に `register` が走った。ビルドとサーバーのログに OpenTelemetry の警告や `Critical dependency` は出なかった。
+  - 後続への影響: 20.11 は `next.config.ts` に OpenTelemetry の `serverExternalPackages` を足さない（File Structure Plan の該当行は
+    「変更なし」に改訂した）。`register` からは `@platform/ai-core/observability` を動的 import する形で動くことを確かめた。Next.js 16.5.1（Turbopack）で測った。
+- ✅ **S-5 評価用の Stryker 構成 — 動く。ただし eval-suite の vitest 構成そのままでは変異がテストに届かない（ADR-10 の代替は不要）**
+  - 方法: 既存の `stryker.config.mjs` を読み込み、`mutate` を `ai-core/research/budget.ts`（72 変異）1 ファイルに絞った一時構成を
+    リポジトリの外に置き、`AI_TEST_RUN_MODE=mock pnpm exec stryker run <構成>` で走らせた（Stryker 10.1.1、パッチ済み vitest-runner 10.0.0、Vitest 5.1.2）。
+  - (1) `vitest.configFile: packages/eval-suite/vitest.config.ts`、`related: true`: `Vitest failed to find test files related to mutated files` の警告の後、
+    `ConfigError: No tests were executed` で終了（exit 1、3.1 秒）。
+  - (2) 同じ構成で `related: false`: 初回のテストは 52 件が成功（9 秒）。結果は killed 0、timeout 70、survived 2、スコア 97.22%（3 分 16 秒）。
+    **killed が 0 なのにスコアが高いのは、タイムアウトを検出として数えるため**で、この数値は空虚である。
+  - (3) テストを `tests/regression/research-budget.test.ts` だけにした vitest 構成（`related: false`）: killed 0、survived 72、スコア 0%（13 秒）。
+    変異がテストに届いていない。eval-suite は `@platform/ai-core/*` をワークスペースのシンボリックリンク（`node_modules/@platform/ai-core → ../../../ai-core`）
+    で解決するため、Stryker のサンドボックスの中でも変異していない元のソースを読む、と判断した（(4) で裏付け）。
+  - (4) (3) に `resolve.alias` を足し、`ai-core/package.json` の `exports` の各サブパスを構成ファイルから見た `../ai-core/src/...` へ向けた:
+    killed 41、survived 26、no coverage 5、timeout 0、スコア 56.94%（covered 61.19%）、12.9 秒。`related: true` にしても同じ数値（11.9 秒）で、
+    「関連テストが見つからない」も出なかった。
+  - 後続への影響: 23.2 の `stryker.evals.config.mjs` は、`@platform/ai-core/*` をソースへ alias する vitest 構成を `vitest.configFile` に指定する必要がある。
+    eval-suite の既存の `vitest.config.ts` をそのまま指すと、(1) で失敗するか (2) の空虚なスコアになる。alias は eval-suite の `vitest.config.ts` に足すか、
+    Stryker 専用の vitest 構成を足すかのどちらかで、どちらも 23.2 の境界の外のファイルになる（plan の File Structure Plan に追記した）。
+    23.2 のテスト（`scripts/stryker-config.test.mjs`）は、変異が届いていることを killed の件数で確かめ、タイムアウトだけのスコアを合格にしない。
+    budget.ts は eval-suite の回帰評価だけでは 56.94% で、しきい値 70 は単体テストと合わせた `stryker.config.mjs` の側で満たす想定になる。
+- ✅ **S-6 ハーネスのイメージ — 読み取り専用のルートで `git` と `node --test` が動く。ベースイメージに git はない**
+  - ベースイメージ: plan と 16.4 が名指す `node:26-slim` 系の、Node.js の固定版（26.15.0）に合わせた `node:26.15.0-bookworm-slim`
+    （`node@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f`、Debian 12）を取得した。`command -v git` は空で、**git は入っていない**。
+    比較のため取得した `node:26.15.0-bookworm`（slim でない版、1.16 GB）には git 2.39.5 があるが、root で動き `/work` もない。
+  - 使い捨てのイメージ: slim に `apt-get install --no-install-recommends git`（git 2.39.5）、`groupadd/useradd` で uid/gid 10001 の `harness`
+    （ホームは `/work/home`、`--no-create-home`）、`USER 10001:10001`、`WORKDIR /work`。サイズ 366 MB。
+  - 実行: `docker run --rm --read-only --network none --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 512m
+    -e HOME=/work/home -e GIT_CONFIG_NOSYSTEM=1 -e GIT_AUTHOR_NAME/EMAIL -e GIT_COMMITTER_NAME/EMAIL` に、`/work` を
+    (A) `--tmpfs /work:rw,size=64m,uid=10001,gid=10001,mode=0700`、(B) 名前なしボリューム（`--mount type=volume,target=/work`）の 2 通りで付け、
+    コンテナ内で `mkdir -p $HOME`、`git init -b main`、`git add -A`、`git commit`、`git bundle create /work/out.bundle --all`、`git bundle verify`、
+    `node --test`（成功する 1 件と、わざと失敗する 1 件）を走らせた。
+  - 結果（A・B とも同じ）: `git init/add/commit` は成功（作者は環境変数の値）、`git bundle create` は exit 0（527 バイト）、`verify` も成功。
+    `node --test` は成功のファイルで exit 0、失敗のファイルで exit 1（`# pass` / `# fail` の件数も出る）。`/usr/local` への書き込みは失敗する（ルートは読み取り専用）。
+    B の名前なしボリュームは、イメージの `/work`（`harness:harness 755`）の所有者を引き継ぐので、非 root でも書ける。
+  - 作者の環境変数がないとき: `git commit` が `Author identity unknown` / `unable to auto-detect email address` で失敗し、続く `git bundle create` は
+    `Refusing to create empty bundle` で失敗する。**作者（`GIT_AUTHOR_*` と `GIT_COMMITTER_*`）を環境変数で渡すのは必須**。
+  - `HOME` が存在しないディレクトリ（`/nonexistent`）でも、作者を環境変数で渡せば `git commit` は成功した。`HOME=/work/home` は、git や node が
+    設定やキャッシュを書くときの置き場として残す（`mkdir -p` が要る。`--no-create-home` で作らないため）。
+  - 後片付け: `--rm` で動かしたコンテナは残っていない（ラベル `sdd-spike-13` で 0 件）。作ったイメージと比較用の `node:26.15.0-bookworm` は削除し、
+    `node:26.15.0-bookworm-slim` は 16.4 のために残した。
+  - 後続への影響: 16.4 の `docker/harness/Dockerfile` は、`node:26-slim`（26.15.0 の digest で固定）に `git` を `apt-get` で入れる必要がある。
+    非 root のユーザーは、ベースの `node`（uid 1000）を使うか、既存のサンドボックスと同じく数値の uid を作るかを 16.4 で決める。
+    16.5 / C13 のワークスペースは、`HOME=/work/home` と `GIT_CONFIG_NOSYSTEM=1` に加えて作者の 4 変数を必ず渡し、`HOME` を作ってから使う。
+    名前なしボリュームと tmpfs のどちらでも動くので、plan の「`/work` の名前なしボリューム」は変えない。
