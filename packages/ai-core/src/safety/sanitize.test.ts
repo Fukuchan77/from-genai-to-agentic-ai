@@ -1,7 +1,9 @@
+import type { UIMessageChunk } from "ai";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { PlatformError } from "../errors";
 import {
+	createSanitizingUIStream,
 	inspectText,
 	REMOVED_KINDS,
 	SANITIZE_RULES,
@@ -975,5 +977,819 @@ describe("sanitizeStructured", () => {
 			const error = failure(() => sanitizeStructured(z.json(), deep));
 			expect(error.code).toBe("output-invalid");
 		});
+	});
+});
+
+// ---------------------------------------------------------------------------------------------
+// createSanitizingUIStream
+// ---------------------------------------------------------------------------------------------
+
+describe("createSanitizingUIStream", () => {
+	const PING = { type: "data-ping", data: 1 } as UIMessageChunk;
+
+	function sourceOf(chunks: readonly UIMessageChunk[]): ReadableStream<UIMessageChunk> {
+		return new ReadableStream<UIMessageChunk>({
+			start(controller) {
+				for (const chunk of chunks) controller.enqueue(chunk);
+				controller.close();
+			},
+		});
+	}
+
+	async function drain(stream: ReadableStream<UIMessageChunk>): Promise<UIMessageChunk[]> {
+		const out: UIMessageChunk[] = [];
+		const reader = stream.getReader();
+		for (let result = await reader.read(); !result.done; result = await reader.read()) {
+			out.push(result.value);
+		}
+		return out;
+	}
+
+	function run(chunks: readonly UIMessageChunk[]): Promise<UIMessageChunk[]> {
+		return drain(createSanitizingUIStream(sourceOf(chunks)));
+	}
+
+	/** The text of one part, in the order it was sent. */
+	function textOf(chunks: readonly UIMessageChunk[], id = "t", type = "text-delta"): string {
+		let text = "";
+		for (const chunk of chunks) {
+			if (chunk.type === type && "id" in chunk && chunk.id === id && "delta" in chunk) {
+				text += chunk.delta;
+			}
+		}
+		return text;
+	}
+
+	/** One text part. `ping` puts a non-text chunk after every delta, which makes each one settle. */
+	function part(deltas: readonly string[], options: { id?: string; ping?: boolean } = {}) {
+		const id = options.id ?? "t";
+		const chunks: UIMessageChunk[] = [{ type: "text-start", id }];
+		for (const delta of deltas) {
+			chunks.push({ type: "text-delta", id, delta });
+			if (options.ping) chunks.push(PING);
+		}
+		chunks.push({ type: "text-end", id });
+		return chunks;
+	}
+
+	/** Every way to cut a text into two deltas. */
+	function twoWayCuts(text: string): string[][] {
+		const cuts: string[][] = [];
+		for (let index = 0; index <= text.length; index++) {
+			cuts.push([text.slice(0, index), text.slice(index)]);
+		}
+		return cuts;
+	}
+
+	/** Output that sanitizing again would still change: the property that must never hold. */
+	function expectNothingLeftToRemove(output: string, context: string): void {
+		const again = sanitizeText(output);
+		expect(again.removed, `${context}: ${JSON.stringify(output)}`).toEqual([]);
+		expect(again.value, context).toBe(output);
+	}
+
+	const HOSTILE = [
+		"<script>alert(1)</script>",
+		"a<scr<script>ipt>alert(1)</script>b",
+		"<img src=x onerror=alert(1)>",
+		'<x title=">" onclick=alert(1)>t',
+		"<b\nclass=a\n>bold</b>",
+		"<img\nsrc=x onerror=alert(1)>ok",
+		"<x/onfocus=1>",
+		"<x\nonfocus =1>t",
+		"<svg onload=alert(1)>",
+		"<a href=\"x\" onclick='a>b'>c</a>",
+		"<!-- c --><?php x ?>text",
+		"</script>x",
+		"a<<b>script>alert(1)</script>",
+		"<iframe src=x",
+		"<img src=x onerror=alert(1)",
+		"<javascript:alert(1)>",
+		"<JaVaScRiPt:alert(1)>",
+		"[x](javascript:alert(1))",
+		"[x]( javascript:alert(1))",
+		"[x](&#106;avascript:alert(1))",
+		"[x](java&#x73;cript&colon;alert(1))",
+		"[x](javascript\\:alert(1))",
+		"[a](<javascript:alert(1)>)",
+		'[x](javascript:alert(1) "t\nitle")',
+		"![i](data:text/html;base64,AAAA)",
+		"[x](java<b>script:alert(1))",
+		"[<b>x</b>](javascript:1)",
+		"x ](javascript:alert(1)) y",
+		"[x](vbscript:msgbox(1)) [y](JAVASCRIPT:1)",
+		"[a]: javascript:alert(1)\n\n[a]",
+		"> [a]:\n> javascript:alert(1)\n",
+		"- [a]:\n  javascript:alert(1)\nkeep",
+		"[^1]: [a]: javascript:alert(1)",
+		"[a\nb]: javascript:alert(1)",
+		"a\r> [a]:\r> javascript:alert(1)",
+		"[x]\n(javascript:1) [y](javascript:2)",
+	];
+
+	describe("safety under every way of cutting the text", () => {
+		it("leaves nothing to remove when the text is cut in two at any position", async () => {
+			for (const text of HOSTILE) {
+				for (const deltas of twoWayCuts(text)) {
+					const output = textOf(await run(part(deltas, { ping: true })));
+					expectNothingLeftToRemove(output, `${JSON.stringify(deltas)}`);
+				}
+			}
+		}, 60_000);
+
+		it("leaves nothing to remove when the text arrives one character at a time", async () => {
+			for (const text of HOSTILE) {
+				const output = textOf(await run(part(text.split(""), { ping: true })));
+				expectNothingLeftToRemove(output, JSON.stringify(text));
+			}
+		}, 60_000);
+
+		it("leaves nothing to remove when the 512-character cut falls inside the construct", async () => {
+			for (const text of HOSTILE) {
+				for (let inside = 0; inside <= text.length; inside++) {
+					const padded = `${"a".repeat(512 - inside)}${text} end`;
+					const output = textOf(await run(part(padded.split(""))));
+					expectNothingLeftToRemove(output, `${inside} chars into ${JSON.stringify(text)}`);
+				}
+			}
+		}, 60_000);
+
+		it("leaves nothing to remove when the text arrives line by line", async () => {
+			for (const text of HOSTILE) {
+				const lines = text.split(/(?<=[\n\r])/);
+				const output = textOf(await run(part(lines)));
+				expectNothingLeftToRemove(output, JSON.stringify(text));
+			}
+		});
+
+		it("removes the same constructs whole-text sanitizing removes for these texts", async () => {
+			// A `[` sent before its `]` is in stays (a label can be long): those links are compared from
+			// the `]` on. Container marks (`>`, `-`) sent before a definition stay too, so those cases
+			// are compared without marks. What stays is harmless: the property above checks it.
+			const equal: [text: string, after?: string][] = [
+				["<script>alert(1)</script>after"],
+				["<script>\nalert(1)\nfetch(2)\n</script>after"],
+				["a<scr<script>ipt>alert(1)</script>b"],
+				["<img src=x onerror=alert(1)>ok"],
+				['<x title=">" onclick=alert(1)>t'],
+				["<b\nclass=a\n>bold</b>"],
+				["<img\nsrc=x onerror=alert(1)>ok"],
+				["<x\nonfocus =1>t"],
+				["<svg onload=alert(1)>t"],
+				["hello [x](javascript:alert(1)) world", "]"],
+				["[x](&#106;avascript:alert(1))z", "]"],
+				["[x](java&#x73;cript&colon;alert(1))z", "]"],
+				["[x](javascript\\:alert(1))z", "]"],
+				["[a](<javascript:alert(1)>)z", "]"],
+				['[x](javascript:alert(1) "t\nitle")z', "]"],
+				["![i](data:text/html;base64,AAAA)z", "]"],
+				["[x](java<b>script:alert(1))z", "]"],
+				["keep\n[a]: javascript:alert(1)\nkeep"],
+				["> [a]:\n> javascript:alert(1)\nkeep", "marks"],
+				["- [a]:\n  javascript:alert(1)\nkeep", "marks"],
+				["[^1]: [a]: javascript:alert(1)\nkeep", "marks"],
+				["a\r> [a]:\r> javascript:alert(1)\rkeep", "marks"],
+			];
+			for (const [text, after] of equal) {
+				const marks = after === "marks";
+				const firstCut = after === undefined || marks ? 0 : text.indexOf(after) + after.length;
+				const normal = (value: string): string =>
+					marks ? value.replace(/[>*+\-\t ]/g, "") : value;
+				const whole = normal(sanitizeText(text).value);
+				for (const deltas of twoWayCuts(text).slice(firstCut)) {
+					expect(
+						normal(textOf(await run(part(deltas, { ping: true })))),
+						JSON.stringify(deltas),
+					).toBe(whole);
+				}
+				const rest = text.slice(firstCut).split("");
+				const output = textOf(await run(part([text.slice(0, firstCut), ...rest], { ping: true })));
+				expect(normal(output), text).toBe(whole);
+			}
+		}, 60_000);
+	});
+
+	describe("harmless text", () => {
+		const HARMLESS = [
+			"これは日本語の文章です。[注1] を参照してください。\n次の行です。",
+			"if (a < b && c > d) { return arr[i]; }",
+			"const m: Map<string, number> = new Map(); const x = a[0] + b[1];",
+			"for (let i = 0; i < n; i++) { total += xs[i]; }\n",
+			"Array<string> and Promise<Map<K, V>> and <T extends X = Y>",
+			"| a | b |\n|---|---|\n| [x](https://e.com) | 1 < 2 |\n",
+			"[docs](https://example.com/a?b=c) ![logo](/i.png) [m](mailto:a@b.c) [t](#top)",
+			"1 < 2 and 3 > 2, x<-1, a <= b, a[0](1)",
+			"> quote\n> [link](https://e.com)\n- item [a]\n",
+			"[1] first\n[2] second: text\n",
+			"\u{1f600} emoji \u{1f468}‍\u{1f469} [x](https://e.com/\u{1f600})",
+			"see [a]: not a definition and [b](#c)",
+		];
+
+		it("comes out byte for byte the same under every cut, line split and character split", async () => {
+			for (const text of HARMLESS) {
+				expect(sanitizeText(text).value, `fixture is harmless: ${text}`).toBe(text);
+				for (const deltas of twoWayCuts(text)) {
+					const output = textOf(await run(part(deltas, { ping: true })));
+					expect(output, JSON.stringify(deltas)).toBe(text);
+				}
+				expect(textOf(await run(part(text.split(""), { ping: true }))), text).toBe(text);
+				expect(textOf(await run(part(text.split(/(?<=\n)/)))), text).toBe(text);
+				expect(textOf(await run(part([text]))), text).toBe(text);
+			}
+		}, 60_000);
+
+		it("passes a long harmless text through unchanged, whatever the delta sizes", async () => {
+			const text = "日本語の文章。[注] a < b。\n".repeat(200);
+			for (const size of [1, 7, 100, 511, 512, 513, 5000]) {
+				const deltas: string[] = [];
+				for (let index = 0; index < text.length; index += size) {
+					deltas.push(text.slice(index, index + size));
+				}
+				expect(textOf(await run(part(deltas))), `size ${size}`).toBe(text);
+			}
+		});
+	});
+
+	describe("when text is sent", () => {
+		function manual() {
+			let controller!: ReadableStreamDefaultController<UIMessageChunk>;
+			let cancelled: { reason: unknown } | undefined;
+			const stream = new ReadableStream<UIMessageChunk>({
+				start(c) {
+					controller = c;
+				},
+				cancel(reason) {
+					cancelled = { reason };
+				},
+			});
+			return {
+				stream,
+				push: (chunk: UIMessageChunk) => controller.enqueue(chunk),
+				close: () => controller.close(),
+				cancelled: () => cancelled,
+			};
+		}
+
+		const settle = (ms: number) =>
+			new Promise<"quiet">((resolve) => setTimeout(resolve, ms, "quiet"));
+
+		async function nextChunk(
+			pending: Promise<ReadableStreamReadResult<UIMessageChunk>>,
+		): Promise<UIMessageChunk> {
+			const result = await Promise.race([pending, settle(1500)]);
+			if (result === "quiet") throw new Error("no chunk was sent");
+			if (result.done) throw new Error("the stream ended");
+			return result.value;
+		}
+
+		async function expectQuiet(
+			pending: Promise<ReadableStreamReadResult<UIMessageChunk>>,
+		): Promise<void> {
+			expect(await Promise.race([pending, settle(60)])).toBe("quiet");
+		}
+
+		it("holds text until a line break, the 512-character mark or the end of the part", async () => {
+			const source = manual();
+			const reader = createSanitizingUIStream(source.stream).getReader();
+			let pending = reader.read();
+			source.push({ type: "text-start", id: "t" });
+			expect(await nextChunk(pending)).toEqual({ type: "text-start", id: "t" });
+
+			pending = reader.read();
+			source.push({ type: "text-delta", id: "t", delta: "abc " });
+			source.push({ type: "text-delta", id: "t", delta: "def" });
+			await expectQuiet(pending);
+
+			source.push({ type: "text-delta", id: "t", delta: " ghi\njk" });
+			expect(await nextChunk(pending)).toEqual({
+				type: "text-delta",
+				id: "t",
+				delta: "abc def ghi\njk",
+			});
+
+			pending = reader.read();
+			for (let index = 0; index < 5; index++) {
+				source.push({ type: "text-delta", id: "t", delta: "x".repeat(100) });
+			}
+			await expectQuiet(pending);
+			source.push({ type: "text-delta", id: "t", delta: "y".repeat(100) });
+			const sent = await nextChunk(pending);
+			expect(sent).toMatchObject({ type: "text-delta", id: "t" });
+			expect((sent as { delta: string }).delta).toBe("x".repeat(500) + "y".repeat(100));
+
+			pending = reader.read();
+			source.push({ type: "text-delta", id: "t", delta: "tail" });
+			await expectQuiet(pending);
+			source.push({ type: "text-end", id: "t" });
+			expect(await nextChunk(pending)).toEqual({ type: "text-delta", id: "t", delta: "tail" });
+			expect(await nextChunk(reader.read())).toEqual({ type: "text-end", id: "t" });
+			source.close();
+			expect((await reader.read()).done).toBe(true);
+		});
+
+		it("sends the text before an unfinished tag at a line break and holds the tag over it", async () => {
+			const source = manual();
+			const reader = createSanitizingUIStream(source.stream).getReader();
+			let pending = reader.read();
+			source.push({ type: "text-start", id: "t" });
+			await nextChunk(pending);
+
+			pending = reader.read();
+			source.push({ type: "text-delta", id: "t", delta: "hello <img\n" });
+			expect(await nextChunk(pending)).toEqual({ type: "text-delta", id: "t", delta: "hello " });
+
+			pending = reader.read();
+			source.push({ type: "text-delta", id: "t", delta: "src=x onerror=alert(1)\n" });
+			await expectQuiet(pending);
+			source.push({ type: "text-delta", id: "t", delta: ">ok\nnext" });
+			expect(await nextChunk(pending)).toEqual({ type: "text-delta", id: "t", delta: "ok\nnext" });
+		});
+
+		it("holds an unfinished link over a line break and sends it removed", async () => {
+			const source = manual();
+			const reader = createSanitizingUIStream(source.stream).getReader();
+			let pending = reader.read();
+			source.push({ type: "text-start", id: "t" });
+			await nextChunk(pending);
+
+			pending = reader.read();
+			source.push({ type: "text-delta", id: "t", delta: "see [click](javascript:alert(1)\n" });
+			expect(await nextChunk(pending)).toEqual({ type: "text-delta", id: "t", delta: "see " });
+
+			pending = reader.read();
+			source.push({ type: "text-delta", id: "t", delta: ")\nafter" });
+			expect(await nextChunk(pending)).toEqual({
+				type: "text-delta",
+				id: "t",
+				delta: "click\nafter",
+			});
+		});
+
+		it("holds a definition over the line break between its label and its destination", async () => {
+			const source = manual();
+			const reader = createSanitizingUIStream(source.stream).getReader();
+			let pending = reader.read();
+			source.push({ type: "text-start", id: "t" });
+			await nextChunk(pending);
+
+			pending = reader.read();
+			source.push({ type: "text-delta", id: "t", delta: "intro\n> [a]:\n" });
+			expect(await nextChunk(pending)).toEqual({ type: "text-delta", id: "t", delta: "intro\n" });
+
+			pending = reader.read();
+			source.push({ type: "text-delta", id: "t", delta: "> javascript:alert(1)\nafter" });
+			expect(await nextChunk(pending)).toEqual({ type: "text-delta", id: "t", delta: "\nafter" });
+		});
+
+		it("sends what it has before a chunk that is not text, and holds only what is unfinished", async () => {
+			const toolInput = {
+				type: "tool-input-start",
+				toolCallId: "c1",
+				toolName: "lookup",
+			} as UIMessageChunk;
+			const output = await run([
+				{ type: "text-start", id: "t" },
+				{ type: "text-delta", id: "t", delta: "abc" },
+				PING,
+				toolInput,
+				{ type: "text-delta", id: "t", delta: " <b" },
+				PING,
+				{ type: "text-delta", id: "t", delta: ">bold" },
+				{ type: "text-end", id: "t" },
+			]);
+			expect(output.map((chunk) => chunk.type)).toEqual([
+				"text-start",
+				"text-delta",
+				"data-ping",
+				"tool-input-start",
+				"text-delta",
+				"data-ping",
+				"text-delta",
+				"text-end",
+			]);
+			expect(textOf(output)).toBe("abc bold");
+			expect((output[1] as { delta: string }).delta).toBe("abc");
+			expect(output[2]).toBe(PING);
+			expect(output[3]).toBe(toolInput);
+			expect((output[4] as { delta: string }).delta).toBe(" ");
+		});
+	});
+
+	describe("chunks that are not text", () => {
+		it("passes tool parts, data parts and step markers through in order, untouched", async () => {
+			const others: UIMessageChunk[] = [
+				{ type: "start", messageId: "m1" },
+				{ type: "start-step" },
+				{ type: "tool-input-start", toolCallId: "c1", toolName: "lookup" },
+				{ type: "tool-input-delta", toolCallId: "c1", inputTextDelta: '{"q":"<script>"}' },
+				{ type: "tool-input-available", toolCallId: "c1", toolName: "lookup", input: { q: "<b>" } },
+				{ type: "tool-output-available", toolCallId: "c1", output: "<script>x</script>" },
+				{ type: "data-progress", data: { note: "<b>x</b>" } } as UIMessageChunk,
+				{ type: "source-url", sourceId: "s1", url: "javascript:alert(1)" },
+				{ type: "error", errorText: "<b>boom</b>" },
+				{ type: "message-metadata", messageMetadata: { a: 1 } },
+				{ type: "finish-step" },
+				{ type: "finish" },
+			];
+			const output = await run(others);
+			expect(output).toHaveLength(others.length);
+			others.forEach((chunk, index) => {
+				expect(output[index], `chunk ${index}`).toBe(chunk);
+			});
+		});
+
+		it("keeps the order of parts that interleave with text", async () => {
+			const output = await run([
+				{ type: "text-start", id: "t" },
+				{ type: "text-delta", id: "t", delta: "abc" },
+				{ type: "data-x", data: 1 } as UIMessageChunk,
+				{ type: "text-end", id: "t" },
+				{ type: "tool-output-available", toolCallId: "c", output: 1 },
+			]);
+			expect(output.map((chunk) => chunk.type)).toEqual([
+				"text-start",
+				"text-delta",
+				"data-x",
+				"text-end",
+				"tool-output-available",
+			]);
+		});
+
+		it("keeps provider metadata, citations and ids on the text markers", async () => {
+			const start = {
+				type: "text-start",
+				id: "t",
+				providerMetadata: { openai: { itemId: "i1" } },
+			} as UIMessageChunk;
+			const end = {
+				type: "text-end",
+				id: "t",
+				providerMetadata: { openai: { done: true } },
+				citations: [{ type: "url", url: "https://e.com" }],
+			} as unknown as UIMessageChunk;
+			const output = await run([start, { type: "text-delta", id: "t", delta: "x" }, end]);
+			expect(output[0]).toEqual(start);
+			expect(output.at(-1)).toEqual(end);
+		});
+
+		it("keeps the provider metadata of a delta on the text it sends", async () => {
+			const output = await run([
+				{ type: "text-start", id: "t" },
+				{
+					type: "text-delta",
+					id: "t",
+					delta: "hello\n",
+					providerMetadata: { anthropic: { index: 3 } },
+				},
+				{ type: "text-end", id: "t" },
+			]);
+			expect(output[1]).toEqual({
+				type: "text-delta",
+				id: "t",
+				delta: "hello\n",
+				providerMetadata: { anthropic: { index: 3 } },
+			});
+		});
+
+		it("sends metadata that has no text to ride on as an empty delta at the end of the part", async () => {
+			const output = await run([
+				{ type: "text-start", id: "t" },
+				{ type: "text-delta", id: "t", delta: "", providerMetadata: { p: { k: 1 } } },
+				{ type: "text-end", id: "t" },
+			]);
+			expect(output.map((chunk) => chunk.type)).toEqual(["text-start", "text-delta", "text-end"]);
+			expect(output[1]).toEqual({
+				type: "text-delta",
+				id: "t",
+				delta: "",
+				providerMetadata: { p: { k: 1 } },
+			});
+		});
+
+		it("sends a part that has no deltas as its two markers only", async () => {
+			const output = await run(part([]));
+			expect(output).toEqual([
+				{ type: "text-start", id: "t" },
+				{ type: "text-end", id: "t" },
+			]);
+		});
+
+		it("sends a delta whose part never started, and drops one that carries no text", async () => {
+			const output = await run([
+				{ type: "text-delta", id: "orphan", delta: "<b>x</b>" },
+				{ type: "text-delta", id: "orphan", delta: 5 } as unknown as UIMessageChunk,
+				{ type: "text-end", id: "orphan" },
+			]);
+			expect(textOf(output, "orphan")).toBe("x");
+			expect(output.map((chunk) => chunk.type)).toEqual(["text-delta", "text-end"]);
+		});
+	});
+
+	describe("several parts", () => {
+		it("sanitizes text parts that interleave, each in its own buffer", async () => {
+			const output = await run([
+				{ type: "text-start", id: "a" },
+				{ type: "text-start", id: "b" },
+				{ type: "text-delta", id: "a", delta: "1<scr" },
+				{ type: "text-delta", id: "b", delta: "2[x](javas" },
+				{ type: "text-delta", id: "a", delta: "ipt>evil()</script>3\n" },
+				PING,
+				{ type: "text-delta", id: "b", delta: "cript:alert(1))4\n" },
+				{ type: "text-end", id: "a" },
+				{ type: "text-end", id: "b" },
+			]);
+			expect(textOf(output, "a")).toBe("13\n");
+			expect(textOf(output, "b")).toBe("2x4\n");
+		});
+
+		it("keeps a reasoning part and a text part with the same id apart, and sanitizes both", async () => {
+			const output = await run([
+				{ type: "reasoning-start", id: "x" },
+				{ type: "text-start", id: "x" },
+				{ type: "reasoning-delta", id: "x", delta: "think <scr" },
+				{ type: "text-delta", id: "x", delta: "say [a](javas" },
+				{ type: "reasoning-delta", id: "x", delta: "ipt>1</script>done" },
+				{ type: "text-delta", id: "x", delta: "cript:alert(1))done" },
+				{ type: "reasoning-end", id: "x" },
+				{ type: "text-end", id: "x" },
+			]);
+			expect(textOf(output, "x", "reasoning-delta")).toBe("think done");
+			expect(textOf(output, "x", "text-delta")).toBe("say adone");
+			expect(output.filter((chunk) => chunk.type === "reasoning-end")).toHaveLength(1);
+		});
+
+		it("starts a part over when the same id starts again, sending what was left of the first", async () => {
+			const output = await run([
+				{ type: "text-start", id: "t" },
+				{ type: "text-delta", id: "t", delta: "one <b" },
+				{ type: "text-start", id: "t" },
+				{ type: "text-delta", id: "t", delta: "two" },
+				{ type: "text-end", id: "t" },
+			]);
+			expect(textOf(output)).toBe("one two");
+		});
+	});
+
+	describe("a limit on what is held back", () => {
+		it("sends a tag that stays unfinished past 512 characters with its markup neutralized", async () => {
+			const source = [
+				{ type: "text-start", id: "t" },
+				...Array.from({ length: 6 }, (_, index) =>
+					index === 0
+						? { type: "text-delta", id: "t", delta: `ok <x${"a".repeat(98)}` }
+						: { type: "text-delta", id: "t", delta: "a".repeat(100) },
+				),
+			] as UIMessageChunk[];
+			let controller!: ReadableStreamDefaultController<UIMessageChunk>;
+			const stream = new ReadableStream<UIMessageChunk>({
+				start(c) {
+					controller = c;
+					for (const chunk of source) c.enqueue(chunk);
+				},
+			});
+			const reader = createSanitizingUIStream(stream).getReader();
+			const first = await reader.read();
+			expect(first.value).toEqual({ type: "text-start", id: "t" });
+			const second = await reader.read();
+			const text = (second.value as { delta: string }).delta;
+			expect(text.startsWith("ok ")).toBe(true);
+			expect(text).toContain("&lt;x");
+			expect(text).not.toContain("<");
+			expect(text).toContain("a".repeat(98));
+			controller.close();
+		});
+
+		it("cannot be used to smuggle a tag, a link or a definition behind a long unfinished prefix", async () => {
+			const prefixes = ["<x ", "<x onclick", "[", "[a](java", "> [a]:", "<scr", "x](java"];
+			const tails = [
+				" onclick=alert(1)>t",
+				"=alert(1)>t",
+				"](javascript:alert(1))",
+				"script:alert(1))",
+				"]: javascript:alert(1)",
+				"ipt>alert(1)</script>",
+				" ",
+			];
+			for (const prefix of prefixes) {
+				for (const tail of tails) {
+					for (const pad of [0, 300, 600, 1100]) {
+						const text = prefix + " ".repeat(pad) + tail;
+						const output = textOf(await run(part(text.split(""))));
+						expectNothingLeftToRemove(output, JSON.stringify(text).slice(0, 80));
+						const cut = textOf(
+							await run(part([text.slice(0, 10), text.slice(10)], { ping: true })),
+						);
+						expectNothingLeftToRemove(cut, JSON.stringify(text).slice(0, 80));
+					}
+				}
+			}
+		}, 60_000);
+
+		it("never holds more than the limit while waiting for a construct to finish", async () => {
+			let controller!: ReadableStreamDefaultController<UIMessageChunk>;
+			const stream = new ReadableStream<UIMessageChunk>({
+				start(c) {
+					controller = c;
+					c.enqueue({ type: "text-start", id: "t" });
+					c.enqueue({ type: "text-delta", id: "t", delta: "<x" });
+					for (let index = 0; index < 20; index++) {
+						c.enqueue({ type: "text-delta", id: "t", delta: "b".repeat(100) });
+					}
+				},
+			});
+			const reader = createSanitizingUIStream(stream).getReader();
+			await reader.read();
+			let sent = 0;
+			// 2,002 characters are in; with at most 512 held, more than 1,400 must already be out.
+			while (sent < 1400) {
+				const result = await reader.read();
+				sent += (result.value as { delta: string }).delta.length;
+			}
+			expect(sent).toBeGreaterThanOrEqual(1400);
+			controller.close();
+		});
+	});
+
+	describe("surrogate pairs", () => {
+		const wellFormed = (text: string): boolean =>
+			!/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(text);
+
+		it("never cuts a pair in two, at the 512-character mark or at a line break", async () => {
+			for (const inside of [510, 511, 512]) {
+				const text = `${"a".repeat(inside)}\u{1f600}${"b".repeat(20)}\n\u{1f600}\u{1f468}`;
+				const output = await run(part(text.split("")));
+				for (const chunk of output) {
+					if (chunk.type === "text-delta") {
+						expect(wellFormed(chunk.delta), `delta of ${chunk.delta.length} chars`).toBe(true);
+					}
+				}
+				expect(textOf(output)).toBe(text);
+			}
+		});
+
+		it("never cuts a pair in two when a line break or another chunk comes between the halves", async () => {
+			const output = await run([
+				{ type: "text-start", id: "t" },
+				{ type: "text-delta", id: "t", delta: "x\n\ud83d" },
+				PING,
+				{ type: "text-delta", id: "t", delta: "\ude00y" },
+				{ type: "text-end", id: "t" },
+			]);
+			for (const chunk of output) {
+				if (chunk.type === "text-delta") expect(wellFormed(chunk.delta)).toBe(true);
+			}
+			expect(textOf(output)).toBe("x\n\u{1f600}y");
+		});
+	});
+
+	describe("a stream that ends badly", () => {
+		/** A source that hands over its chunks, then fails, so none of them is lost to the failure. */
+		function failingSource(chunks: readonly UIMessageChunk[], error: unknown) {
+			let index = 0;
+			return new ReadableStream<UIMessageChunk>({
+				pull(controller) {
+					const chunk = chunks[index++];
+					if (chunk === undefined) controller.error(error);
+					else controller.enqueue(chunk);
+				},
+			});
+		}
+
+		it("sends the buffered text sanitized, then reports the same error", async () => {
+			const boom = new Error("upstream failed");
+			const reader = createSanitizingUIStream(
+				failingSource(
+					[
+						{ type: "text-start", id: "t" },
+						{ type: "text-delta", id: "t", delta: "<b>hi</b> [x](javascript:alert(1)) [y](java" },
+					],
+					boom,
+				),
+			).getReader();
+			const seen: UIMessageChunk[] = [];
+			let failure: unknown;
+			try {
+				for (;;) {
+					const result = await reader.read();
+					if (result.done) break;
+					seen.push(result.value);
+				}
+			} catch (error) {
+				failure = error;
+			}
+			expect(failure).toBe(boom);
+			expect(textOf(seen)).toBe("hi x [y](java");
+			expectNothingLeftToRemove(textOf(seen), "error");
+		});
+
+		it("sends the buffered text when the source closes before the part ends", async () => {
+			const output = await run([
+				{ type: "text-start", id: "t" },
+				{ type: "text-delta", id: "t", delta: "<script>x</script>kept <b>" },
+			]);
+			expect(textOf(output)).toBe("kept ");
+			expect(output.map((chunk) => chunk.type)).toEqual(["text-start", "text-delta"]);
+		});
+
+		it("sends everything buffered, an unfinished link included, before an abort", async () => {
+			const output = await run([
+				{ type: "text-start", id: "t" },
+				{ type: "text-delta", id: "t", delta: "a [x](javas" },
+				{ type: "abort", reason: "user" },
+			]);
+			expect(output.map((chunk) => chunk.type)).toEqual(["text-start", "text-delta", "abort"]);
+			expect(textOf(output)).toBe("a [x](javas");
+		});
+
+		it("sends everything buffered before the end of a step and of the message", async () => {
+			const output = await run([
+				{ type: "text-start", id: "t" },
+				{ type: "text-delta", id: "t", delta: "a <b" },
+				{ type: "finish-step" },
+				{ type: "finish" },
+			]);
+			expect(output.map((chunk) => chunk.type)).toEqual([
+				"text-start",
+				"text-delta",
+				"finish-step",
+				"finish",
+			]);
+			expect(textOf(output)).toBe("a ");
+		});
+
+		it("cancels the source with the reason it was cancelled with", async () => {
+			const source = (() => {
+				let cancelled: unknown;
+				const stream = new ReadableStream<UIMessageChunk>({
+					cancel(reason) {
+						cancelled = reason;
+					},
+				});
+				return { stream, reason: () => cancelled };
+			})();
+			const reader = createSanitizingUIStream(source.stream).getReader();
+			const pending = reader.read();
+			await reader.cancel("client left");
+			expect((await pending).done).toBe(true);
+			expect(source.reason()).toBe("client left");
+		});
+
+		it("reads nothing more from a source once it is cancelled", async () => {
+			let pulls = 0;
+			const stream = new ReadableStream<UIMessageChunk>({
+				pull(controller) {
+					pulls++;
+					controller.enqueue({ type: "data-tick", data: pulls } as UIMessageChunk);
+				},
+			});
+			const reader = createSanitizingUIStream(stream).getReader();
+			await reader.read();
+			await reader.cancel();
+			const after = pulls;
+			await new Promise((resolve) => setTimeout(resolve, 30));
+			expect(pulls).toBe(after);
+		});
+	});
+
+	describe("work and memory", () => {
+		function time(deltas: readonly string[]): Promise<number> {
+			const chunks = part(deltas);
+			const started = performance.now();
+			return run(chunks).then(() => performance.now() - started);
+		}
+
+		const SHAPES: Record<string, string> = {
+			plain: "a",
+			"unfinished tags": "<x ",
+			"open brackets": "[",
+			"short lines": "\n",
+			"unfinished tag per line": "<x\n",
+			links: "[a](https://e.com) ",
+			definitions: "[a]:\n",
+			"brackets per line": "[\n",
+			"closers per line": ">\n",
+		};
+
+		it("takes time proportional to the text when it comes one character at a time", async () => {
+			for (const [name, unit] of Object.entries(SHAPES)) {
+				// Four times the text: linear work takes about four times as long, quadratic sixteen.
+				// The bound sits between them, so other load on the machine does not decide it.
+				const small = unit.repeat(Math.ceil(15_000 / unit.length)).split("");
+				const large = unit.repeat(Math.ceil(60_000 / unit.length)).split("");
+				const smallTime = Math.min(await time(small), await time(small));
+				const largeTime = Math.min(await time(large), await time(large));
+				expect(
+					largeTime,
+					`${name}: ${smallTime.toFixed(0)} ms then ${largeTime.toFixed(0)} ms`,
+				).toBeLessThan(Math.max(smallTime * 9, 600));
+			}
+		}, 120_000);
+
+		it("takes time proportional to the text when it comes in one delta", async () => {
+			for (const [name, unit] of Object.entries(SHAPES)) {
+				const text = unit.repeat(Math.ceil(300_000 / unit.length));
+				expect(await time([text]), name).toBeLessThan(8000);
+			}
+		}, 120_000);
 	});
 });
