@@ -447,8 +447,11 @@ describe("4-5 exercise scenarios", () => {
 		expect(problemsOf(scenarios)).toEqual(["missing scenario for architecture: 評価者・最適化者"]);
 	});
 
-	it("does not take a rejected architecture at the start of a model answer for the chosen one", () => {
-		const answer = "単一プロンプトでは足りず、自律型エージェントを採用する";
+	it.each([
+		"単一プロンプトでは足りず、自律型エージェントを採用する",
+		"「単一プロンプト」では足りず、自律型エージェントを採用する",
+		"**単一プロンプト**では足りず、自律型エージェントを採用する",
+	])("does not take the architecture that an answer rejects for the chosen one: %s", (answer) => {
 		const scenarios = validScenarios({ edit: { 9: { override: { 模範解答: answer } } } });
 
 		expect(problemsOf(scenarios)).toEqual([

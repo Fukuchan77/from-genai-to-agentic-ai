@@ -264,14 +264,14 @@ function fieldValue(prose, start, first) {
 }
 
 /**
- * The architecture an answer starts with. The name must end there (end of the value, a space or
- * punctuation): 「単一プロンプトでは足りず…」 starts with the one it rejects.
+ * The architecture an answer starts with. After the name and the marks that close a quote or bold
+ * text, the value must end or go on with a space or punctuation: 「単一プロンプトでは足りず…」 starts with the one it rejects.
  */
 function architectureOf(answer) {
 	const text = answer.replace(/^[\s*`「『]+/u, "");
 	return ARCHITECTURES.find(
 		(name) =>
-			text.startsWith(name) && /^(?:$|[\s*`」』（(、。,.:：])/u.test(text.slice(name.length)),
+			text.startsWith(name) && /^[*`」』]*(?:$|[\s（(、。,.:：])/u.test(text.slice(name.length)),
 	);
 }
 
