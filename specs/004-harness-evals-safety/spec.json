@@ -3,9 +3,12 @@
   "language": "ja",
   "phase": "tasks-generated",
   "milestone": "M4",
-  "depends_on": ["001-agentic-ai-platform", "005-hub-alignment"],
+  "depends_on": [
+    "001-agentic-ai-platform",
+    "005-hub-alignment"
+  ],
   "created_at": "2026-09-27T00:27:52Z",
-  "updated_at": "2026-12-15T10:44:29Z",
+  "updated_at": "2026-12-16T11:52:50Z",
   "approvals": {
     "requirements": {
       "generated": true,
@@ -19,5 +22,8 @@
       "generated": true,
       "approved": true
     }
+  },
+  "autopilot": {
+    "pending": "wave:1"
   }
 }

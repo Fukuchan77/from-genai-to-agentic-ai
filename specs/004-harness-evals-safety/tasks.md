@@ -27,6 +27,12 @@
   `SessionRegistry.take` が元の `lastActive` も返すことと `restore`（20.1）、`setApprovalGateForTesting`（20.2）、`compactLogArgsSchema` と `conversationLogSchema`（11.6）、
   `redactCredentialShapes`（7.3）、ハーネス用の runtime の `toolTimeoutMs`（17.6）、`harnessRunArgsSchema`（17.10）、`EvalReport` の `unknown` の件数（18.4）、
   `mcp/compare` の JSON の `injectionWarnings`（20.8）。
+- 実装中に学習者が承認した変更（2026-12-15）: 11.1 の境界に `ai-core/rag/db/client.pg.test.ts` を、12.1 の境界に `ai-core/mcp/connect.test.ts` を加えた
+  （新しいマイグレーションとリスク区分の写像で、既存の期待値が古くなるため）。**12.1 は 12.2 と一緒に確定する**: 12.1 だけを統合すると、`writeFile` の区分が
+  `write` に変わり、Web の MCP ルートのテストと fixture が落ちて gate が赤になる。そのため第 1 波は 12.1 を除いて出荷し、12.1 は未チェックのまま第 1 波の残りとして数えない。
+  実装は worktree `.sdd-fleet/004-harness-evals-safety-12.1` に未コミットで残してある（消さない）。
+- 出荷の審査で学習者が承認した変更（2026-12-16）: 6.1 と 10.1 の境界に `ai-core/summarize/tokens.ts` と `tokens.test.ts` を加えた（`<|endoftext|>` などを含む文字列で
+  トークンの推定が例外を投げるのを直すため）。
 - `zod` を依存に持つのは `packages/ai-core` だけ。`apps/web`、`packages/eval-suite`、`scripts/` が検証に使うスキーマは `ai-core` に置き、公開 API から使う。
 - 8.2 以降に書くテストは、`externalContent` を宣言したツールを含む集合を `buildToolSet` で組み立てるとき、20.13 より前でも `createRunSafety` を
   `runtime.safety` に渡す（20.13 で必須になる。渡さないテストを残すと、20.13 の境界の外のテストが落ちる）。
@@ -42,14 +48,14 @@ _Depends:_ none
 _Requirements:_ 3.8, 4.9, 5.4
 _Traces:_ REQ-003, REQ-004, REQ-005, C22
 
-- [ ] 1.1 (P) 憲章の MINOR 改正 1.3.0 と tech.md への反映
+- [x] 1.1 (P) 憲章の MINOR 改正 1.3.0 と tech.md への反映
   _Boundary:_ `.sdd/memory/constitution.md`, `.sdd/steering/tech.md`
   _Depends:_ none
   _Requirements:_ 3.8, 4.9, 5.4
   _Traces:_ REQ-003, REQ-004, REQ-005, C22
   _Done when:_ 憲章の版が 1.3.0 で、TODO(EVALS_THRESHOLD) が research ADR-12 の値（Regression は 1 試行で全課題合格・gate ごと、Capability は既定 3 試行・成功率 2/3 以上で合格・CI に含めない、1 回の予算は累積 200,000 トークン、飽和と卒業は連続 3 回）で置き換わっている。原則 7 に例外 2 件（(a) 承認の監査記録は gitignore 済みのローカルファイル・権限 0600・認証情報の形を伏せる条件でツール引数を記録してよい、(b) ローカル学習用のトレースは設定で切り替えられ認証情報を常に除く条件でプロンプト・ツール引数・出力の本文を記録してよい）が条件付きで書かれ、Sync Impact Report に記録されている。spec 参照規則の検証の参照先が、実在する `scripts/no-spec-references.test.mjs` になっている（現行の `tests/repo/no-spec-references.test.ts` は存在しない）。`tech.md` に同じ決定が載っている
   _Prove:_ none（統治文書の改正で実行可能な振る舞いを持たない。値の利用は 18.4、18.6、7.3、14.1 のテストが証明する）
-- [ ] 1.2 (P) 新規依存、サブパスの公開、gitignore
+- [x] 1.2 (P) 新規依存、サブパスの公開、gitignore
   _Boundary:_ `packages/ai-core/package.json`, `pnpm-lock.yaml`, `.gitignore`, `ai-core/context/index.ts`, `ai-core/safety/index.ts`, `ai-core/harness/index.ts`, `ai-core/evals/index.ts`, `ai-core/observability/index.ts`
   _Depends:_ none
   _Requirements:_ 5.3
@@ -66,7 +72,8 @@ _Traces:_ REQ-003, REQ-004, REQ-005, C22
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 1.2: OpenTelemetry の依存は `@opentelemetry/core` と `sdk-trace-base` が 1 版だけに解決された（2.12.1）。
+- 1.3 は第 2 波で行う。
 
 ---
 
@@ -154,7 +161,7 @@ _Depends:_ none
 _Requirements:_ 4.7, 4.8, 4.10
 _Traces:_ REQ-004, C8
 
-- [ ] 4.1 (P) インジェクションのパターン検出
+- [x] 4.1 (P) インジェクションのパターン検出
   _Boundary:_ `ai-core/safety/injection-patterns.ts`, `ai-core/safety/injection-patterns.test.ts`
   _Depends:_ none
   _Requirements:_ 4.10
@@ -171,7 +178,7 @@ _Traces:_ REQ-004, C8
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 4.1: 検出は警告と記録のためだけで、許可の判断には使わない。空白を畳んだ小文字の NFKC に対して照合し、抜粋は元の文から切り出す。
 
 ---
 
@@ -182,7 +189,7 @@ _Depends:_ none
 _Requirements:_ 4.11
 _Traces:_ REQ-004, C9
 
-- [ ] 5.1 (P) テキストと構造化出力のサニタイズ
+- [x] 5.1 (P) テキストと構造化出力のサニタイズ
   _Boundary:_ `ai-core/safety/sanitize.ts`, `ai-core/safety/sanitize.test.ts`
   _Depends:_ none
   _Requirements:_ 4.11
@@ -199,19 +206,23 @@ _Traces:_ REQ-004, C9
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 5.1: レビューで見つけた抜け道 6 件（複数行のラベル、引用ブロックの中の改行、`=` の前の空白など）を修正した。規則の表 `SANITIZE_RULES` を 5.2 が使う。
+- 代償: `x<y once = 3>z` のような文は、未知のタグと見なして一部を除去する。JSX と `a<b>c` もタグを失う。
+- スキーマの検証は除去の前に行うので、`min(1)` などの制約は除去後に満たされないことがある。
+- 5.1: 構造化出力では、値の全体が実行可能な URL なら空にする。空白を含む値と、日本語が続く `JavaScript:入門` のような題名は残す。URL の欄はスキーマ側でもプロトコルを `https` などに限る。
+- 残る限界: `<https:/…/onfocus=alert(1)>` のように URL の自動リンクに見えるタグと、名前に記号を含むタグの 2 個目以降の属性は残る。HTML を描画する部品を足すときは、その部品の側でも無害化する。
 
 ---
 
 ## 6. 段階的開示
 
-_Boundary:_ `ai-core/context/disclosure.ts`, `ai-core/context/disclosure.test.ts`, `ai-core/context/tool-output-store.ts`, `ai-core/context/tool-output-store.test.ts`
+_Boundary:_ `ai-core/context/disclosure.ts`, `ai-core/context/disclosure.test.ts`, `ai-core/context/tool-output-store.ts`, `ai-core/context/tool-output-store.test.ts`, `ai-core/summarize/tokens.ts`, `ai-core/summarize/tokens.test.ts`
 _Depends:_ 4.2
 _Requirements:_ 1.5, 4.7
 _Traces:_ REQ-001, REQ-004, C3
 
-- [ ] 6.1 (P) 上限超過の判定と抜粋
-  _Boundary:_ `ai-core/context/disclosure.ts`, `ai-core/context/disclosure.test.ts`
+- [x] 6.1 (P) 上限超過の判定と抜粋
+  _Boundary:_ `ai-core/context/disclosure.ts`, `ai-core/context/disclosure.test.ts`, `ai-core/summarize/tokens.ts`, `ai-core/summarize/tokens.test.ts`
   _Depends:_ none
   _Requirements:_ 1.5
   _Traces:_ REQ-001, C3
@@ -227,7 +238,9 @@ _Traces:_ REQ-001, REQ-004, C3
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 6.1: `offset` と `limit` は保存した文字列の文字数。6.2 の `readToolOutput` も同じ単位にする。
+- `ToolOutputStore.put` は出所 `{ kind, source }` を受け取らない。6.2 と 8.3 で出所を結び付けたアダプターを渡す。
+- `maxTokens` の負数と `NaN` は検査していない。2.1 で設定値を正の整数に限る。
 
 ---
 
@@ -238,14 +251,14 @@ _Depends:_ 1.1, 4.2
 _Requirements:_ 4.2, 4.3, 4.5, 4.8, 4.9, 4.11, 4.12
 _Traces:_ REQ-004, C7
 
-- [ ] 7.1 (P) 承認方針の表
+- [x] 7.1 (P) 承認方針の表
   _Boundary:_ `ai-core/safety/approval-policy.ts`, `ai-core/safety/approval-policy.test.ts`
   _Depends:_ none
   _Requirements:_ 4.2, 4.8, 4.11
   _Traces:_ REQ-004, C7
   _Done when:_ `decideApproval({ risk, tainted, interactive, inputViolations })` が、`inputViolations` が空でなければリスク区分によらず `{ type: "denied", reason }`、`destructive` は対話の run で `"user-approval"`・非対話の run で `{ type: "denied" }`（自動拒否）、`write` は taint 中だけ承認（対話なら `"user-approval"`、非対話なら `denied`）で taint なしなら `"not-applicable"`、`read-only` は常に `"not-applicable"` を返し、全組み合わせ（3 区分 × taint 2 値 × 対話 2 値 × 違反の有無）を表で検査する
   _Prove:_ 入力の違反で拒否 → 違反の検査を `destructive` のときだけにする; 破壊的は承認 → `destructive` を `"not-applicable"` にする; 非対話の自動拒否 → 非対話でも `"user-approval"` を返す; taint 中の書き込みは承認 → `write` の taint の分岐を外す; taint なしの書き込みは不要 → `write` を常に `"user-approval"` にする; 読み取りは不要 → `read-only` も taint 中は `"user-approval"` にする
-- [ ] 7.2 (P) 承認台帳（発行、照合、1 回の消費、失効）
+- [x] 7.2 (P) 承認台帳（発行、照合、1 回の消費、失効）
   _Boundary:_ `ai-core/safety/approval-ledger.ts`, `ai-core/safety/approval-ledger.test.ts`
   _Depends:_ none
   _Requirements:_ 4.3, 4.5, 4.12
@@ -269,7 +282,9 @@ _Traces:_ REQ-004, C7
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 7.2: 同じ承認 ID の再発行は例外にする。`consumeAll` は最初の不一致を `{ ok: false, approvalId, reason }` で返す（7.4 と 15.x はこの形に合わせる）。
+- 7.1: `inputViolations` は `readonly string[]`。7.4 で `RemovedKind` に狭められる。
+- 7.2: 失効した run には新しい承認を発行できない（`PlatformError`）。7.4 の `onRequested` はこの例外を拒否として扱う。
 
 ---
 
@@ -345,13 +360,13 @@ _Traces:_ REQ-001, REQ-004, REQ-005, C5
 
 ## 10. Compaction
 
-_Boundary:_ `ai-core/context/token-budget.ts`, `ai-core/context/token-budget.test.ts`, `ai-core/context/compaction.ts`, `ai-core/context/compaction.test.ts`, `ai-core/context/compaction-step.ts`, `ai-core/context/compaction-step.test.ts`
+_Boundary:_ `ai-core/context/token-budget.ts`, `ai-core/context/token-budget.test.ts`, `ai-core/context/compaction.ts`, `ai-core/context/compaction.test.ts`, `ai-core/context/compaction-step.ts`, `ai-core/context/compaction-step.test.ts`, `ai-core/summarize/tokens.ts`, `ai-core/summarize/tokens.test.ts`
 _Depends:_ 4.2, 9.2
 _Requirements:_ 1.1, 1.2, 1.3, 1.6, 1.9, 4.7, 4.8
 _Traces:_ REQ-001, REQ-004, C2
 
-- [ ] 10.1 (P) 閾値とモデルメッセージのトークン推定
-  _Boundary:_ `ai-core/context/token-budget.ts`, `ai-core/context/token-budget.test.ts`
+- [x] 10.1 (P) 閾値とモデルメッセージのトークン推定
+  _Boundary:_ `ai-core/context/token-budget.ts`, `ai-core/context/token-budget.test.ts`, `ai-core/summarize/tokens.ts`, `ai-core/summarize/tokens.test.ts`
   _Depends:_ none
   _Requirements:_ 1.1
   _Traces:_ REQ-001, C2
@@ -374,19 +389,19 @@ _Traces:_ REQ-001, REQ-004, C2
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 10.1: 画像などのバイナリは 1 件 1,024 トークンの固定値で数える（base64 を文字として数えない）。未知の部品も同じ固定値で数え、0 にしない。
 
 ---
 
 ## 11. エージェントのメモリと会話管理
 
-_Boundary:_ `ai-core/rag/db/schema.ts`, `ai-core/rag/db/schema.db.test.ts`, `packages/ai-core/drizzle/0004_agent_memory.sql`, `packages/ai-core/drizzle/0005_helpdesk_outbox.sql`, `ai-core/context/memory/note-store.ts`, `ai-core/context/memory/note-store.db.test.ts`, `ai-core/context/memory/semantic-store.ts`, `ai-core/context/memory/semantic-store.db.test.ts`, `ai-core/context/memory/tools.ts`, `ai-core/context/memory/tools.test.ts`, `ai-core/context/memory/agent-memory.ts`, `ai-core/context/memory/agent-memory.test.ts`, `ai-core/context/conversation.ts`, `ai-core/context/conversation.test.ts`, `ai-core/context/index.ts`, `ai-core/context/index.test.ts`
+_Boundary:_ `ai-core/rag/db/schema.ts`, `ai-core/rag/db/schema.db.test.ts`, `packages/ai-core/drizzle/0004_agent_memory.sql`, `packages/ai-core/drizzle/0005_helpdesk_outbox.sql`, `ai-core/context/memory/note-store.ts`, `ai-core/context/memory/note-store.db.test.ts`, `ai-core/context/memory/semantic-store.ts`, `ai-core/context/memory/semantic-store.db.test.ts`, `ai-core/context/memory/tools.ts`, `ai-core/context/memory/tools.test.ts`, `ai-core/context/memory/agent-memory.ts`, `ai-core/context/memory/agent-memory.test.ts`, `ai-core/context/conversation.ts`, `ai-core/context/conversation.test.ts`, `ai-core/context/index.ts`, `ai-core/context/index.test.ts`, `ai-core/rag/db/client.pg.test.ts`
 _Depends:_ 8.2, 10.3
 _Requirements:_ 1.1, 1.4, 1.7
 _Traces:_ REQ-001, C4
 
-- [ ] 11.1 (P) メモリと疑似メールボックスの表
-  _Boundary:_ `ai-core/rag/db/schema.ts`, `ai-core/rag/db/schema.db.test.ts`, `packages/ai-core/drizzle/0004_agent_memory.sql`, `packages/ai-core/drizzle/0005_helpdesk_outbox.sql`
+- [x] 11.1 (P) メモリと疑似メールボックスの表
+  _Boundary:_ `ai-core/rag/db/schema.ts`, `ai-core/rag/db/schema.db.test.ts`, `packages/ai-core/drizzle/0004_agent_memory.sql`, `packages/ai-core/drizzle/0005_helpdesk_outbox.sql`, `ai-core/rag/db/client.pg.test.ts`
   _Depends:_ none
   _Requirements:_ 1.4, 1.7, 4.15
   _Traces:_ REQ-001, REQ-004, C4, C11
@@ -430,7 +445,8 @@ _Traces:_ REQ-001, C4
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 11.1: どの列にも既定値はない。ID と時刻はアプリケーションが渡す。長さは文字数で数える。`approval_id` は NOT NULL。
+- 11.1: `agent_memories` の `scope` に索引を足した。HNSW は近い行を取った後で `scope` を絞るので、11.3 は「ほかの scope が多いときも `limit` 件返る」ことをテストする。
 
 ---
 
@@ -442,7 +458,7 @@ _Requirements:_ 4.1, 4.7, 4.8, 4.14, 4.15
 _Traces:_ REQ-004, C10
 
 - [ ] 12.1 (P) MCP の注釈からリスク区分への写像
-  _Boundary:_ `ai-core/mcp/risk.ts`, `ai-core/mcp/risk.test.ts`
+  _Boundary:_ `ai-core/mcp/risk.ts`, `ai-core/mcp/risk.test.ts`, `ai-core/mcp/connect.test.ts`
   _Depends:_ none
   _Requirements:_ 4.14
   _Traces:_ REQ-004, C10
@@ -623,14 +639,14 @@ _Depends:_ 1.3
 _Requirements:_ 2.10, 2.12, 2.13, 2.14
 _Traces:_ REQ-002, C13
 
-- [ ] 16.1 (P) ワークスペースのポート
+- [x] 16.1 (P) ワークスペースのポート
   _Boundary:_ `ai-core/ports/workspace-sandbox.ts`, `ai-core/ports/index.ts`
   _Depends:_ none
   _Requirements:_ 2.10
   _Traces:_ REQ-002, C13
   _Done when:_ `WorkspaceSandboxProvider.create({ timeoutMs, signal? })` と `WorkspaceSession`（`exec(argv, { cwd, timeoutMs, env? })`、`writeFile`、`readFile`、`exportFile`、`close`）、`ExecResult = { exitCode, stdout, stderr, timedOut }` の型が定義され、`ports/index.ts` から公開される。`exec` は argv の配列だけを受け、シェルの文字列を受けない
   _Prove:_ none（型だけのポートで振る舞いを持たない。argv の配列の強制は 16.3 と 16.4 の実装とテストが使う）
-- [ ] 16.2 (P) Docker Engine の exec と単一ファイルの取り出し
+- [x] 16.2 (P) Docker Engine の exec と単一ファイルの取り出し
   _Boundary:_ `ai-core/sandbox/docker/engine.ts`, `ai-core/sandbox/docker/engine.test.ts`, `ai-core/sandbox/docker/tar.ts`, `ai-core/sandbox/docker/tar.test.ts`
   _Depends:_ none
   _Requirements:_ 2.10, 2.12
@@ -668,7 +684,9 @@ _Traces:_ REQ-002, C13
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 16.2: exec は `DockerEngine` でなく `DockerExecEngine` にある。16.5 はこの型を使い、`extractSingleFileFromTar` にはパスのベース名を渡す。
+- 実際の Docker が返す tar の形と、存在しないコマンドの応答は未確認。16.5 のコンテナテストで確かめる。
+- 16.2: 出力が上限を超えると、`execStart` はコマンドの終了前に返り、印は警告文だけである。16.5 で、終わりまで待つか、型で区別できるようにするかを決める。
 
 ---
 
@@ -679,7 +697,7 @@ _Depends:_ 7.4, 8.2, 9.2, 14.4, 16.6
 _Requirements:_ 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 2.10, 2.11, 2.12, 2.13, 2.14
 _Traces:_ REQ-002, C14
 
-- [ ] 17.1 (P) 機能リストのスキーマと正本
+- [x] 17.1 (P) 機能リストのスキーマと正本
   _Boundary:_ `ai-core/harness/feature-list.ts`, `ai-core/harness/feature-list.test.ts`
   _Depends:_ none
   _Requirements:_ 2.1, 2.6
@@ -700,7 +718,7 @@ _Traces:_ REQ-002, C14
   _Traces:_ REQ-002, C14
   _Done when:_ `verifyFeature(session, feature, timeoutMs)` が正本を書き戻してから、コンテナ内で `node --test tests/<id>.test.mjs` を argv で実行し、終了コード 0 だけを成功とし、失敗とタイムアウトでは出力の末尾（上限付き）を要約して返す（疑似ワークスペースで検査する）
   _Prove:_ 書き戻してから実行 → 書き戻しの呼び出しを外す; 終了コード 0 だけが成功 → `timedOut` でも終了コード 0 なら成功にする; 出力の末尾の上限 → 末尾でなく先頭を返す
-- [ ] 17.4 (P) 進捗ログ
+- [x] 17.4 (P) 進捗ログ
   _Boundary:_ `ai-core/harness/progress-log.ts`, `ai-core/harness/progress-log.test.ts`
   _Depends:_ none
   _Requirements:_ 2.2, 2.5, 2.6
@@ -735,7 +753,7 @@ _Traces:_ REQ-002, C14
   _Traces:_ REQ-002, C14
   _Done when:_ Worker のセッションが、最初にコンテナ内で `passes` が `true` の全機能の検証を実行し、失敗した機能を `false` に戻して進捗ログに退行として記録し、その後に機能リスト・進捗ログ・`git log` をプロンプトに読み込ませ、`passes` が `false` の機能を 1 つだけ選ばせてガード付きエージェントで作業させ、セッションの後に写しを正本と比べて違えば戻して改ざんとして記録する。ツール集合は 17.6 のハーネス用の runtime で組み立てる。セッションは承認ゲートを非対話（`interactive: false`）で結合し、taint しないので write のツールは承認なしで動き、destructive は自動拒否される
   _Prove:_ 退行の検証が最初 → 退行の検証をエージェントの run の後にする; 退行で `false` に戻す → 戻さずに記録だけする; 退行の記録 → 記録を外す; 3 つの読み込み → `git log` を読ませない; 1 つだけ選ばせる → セッションの入力から「`passes` が `false` の機能を 1 つだけ選ぶ」の指示を外す（プロンプトの検査が落ちる。2 件目の拒否そのものは 17.6 が証明する）; 写しの復元と改ざんの記録 → セッション後の比較を外す; ハーネス用の runtime → 既定の runtime をそのまま渡す（15 秒を超える検証が時間切れになる）; 非対話 → `interactive: true` で結合する（承認待ちで止まる）
-- [ ] 17.9 (P) エクスポート先の検証と書き出し
+- [x] 17.9 (P) エクスポート先の検証と書き出し
   _Boundary:_ `ai-core/harness/export.ts`, `ai-core/harness/export.test.ts`
   _Depends:_ none
   _Requirements:_ 2.9, 2.12
@@ -752,7 +770,10 @@ _Traces:_ REQ-002, C14
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 17.9: リポジトリの判定は、このモジュールと作業ディレクトリから上にたどった `.git`（worktree のファイルを含む）で行う。
+- 17.1: 写しの並べ替えは `reordered`、解析できない写しは `unparsable` として報告する。
+- 17.9: ファイルを開いた後、書く前に場所を照合し直す。差し替えを見つけると書かずに拒否する（空のファイルは残りうる）。拒否するのは本体と作業ディレクトリのリポジトリだけで、ほかの git リポジトリの扱いは 17.10 で決める。
+- 17.1: 同じキーを繰り返す写しは `unparsable` として報告する。
 
 ---
 
@@ -763,7 +784,7 @@ _Depends:_ 1.1, 9.2
 _Requirements:_ 3.1, 3.3, 3.4, 3.5, 3.6, 3.7, 3.10, 3.11, 3.12, 3.13, 3.14, 3.15
 _Traces:_ REQ-003, C15
 
-- [ ] 18.1 (P) 評価の 4 要素の型と 2 種のグレーダー
+- [x] 18.1 (P) 評価の 4 要素の型と 2 種のグレーダー
   _Boundary:_ `ai-core/evals/types.ts`, `ai-core/evals/graders.ts`, `ai-core/evals/graders.test.ts`
   _Depends:_ none
   _Requirements:_ 3.1, 3.3, 3.4, 3.11
@@ -822,7 +843,8 @@ _Traces:_ REQ-003, C15
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 18.1: 全軸が `unknown` の試行は、確かめた証拠がないので不合格にする（仕様に定めがなく、実装で決めた）。試行の採点には `gradeTrial` を使う。
+- 18.1: `error`・`aborted`・`timeout` で終わった試行は、課題の種類によらず不合格にする（`runFailure` に理由が残る）。`step-limit` と `token-budget` はグレーダーの判定に任せる。
 
 ---
 
@@ -861,7 +883,7 @@ _Depends:_ 3.4, 14.4, 15.6, 19.1, 19.2
 _Requirements:_ 4.2, 4.3, 4.4, 4.5, 4.7, 4.9, 4.10, 4.11, 4.12, 4.13, 5.3
 _Traces:_ REQ-004, REQ-005, C19
 
-- [ ] 20.1 (P) セッションレジストリの同期的な取り出しとエラーコード
+- [x] 20.1 (P) セッションレジストリの同期的な取り出しとエラーコード
   _Boundary:_ `web/lib/server/sessions.ts`, `web/lib/server/sessions.test.ts`, `web/lib/server/errors.ts`, `web/lib/server/errors.test.ts`
   _Depends:_ none
   _Requirements:_ 4.3, 4.5, 4.12
@@ -896,7 +918,7 @@ _Traces:_ REQ-004, REQ-005, C19
   _Traces:_ REQ-004, C19
   _Done when:_ `DELETE /api/safety/runs/[runId]` が 204 を返し（存在しなくても 204）、承認待ちの run をレジストリから消し、台帳を失効させ、`expired` として監査に記録する
   _Prove:_ 冪等 → 存在しない run で 404 を返す; run を消す → レジストリに残す; 台帳の失効 → `expireRun` を呼ばない; 監査 → 記録を外す
-- [ ] 20.6 (P) 承認ダイアログ、インジェクションの警告、ツール部品の状態
+- [x] 20.6 (P) 承認ダイアログ、インジェクションの警告、ツール部品の状態
   _Boundary:_ `web/components/safety/ApprovalDialog.tsx`, `web/components/safety/ApprovalDialog.test.tsx`, `web/components/safety/InjectionWarning.tsx`, `web/components/safety/InjectionWarning.test.tsx`, `web/components/agent/ToolPartView.tsx`, `web/components/agent/ToolPartView.test.tsx`
   _Depends:_ none
   _Requirements:_ 4.2, 4.10
@@ -955,7 +977,8 @@ _Traces:_ REQ-004, REQ-005, C19
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 20.1: `take` は `{ value, lastActive }`、`restore` は真偽値を返す。同じ ID の生きた run があるときは上書きせず、`onDispose` も呼ばない。
+- 20.6: `ApprovalDialog` は 1 回の表示で 1 回だけ判断を受ける。20.7 は `key={approvalId}` で要求ごとに作り直す。
 
 ---
 
@@ -1092,7 +1115,7 @@ _Depends:_ 1.1, 22.3, 23.2
 _Requirements:_ 4.10, 6.1, 6.2, 6.3, 6.4, 6.5
 _Traces:_ REQ-004, REQ-006, C21
 
-- [ ] 24.1 (P) docs:check の 4-2・4-5 の必須トピックとシナリオ構造の検査
+- [x] 24.1 (P) docs:check の 4-2・4-5 の必須トピックとシナリオ構造の検査
   _Boundary:_ `scripts/check-docs.mjs`, `scripts/check-docs.test.mjs`
   _Depends:_ none
   _Requirements:_ 6.1, 6.2, 6.3, 6.4, 6.5
@@ -1137,7 +1160,8 @@ _Traces:_ REQ-004, REQ-006, C21
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 24.1: 見出しと `模範解答` の先頭は、`scripts/check-docs.mjs` の綴りに正確に合わせる。`安全策` と `トークン実測` は空でないことしか検査しないので、内容は執筆とレビューで確かめる。
+- 24.1: `docs:check` は、`~~~` のフェンスと HTML コメントの中のシナリオも数える。24.5 で解説を書くときに直す。
 
 ---
 
