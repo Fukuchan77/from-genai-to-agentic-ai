@@ -88,7 +88,7 @@ function skipBlank(text: string, from: number): number {
 	let lineStart = false;
 	while (position < text.length) {
 		const char = text[position];
-		if (char === "\n") lineStart = true;
+		if (char === "\n" || char === "\r") lineStart = true;
 		else if (!(char === ">" && lineStart) && !isBlank(char)) break;
 		position++;
 	}
@@ -102,16 +102,16 @@ function skipBlank(text: string, from: number): number {
 /** Elements a browser gives meaning to; see `removeHtmlTags` for how a tag name is judged. */
 const KNOWN_ELEMENTS: ReadonlySet<string> = new Set(
 	(
-		"a abbr acronym address applet area article aside audio b base basefont bdi bdo bgsound big " +
+		"a abbr acronym address animate animatemotion animatetransform applet area article aside audio b base basefont bdi bdo bgsound big " +
 		"blink blockquote body br button canvas caption center cite code col colgroup command data " +
 		"datalist dd del details dfn dialog dir div dl dt em embed fencedframe fieldset figcaption " +
-		"figure font footer form frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html i " +
+		"figure font footer foreignobject form frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html i " +
 		"iframe image img input ins isindex kbd keygen label legend li link listing main map mark " +
 		"marquee math menu menuitem meta meter nav nobr noembed noframes noscript object ol " +
 		"optgroup option output p param picture plaintext portal pre progress q rb rp rt rtc ruby " +
-		"s samp script search section select selectedcontent slot small source span strike strong " +
+		"s samp script search section select selectedcontent set slot small source span strike strong " +
 		"style sub summary sup svg table tbody td template textarea tfoot th thead time title tr " +
-		"track tt u ul var video wbr xmp"
+		"track tt u ul use var video wbr xmp"
 	).split(" "),
 );
 
@@ -129,12 +129,12 @@ const ALWAYS_REMOVED_ELEMENTS: ReadonlySet<string> = new Set([
 	"noembed",
 	"noframes",
 	"noscript",
+	"svg",
+	"math",
 ]);
 
 /** A tag name is read at most this far; no known element is longer than 15 characters. */
 const MAX_TAG_NAME = 64;
-/** An autolink longer than this is not treated as one. */
-const MAX_AUTOLINK = 2048;
 const SAFE_AUTOLINK = /^<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*>$/;
 /**
  * `onclick=`, `onfocus=` and the like, preceded by whitespace, a slash or a quote. Only tags of
@@ -164,6 +164,10 @@ class HandlerIndex {
 		}
 	}
 
+	get empty(): boolean {
+		return this.starts.length === 0;
+	}
+
 	/** Whether a handler starts after `open` and its `=` lies before `limit`. */
 	within(open: number, limit: number): boolean {
 		while (this.starts[this.cursor] !== undefined && (this.starts[this.cursor] as number) <= open) {
@@ -172,6 +176,44 @@ class HandlerIndex {
 		const end = this.ends[this.cursor];
 		return end !== undefined && end <= limit;
 	}
+}
+
+/**
+ * For each position, where a tag whose attributes start there ends: the index of its `>`, or -1.
+ * A `>` inside a quoted attribute value does not end the tag. Computed once from the end of the
+ * text backwards, so many candidate tags before one far bracket cost no rescans.
+ */
+function attributeEnds(text: string): Int32Array {
+	const ends = new Int32Array(text.length + 1).fill(-1);
+	// Where the tag ends when the parser reaches the next position in each of these states.
+	let between = -1;
+	let beforeValue = -1;
+	let unquoted = -1;
+	let doubleQuoted = -1;
+	let singleQuoted = -1;
+	for (let index = text.length - 1; index >= 0; index--) {
+		const char = text[index];
+		if (char === ">") {
+			between = index;
+			beforeValue = index;
+			unquoted = index;
+		} else if (char === '"') {
+			beforeValue = doubleQuoted;
+			doubleQuoted = between;
+		} else if (char === "'") {
+			beforeValue = singleQuoted;
+			singleQuoted = between;
+		} else if (char === "=") {
+			between = beforeValue;
+			beforeValue = unquoted;
+		} else if (isHtmlSpace(char)) {
+			unquoted = between;
+		} else {
+			beforeValue = unquoted;
+		}
+		ends[index] = between;
+	}
+	return ends;
 }
 
 const SCRIPT_OPEN = /<script(?=[\t\n\f\r />]|$)/gi;
@@ -209,7 +251,8 @@ function removeScriptElements(text: string, report: (kind: RemovedKind) => void)
  *   type-like name (`<Map<K, V>>`, `<A>`, `Array<Object>`): capitalized, nothing but `>` or `<`
  *   after the name, and not an element that changes how the rest of the text is parsed;
  * - a tag of any other name goes only when it carries an event-handler attribute, wherever in the
- *   tag it sits; with whitespace before `=` the name must also look like an element name.
+ *   tag it sits, also behind a quoted value that holds a `>`; with whitespace before `=` the name
+ *   must also look like an element name.
  * So `Array<string>`, `Promise<Map<K, V>>` and `<T extends X = Y>` survive, while `<b>`, `<img …>`
  * and `<x-widget onfocus=1>` do not. The price: `a<b>c` loses `<b>`, and so does JSX.
  */
@@ -220,6 +263,7 @@ function removeHtmlTags(text: string, report: (kind: RemovedKind) => void): stri
 	let gt = 0;
 	let strictHandlers: HandlerIndex | undefined;
 	let spacedHandlers: HandlerIndex | undefined;
+	let tagEnds: Int32Array | undefined;
 	let open = text.indexOf("<");
 	while (open !== -1) {
 		const after = text[open + 1];
@@ -259,22 +303,26 @@ function removeHtmlTags(text: string, report: (kind: RemovedKind) => void): stri
 			(KNOWN_ELEMENTS.has(name) && !bareTypeName);
 
 		if (gt !== -1 && gt <= open) gt = text.indexOf(">", open + 1);
-		const end = gt === -1 ? text.length : gt + 1;
+		let close = gt;
 		let remove = certain;
 		if (!remove) {
-			const limit = gt === -1 ? text.length : gt;
 			strictHandlers ??= new HandlerIndex(STRICT_HANDLER, text);
-			remove = strictHandlers.within(open, limit);
-			if (!remove && VALID_TAG_NAME.test(rawName)) {
-				spacedHandlers ??= new HandlerIndex(SPACED_HANDLER, text);
-				remove = spacedHandlers.within(open, limit);
+			spacedHandlers ??= new HandlerIndex(SPACED_HANDLER, text);
+			if (!strictHandlers.empty || !spacedHandlers.empty) {
+				tagEnds ??= attributeEnds(text);
+				close = tagEnds[nameEnd] as number;
+				const limit = close === -1 ? text.length : close;
+				remove =
+					strictHandlers.within(open, limit) ||
+					(VALID_TAG_NAME.test(rawName) && spacedHandlers.within(open, limit));
 			}
-			if (remove && gt !== -1 && SAFE_AUTOLINK.test(text.slice(open, end))) remove = false;
+			if (remove && close !== -1 && SAFE_AUTOLINK.test(text.slice(open, close + 1))) remove = false;
 		}
 		if (remove) {
+			const end = close === -1 ? text.length : close + 1;
 			cuts.push([open, end]);
 			report(kind);
-			if (gt === -1) break; // never closed: a browser drops it, but later text could close it
+			if (close === -1) break; // never closed: a browser drops it, but later text could close it
 			open = text.indexOf("<", end);
 		} else {
 			open = text.indexOf("<", open + 1);
@@ -395,7 +443,7 @@ function destinationEnd(text: string, start: number): number {
 		for (let cursor = first + 1; cursor < text.length; cursor++) {
 			const char = text[cursor];
 			if (char === ">") return cursor + 1;
-			if (char === "\n" || char === "<") break;
+			if (char === "\n" || char === "\r" || char === "<") break;
 		}
 	}
 	let depth = 0;
@@ -417,15 +465,40 @@ function destinationEnd(text: string, start: number): number {
 	return Math.min(cursor, text.length);
 }
 
+/**
+ * Finds the closing character of link titles. Links are visited in increasing order, so the last
+ * result for a character (a position, or that there is none left) also answers every later search
+ * up to it; titles that share one far closing character, or never close, cost no rescans.
+ */
+class TitleCloser {
+	private readonly found = new Map<string, number>();
+	private readonly text: string;
+
+	constructor(text: string) {
+		this.text = text;
+	}
+
+	/** The first unescaped `closer` at or after `from`, or `text.length`. */
+	after(closer: string, from: number): number {
+		const known = this.found.get(closer);
+		if (known !== undefined && known >= from) return known;
+		let scan = from;
+		while (scan < this.text.length && this.text[scan] !== closer) {
+			scan += this.text[scan] === "\\" ? 2 : 1;
+		}
+		const position = Math.min(scan, this.text.length);
+		this.found.set(closer, position);
+		return position;
+	}
+}
+
 /** End of an inline link's `(destination "title")` part, closing parenthesis included if present. */
-function inlineLinkEnd(text: string, destinationStart: number): number {
+function inlineLinkEnd(text: string, destinationStart: number, titles: TitleCloser): number {
 	const destination = destinationEnd(text, destinationStart);
 	let cursor = skipBlank(text, destination);
 	const opener = text[cursor];
 	if (opener === '"' || opener === "'" || opener === "(") {
-		const closer = opener === "(" ? ")" : opener;
-		let scan = cursor + 1;
-		while (scan < text.length && text[scan] !== closer) scan += text[scan] === "\\" ? 2 : 1;
+		const scan = titles.after(opener === "(" ? ")" : opener, cursor + 1);
 		if (scan < text.length) cursor = skipBlank(text, scan + 1);
 		else cursor = destination;
 	}
@@ -436,31 +509,25 @@ function inlineLinkEnd(text: string, destinationStart: number): number {
 // Links: rules
 // ---------------------------------------------------------------------------------------------
 
+const AUTOLINK_END = /[<>\s]/;
+
 /** `<scheme:…>` with an executable scheme; safe autolinks are kept (and spared by the tag rule). */
 function removeExecutableAutolinks(text: string, report: (kind: RemovedKind) => void): string {
 	const cuts: Cut[] = [];
 	let open = text.indexOf("<");
 	while (open !== -1) {
-		let close = -1;
-		const limit = Math.min(text.length, open + MAX_AUTOLINK);
-		for (let cursor = open + 1; cursor < limit; cursor++) {
-			const char = text[cursor];
-			if (char === ">") {
-				close = cursor;
-				break;
-			}
-			if (char === "<" || isBlank(char) || char === "\f") break;
-		}
-		if (close !== -1) {
+		// The search for the end has no length limit, or padding would hide the link. It stops at the
+		// next `<`, so no stretch of text is read twice.
+		let close = open + 1;
+		while (close < text.length && !AUTOLINK_END.test(text[close] as string)) close++;
+		if (text[close] === ">") {
 			const kind = schemeKindAt(text.slice(open + 1, close), 0);
 			if (kind !== undefined) {
 				cuts.push([open, close + 1]);
 				report(kind);
-				open = text.indexOf("<", close + 1);
-				continue;
 			}
 		}
-		open = text.indexOf("<", open + 1);
+		open = text.indexOf("<", close);
 	}
 	return applyCuts(text, cuts);
 }
@@ -473,6 +540,7 @@ function removeExecutableAutolinks(text: string, report: (kind: RemovedKind) => 
 function removeExecutableInlineLinks(text: string, report: (kind: RemovedKind) => void): string {
 	const cuts: Cut[] = [];
 	const openers: number[] = [];
+	const titles = new TitleCloser(text);
 	let cursor = 0;
 	while (cursor < text.length) {
 		const char = text[cursor];
@@ -487,7 +555,7 @@ function removeExecutableInlineLinks(text: string, report: (kind: RemovedKind) =
 			if (text[cursor + 1] === "(") {
 				const kind = schemeKindAt(text, skipBlank(text, cursor + 2));
 				if (kind !== undefined) {
-					const end = inlineLinkEnd(text, cursor + 2);
+					const end = inlineLinkEnd(text, cursor + 2, titles);
 					cuts.push([cursor, end]);
 					if (opener !== undefined) {
 						cuts.push([text[opener - 1] === "!" ? opener - 1 : opener, opener + 1]);
@@ -509,10 +577,17 @@ function removeExecutableInlineLinks(text: string, report: (kind: RemovedKind) =
  * may sit on the next line behind the same markers. The label may span lines but not a blank line,
  * and holds no unescaped bracket, so a failed attempt ends at the next `[` and the scan stays
  * linear. The whole definition is removed, so the reference no longer resolves and renders as
- * plain text.
+ * plain text. A byte order mark and the label of a footnote (`[^1]: [a]: …`) count as containers.
  */
-const REFERENCE_DEFINITION =
-	/^[ \t>*+\-.)0-9]*\[(?:\\.|[^[\]\\\n]|\n(?![ \t>\r]*\n))*\]:[ \t]*(?:\r?\n[ \t>]*)?/gm;
+const CONTAINERS = "[ \\t>*+\\-.)0-9\\uFEFF]*";
+const FOOTNOTE_LABEL = "\\[\\^(?:\\\\\\S|[^[\\]\\\\\\s])+\\]:";
+const LABEL_TEXT = "(?:\\\\[^\\n]|[^[\\]\\\\\\n]|\\\\?\\n(?![ \\t>\\r]*\\n))*";
+const REFERENCE_DEFINITION = new RegExp(
+	`^${CONTAINERS}(?:${FOOTNOTE_LABEL}${CONTAINERS})*\\[${LABEL_TEXT}\\]:[ \\t]*(?:(?:\\r\\n?|\\n)[ \\t>]*)?`,
+	"gm",
+);
+/** The end of a line: a line feed, or a carriage return that is not part of a CRLF pair. */
+const LINE_END = /\n|\r(?!\n)/g;
 
 function removeExecutableReferenceDefinitions(
 	text: string,
@@ -533,8 +608,8 @@ function removeExecutableReferenceDefinitions(
 			REFERENCE_DEFINITION.lastIndex = match.index + 1;
 			continue;
 		}
-		const lineEnd = text.indexOf("\n", destinationEnd(text, start));
-		const end = lineEnd === -1 ? text.length : lineEnd;
+		LINE_END.lastIndex = destinationEnd(text, start);
+		const end = LINE_END.exec(text)?.index ?? text.length;
 		cuts.push([match.index, end]);
 		report(kind);
 		REFERENCE_DEFINITION.lastIndex = Math.max(end, match.index + 1);
@@ -637,12 +712,30 @@ function describeIssues(error: z.ZodError): string[] {
 	});
 }
 
+/**
+ * The kind of a value that is an executable URL and nothing else, so a UI could use it as a link
+ * as it stands. Text with a space inside is a title or a sentence (`JavaScript: The Good Parts`),
+ * and a `data:` URL always has a comma; both are judged as text only. A field that holds a URL
+ * should also restrict the protocol in its schema, which is the only complete check.
+ */
+function executableUrlKind(input: string): RemovedKind | undefined {
+	const url = input.trim().replace(/[\t\n\r]/g, "");
+	if (/\s/.test(url)) return undefined;
+	const kind = schemeKindAt(url, 0);
+	return kind === "data-link" && !url.includes(",") ? undefined : kind;
+}
+
 function sanitizeValue(
 	input: unknown,
 	depth: number,
 	report: (kind: RemovedKind) => void,
 ): unknown {
 	if (typeof input === "string") {
+		const urlKind = executableUrlKind(input);
+		if (urlKind !== undefined) {
+			report(urlKind);
+			return "";
+		}
 		const result = sanitizeText(input);
 		for (const kind of result.removed) report(kind);
 		return result.value;
@@ -664,7 +757,8 @@ function sanitizeValue(
  * Validates `value` against `schema` and sanitizes every string in the result. Keys the schema does
  * not name are dropped by the schema's own parse (`z.object` strips them; use an object schema that
  * is neither `passthrough` nor `loose` to get that). A value that does not fit the schema throws
- * `SanitizeValidationError`, whose issues never contain the value. Sanitizing runs after parsing,
+ * `SanitizeValidationError`, whose issues never contain the value. A string that is nothing but an
+ * executable URL becomes the empty string. Sanitizing runs after parsing,
  * so a constraint such as `min(1)` is checked against the text before removal.
  */
 export function sanitizeStructured<T>(schema: z.ZodType<T>, value: unknown): SanitizeResult<T> {
