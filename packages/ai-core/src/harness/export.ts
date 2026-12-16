@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { lstat, open, realpath, unlink } from "node:fs/promises";
+import { type FileHandle, lstat, open, realpath, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PlatformError } from "../errors";
@@ -122,7 +122,7 @@ async function canonical(path: string): Promise<string> {
 async function assertOutsideRepositories(
 	directory: string,
 	extraRoots: readonly string[],
-): Promise<void> {
+): Promise<string> {
 	const thisModuleDir = dirname(fileURLToPath(import.meta.url));
 	const candidates = [
 		findRepositoryRoot(thisModuleDir),
@@ -134,6 +134,28 @@ async function assertOutsideRepositories(
 		if (candidate === undefined) continue;
 		if (isInside(await canonical(candidate), realDirectory)) throw refuse("inside-repository");
 	}
+	return realDirectory;
+}
+
+/**
+ * Whether the file just created is the one at the checked place: its path resolves to itself, with
+ * no link on the way, and names the same file as the open handle.
+ */
+async function isAtCheckedPlace(
+	handle: FileHandle,
+	target: string,
+	expected: string,
+): Promise<boolean> {
+	try {
+		const [opened, atPath, real] = await Promise.all([
+			handle.stat({ bigint: true }),
+			lstat(target, { bigint: true }),
+			realpath(target),
+		]);
+		return real === expected && opened.dev === atPath.dev && opened.ino === atPath.ino;
+	} catch {
+		return false;
+	}
 }
 
 /**
@@ -142,9 +164,11 @@ async function assertOutsideRepositories(
  * directory, a file instead of a directory, any symbolic link on the path, a directory inside a
  * git repository (the platform's own, found from this module and the working directory), a file
  * name that is not one plain segment, and an existing entry of that name (links included, so a
- * link can neither be overwritten nor followed). The directory is never created. The checks run
- * just before the exclusive create; a directory swapped for a link in that gap is outside what
- * this function can rule out.
+ * link can neither be overwritten nor followed). The directory is never created.
+ *
+ * Node cannot open a file relative to a checked directory, so the place is checked again after the
+ * exclusive create and before any byte is written. A directory swapped for a link in between makes
+ * the export fail; at worst an empty file is left at the link's target.
  */
 export async function writeExport(
 	params: WriteExportParams,
@@ -153,15 +177,23 @@ export async function writeExport(
 	const { exportDir, fileName, bytes } = params;
 	validateFileName(fileName);
 	const directory = await assertPlainDirectory(exportDir);
-	await assertOutsideRepositories(directory, options.additionalRepositoryRoots ?? []);
+	const realDirectory = await assertOutsideRepositories(
+		directory,
+		options.additionalRepositoryRoots ?? [],
+	);
 
 	const target = join(directory, fileName);
-	let handle: Awaited<ReturnType<typeof open>>;
+	let handle: FileHandle;
 	try {
 		// "wx" is O_CREAT | O_EXCL: it fails on any existing entry, a dangling link included.
 		handle = await open(target, "wx", 0o600);
 	} catch (error) {
 		throw refuse(errorCode(error) === "EEXIST" ? "exists" : "write-failed");
+	}
+	if (!(await isAtCheckedPlace(handle, target, join(realDirectory, fileName)))) {
+		// The path no longer leads to the checked directory, so nothing is removed through it either.
+		await handle.close().catch(() => undefined);
+		throw refuse("symlink");
 	}
 	try {
 		await handle.writeFile(bytes);
