@@ -105,13 +105,13 @@ const KNOWN_ELEMENTS: ReadonlySet<string> = new Set(
 		"a abbr acronym address animate animatemotion animatetransform applet area article aside audio b base basefont bdi bdo bgsound big " +
 		"blink blockquote body br button canvas caption center cite code col colgroup command data " +
 		"datalist dd del details dfn dialog dir div dl dt em embed fencedframe fieldset figcaption " +
-		"figure font footer foreignobject form frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html i " +
+		"figure font footer form frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html i " +
 		"iframe image img input ins isindex kbd keygen label legend li link listing main map mark " +
 		"marquee math menu menuitem meta meter nav nobr noembed noframes noscript object ol " +
 		"optgroup option output p param picture plaintext portal pre progress q rb rp rt rtc ruby " +
-		"s samp script search section select selectedcontent set slot small source span strike strong " +
+		"s samp script search section select selectedcontent slot small source span strike strong " +
 		"style sub summary sup svg table tbody td template textarea tfoot th thead time title tr " +
-		"track tt u ul use var video wbr xmp"
+		"track tt u ul var video wbr xmp"
 	).split(" "),
 );
 
@@ -185,8 +185,10 @@ class HandlerIndex {
  */
 function attributeEnds(text: string): Int32Array {
 	const ends = new Int32Array(text.length + 1).fill(-1);
-	// Where the tag ends when the parser reaches the next position in each of these states.
-	let between = -1;
+	// Where the tag ends when the parser reaches the next position in each of its states.
+	let beforeName = -1;
+	let inName = -1;
+	let afterName = -1;
 	let beforeValue = -1;
 	let unquoted = -1;
 	let doubleQuoted = -1;
@@ -194,24 +196,38 @@ function attributeEnds(text: string): Int32Array {
 	for (let index = text.length - 1; index >= 0; index--) {
 		const char = text[index];
 		if (char === ">") {
-			between = index;
+			beforeName = index;
+			inName = index;
+			afterName = index;
 			beforeValue = index;
 			unquoted = index;
-		} else if (char === '"') {
-			beforeValue = doubleQuoted;
-			doubleQuoted = between;
-		} else if (char === "'") {
-			beforeValue = singleQuoted;
-			singleQuoted = between;
-		} else if (char === "=") {
-			between = beforeValue;
-			beforeValue = unquoted;
 		} else if (isHtmlSpace(char)) {
-			unquoted = between;
-		} else {
+			inName = afterName;
+			unquoted = beforeName;
+		} else if (char === "/") {
+			inName = beforeName;
+			afterName = beforeName;
 			beforeValue = unquoted;
+		} else if (char === "=") {
+			// Where a name is expected, an equals sign is the first character of that name.
+			beforeName = inName;
+			inName = beforeValue;
+			afterName = beforeValue;
+			beforeValue = unquoted;
+		} else {
+			if (char === '"') {
+				beforeValue = doubleQuoted;
+				doubleQuoted = beforeName;
+			} else if (char === "'") {
+				beforeValue = singleQuoted;
+				singleQuoted = beforeName;
+			} else {
+				beforeValue = unquoted;
+			}
+			beforeName = inName;
+			afterName = inName;
 		}
-		ends[index] = between;
+		ends[index] = beforeName;
 	}
 	return ends;
 }
@@ -309,14 +325,19 @@ function removeHtmlTags(text: string, report: (kind: RemovedKind) => void): stri
 			strictHandlers ??= new HandlerIndex(STRICT_HANDLER, text);
 			spacedHandlers ??= new HandlerIndex(SPACED_HANDLER, text);
 			if (!strictHandlers.empty || !spacedHandlers.empty) {
-				tagEnds ??= attributeEnds(text);
-				close = tagEnds[nameEnd] as number;
+				const plausibleName = VALID_TAG_NAME.test(rawName);
+				// Only a plausible tag is read past its first bracket: in code such as
+				// `i<n; s += ">"` the quotes belong to the code, and what follows must stay.
+				if (plausibleName) {
+					tagEnds ??= attributeEnds(text);
+					close = tagEnds[nameEnd] as number;
+				}
 				const limit = close === -1 ? text.length : close;
 				remove =
 					strictHandlers.within(open, limit) ||
-					(VALID_TAG_NAME.test(rawName) && spacedHandlers.within(open, limit));
+					(plausibleName && spacedHandlers.within(open, limit));
 			}
-			if (remove && close !== -1 && SAFE_AUTOLINK.test(text.slice(open, close + 1))) remove = false;
+			if (remove && gt !== -1 && SAFE_AUTOLINK.test(text.slice(open, gt + 1))) remove = false;
 		}
 		if (remove) {
 			const end = close === -1 ? text.length : close + 1;
@@ -509,7 +530,8 @@ function inlineLinkEnd(text: string, destinationStart: number, titles: TitleClos
 // Links: rules
 // ---------------------------------------------------------------------------------------------
 
-const AUTOLINK_END = /[<>\s]/;
+/** What ends an autolink in Markdown: ASCII blanks only, so other Unicode spaces hide nothing. */
+const AUTOLINK_END = /[<> \t\n\f\r]/;
 
 /** `<scheme:…>` with an executable scheme; safe autolinks are kept (and spared by the tag rule). */
 function removeExecutableAutolinks(text: string, report: (kind: RemovedKind) => void): string {
@@ -712,17 +734,26 @@ function describeIssues(error: z.ZodError): string[] {
 	});
 }
 
+const SCRIPT_URL = /^(javascript|vbscript):(.*)$/i;
+/** A `data:` URL: an optional media type and parameters, then the comma before the content. */
+const DATA_URL = /^data:(?:[\w.+-]+\/[\w.+-]+)?(?:;[^,]*)?,/i;
+/** Text after the scheme that could run: all ASCII, or with a call, assignment or escape in it. */
+const RUNNABLE = /^[\x21-\x7e]+$|[(`=%[]/;
+
 /**
  * The kind of a value that is an executable URL and nothing else, so a UI could use it as a link
- * as it stands. Text with a space inside is a title or a sentence (`JavaScript: The Good Parts`),
- * and a `data:` URL always has a comma; both are judged as text only. A field that holds a URL
- * should also restrict the protocol in its schema, which is the only complete check.
+ * as it stands. It is read as a URL parser reads it: ASCII only, without tabs and line breaks. A
+ * value with a space inside, or a scheme word followed by plain Japanese, is a title or a sentence
+ * (`JavaScript: The Good Parts`, `JavaScript:入門`). A field that holds a URL should also restrict
+ * the protocol in its schema, which is the only complete check.
  */
 function executableUrlKind(input: string): RemovedKind | undefined {
 	const url = input.trim().replace(/[\t\n\r]/g, "");
 	if (/\s/.test(url)) return undefined;
-	const kind = schemeKindAt(url, 0);
-	return kind === "data-link" && !url.includes(",") ? undefined : kind;
+	if (DATA_URL.test(url)) return "data-link";
+	const [, scheme, code] = SCRIPT_URL.exec(url) ?? [];
+	if (scheme === undefined || code === undefined || !RUNNABLE.test(code)) return undefined;
+	return EXECUTABLE_SCHEMES.get(scheme.toLowerCase());
 }
 
 function sanitizeValue(
@@ -731,14 +762,13 @@ function sanitizeValue(
 	report: (kind: RemovedKind) => void,
 ): unknown {
 	if (typeof input === "string") {
-		const urlKind = executableUrlKind(input);
-		if (urlKind !== undefined) {
-			report(urlKind);
-			return "";
-		}
 		const result = sanitizeText(input);
 		for (const kind of result.removed) report(kind);
-		return result.value;
+		// Checked last, because removing a tag can leave a bare URL behind.
+		const urlKind = executableUrlKind(result.value);
+		if (urlKind === undefined) return result.value;
+		report(urlKind);
+		return "";
 	}
 	if (typeof input !== "object" || input === null) return input;
 	if (depth >= MAX_DEPTH) {
