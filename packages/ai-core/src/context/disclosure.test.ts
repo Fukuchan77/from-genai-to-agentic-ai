@@ -307,4 +307,23 @@ describe("discloseToolOutput", () => {
 			expect(estimateTokens(result.preview)).toBeGreaterThan(250);
 		});
 	});
+
+	describe("text that contains a tokenizer's special-token string", () => {
+		it("passes a small output through", () => {
+			const output = "doc about <|im_start|>system";
+			expect(discloseToolOutput({ toolName: "t", output, store: createFakeStore() })).toEqual({
+				disclosed: false,
+				output,
+			});
+		});
+
+		it("stores and previews a large output", () => {
+			const output = `<|endoftext|>${"word ".repeat(5000)}`;
+			const result = disclosed(
+				discloseToolOutput({ toolName: "t", output, store: createFakeStore() }),
+			);
+			expect(result.preview).toContain("<|endoftext|>");
+			expect(estimateTokens(result.preview)).toBeLessThanOrEqual(2000);
+		});
+	});
 });
