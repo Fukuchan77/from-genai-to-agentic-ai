@@ -1,3 +1,4 @@
+import type { ProviderMetadata, UIMessageChunk } from "ai";
 import type { z } from "zod";
 import { PlatformError } from "../errors";
 
@@ -232,8 +233,39 @@ function attributeEnds(text: string): Int32Array {
 	return ends;
 }
 
+/** Where the name of the tag that starts at `nameStart` ends. */
+function tagNameEnd(text: string, nameStart: number): number {
+	// `<` ends a name too (a browser would not): `<a<a` then reads as the known tag `<a`.
+	const nameLimit = Math.min(text.length, nameStart + MAX_TAG_NAME);
+	let nameEnd = nameStart;
+	while (
+		nameEnd < nameLimit &&
+		!isHtmlSpace(text[nameEnd]) &&
+		!"/><".includes(text[nameEnd] ?? "")
+	) {
+		nameEnd++;
+	}
+	return nameEnd;
+}
+
+/**
+ * Whether an opening tag with this name goes whatever its attributes: a known element, unless it is
+ * a bare type-like name (`<Map<K, V>>`, `<A>`) that does not change how the rest is parsed.
+ */
+function isCertainElement(rawName: string, terminator: string | undefined): boolean {
+	const name = rawName.toLowerCase();
+	const bareTypeName =
+		!ALWAYS_REMOVED_ELEMENTS.has(name) &&
+		(terminator === ">" || terminator === "<") &&
+		/^[A-Z]/.test(rawName) &&
+		(rawName.length === 1 || /[a-z]/.test(rawName));
+	return ALWAYS_REMOVED_ELEMENTS.has(name) || (KNOWN_ELEMENTS.has(name) && !bareTypeName);
+}
+
 const SCRIPT_OPEN = /<script(?=[\t\n\f\r />]|$)/gi;
 const SCRIPT_CLOSE = /<\/script(?=[\t\n\f\r />]|$)/gi;
+/** A closing script tag with something after its name: at the end of the text it may still grow. */
+const SEEN_SCRIPT_CLOSE = /<\/script(?=[\t\n\f\r />])/gi;
 
 /** Removes `<script …>…</script>` together with its content. */
 function removeScriptElements(text: string, report: (kind: RemovedKind) => void): string {
@@ -293,30 +325,12 @@ function removeHtmlTags(text: string, report: (kind: RemovedKind) => void): stri
 		let rawName = "";
 		let nameEnd = nameStart;
 		if (!declaration) {
-			// `<` ends a name too (a browser would not): `<a<a` then reads as the known tag `<a`.
-			const nameLimit = Math.min(text.length, nameStart + MAX_TAG_NAME);
-			while (
-				nameEnd < nameLimit &&
-				!isHtmlSpace(text[nameEnd]) &&
-				!"/><".includes(text[nameEnd] ?? "")
-			) {
-				nameEnd++;
-			}
+			nameEnd = tagNameEnd(text, nameStart);
 			rawName = text.slice(nameStart, nameEnd);
 		}
 		const name = rawName.toLowerCase();
 		const kind: RemovedKind = name === "script" ? "script" : "html-tag";
-		const terminator = text[nameEnd];
-		const bareTypeName =
-			!ALWAYS_REMOVED_ELEMENTS.has(name) &&
-			(terminator === ">" || terminator === "<") &&
-			/^[A-Z]/.test(rawName) &&
-			(rawName.length === 1 || /[a-z]/.test(rawName));
-		const certain =
-			declaration ||
-			closing ||
-			ALWAYS_REMOVED_ELEMENTS.has(name) ||
-			(KNOWN_ELEMENTS.has(name) && !bareTypeName);
+		const certain = declaration || closing || isCertainElement(rawName, text[nameEnd]);
 
 		if (gt !== -1 && gt <= open) gt = text.indexOf(">", open + 1);
 		let close = gt;
@@ -422,23 +436,52 @@ function readReference(text: string, position: number): Reference {
  * characters is treated as executable: no honest link looks like that.
  */
 function schemeKindAt(text: string, start: number): RemovedKind | undefined {
+	return scanScheme(text, start).kind;
+}
+
+/** The longest character reference: `&#x`, 16 digits and `;`. */
+const MAX_REFERENCE_LENGTH = 24;
+
+interface SchemeScan {
+	readonly kind: RemovedKind | undefined;
+	/**
+	 * False when the text ends before the scheme is settled: more characters could still spell an
+	 * executable one (`java`, a half character reference, an escape cut off, half a surrogate pair).
+	 */
+	readonly decided: boolean;
+}
+
+const UNDECIDED: SchemeScan = { kind: undefined, decided: false };
+
+/** `schemeKindAt`, and whether the text read so far settles the answer. */
+function scanScheme(text: string, start: number): SchemeScan {
 	const limit = start + MAX_PROBE;
 	let position = start;
 	let scheme = "";
 	let angle = false;
 	while (position < text.length) {
-		if (position >= limit) return "javascript-link";
+		if (position >= limit) return { kind: "javascript-link", decided: true };
 		let decoded: string;
 		const char = text[position] as string;
+		if (char === "\\" && position + 1 >= text.length) return UNDECIDED;
+		if (
+			char === "&" &&
+			text.length - position < MAX_REFERENCE_LENGTH &&
+			!text.includes(";", position)
+		) {
+			return UNDECIDED;
+		}
 		if (char === "\\" && /^[!-/:-@[-`{-~]$/.test(text[position + 1] ?? "")) {
 			decoded = text[position + 1] as string;
 			position += 2;
 		} else if (char === "&") {
 			const reference = readReference(text, position);
-			if (reference === "overflow") return "javascript-link";
+			if (reference === "overflow") return { kind: "javascript-link", decided: true };
 			decoded = reference === undefined ? "&" : reference.value;
 			position = reference === undefined ? position + 1 : reference.next;
 		} else {
+			const code = text.charCodeAt(position);
+			if (code >= 0xd800 && code <= 0xdbff && position + 1 >= text.length) return UNDECIDED;
 			decoded = String.fromCodePoint(text.codePointAt(position) as number);
 			position += decoded.length;
 		}
@@ -448,13 +491,15 @@ function schemeKindAt(text: string, start: number): RemovedKind | undefined {
 				angle = true;
 				continue;
 			}
-			if (folded === ":") return EXECUTABLE_SCHEMES.get(scheme.toLowerCase());
-			if (!isAsciiLetter(folded)) return undefined;
+			if (folded === ":") {
+				return { kind: EXECUTABLE_SCHEMES.get(scheme.toLowerCase()), decided: true };
+			}
+			if (!isAsciiLetter(folded)) return { kind: undefined, decided: true };
 			scheme += folded;
-			if (scheme.length > MAX_SCHEME_LENGTH) return undefined;
+			if (scheme.length > MAX_SCHEME_LENGTH) return { kind: undefined, decided: true };
 		}
 	}
-	return undefined;
+	return UNDECIDED;
 }
 
 /** End of the destination token that starts at `start` (after any blanks): `<…>` or raw. */
@@ -513,17 +558,37 @@ class TitleCloser {
 	}
 }
 
-/** End of an inline link's `(destination "title")` part, closing parenthesis included if present. */
-function inlineLinkEnd(text: string, destinationStart: number, titles: TitleCloser): number {
+/**
+ * Where an inline link's `(destination "title")` part ends, whether its closing parenthesis was
+ * found, and whether that end is final: more text after the part cannot move it. Without a closing
+ * parenthesis the part ends with the destination.
+ */
+function inlineLinkExtent(
+	text: string,
+	destinationStart: number,
+	titles: TitleCloser,
+): { readonly end: number; readonly closed: boolean; readonly final: boolean } {
 	const destination = destinationEnd(text, destinationStart);
 	let cursor = skipBlank(text, destination);
+	let reachedEnd = cursor >= text.length;
 	const opener = text[cursor];
 	if (opener === '"' || opener === "'" || opener === "(") {
 		const scan = titles.after(opener === "(" ? ")" : opener, cursor + 1);
-		if (scan < text.length) cursor = skipBlank(text, scan + 1);
-		else cursor = destination;
+		if (scan < text.length) {
+			cursor = skipBlank(text, scan + 1);
+			reachedEnd = cursor >= text.length;
+		} else {
+			cursor = destination;
+			reachedEnd = true;
+		}
 	}
-	return text[cursor] === ")" ? cursor + 1 : destination;
+	const closed = text[cursor] === ")";
+	return { end: closed ? cursor + 1 : destination, closed, final: closed || !reachedEnd };
+}
+
+/** End of an inline link's `(destination "title")` part, closing parenthesis included if present. */
+function inlineLinkEnd(text: string, destinationStart: number, titles: TitleCloser): number {
+	return inlineLinkExtent(text, destinationStart, titles).end;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -707,6 +772,477 @@ export function sanitizeText(text: string): SanitizeResult<string> {
  */
 export function inspectText(text: string): readonly RemovedKind[] {
 	return sanitizeText(text).removed;
+}
+
+// ---------------------------------------------------------------------------------------------
+// UI message stream
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Text is sent when a line break arrives, when this many characters have come in since the last
+ * time, and when its part ends. It is also the most a part ever holds back: see `neutralize`.
+ */
+const STREAM_LIMIT = 512;
+
+/** What follows a line start in Markdown before a definition: blockquote, list and number marks. */
+const CONTAINER_CHAR = /[ \t>*+\-.)0-9\uFEFF]/;
+const PLAIN_CHAR = /[^ \t>*+\-.)0-9\uFEFF\n\r\u2028\u2029]/;
+const LINE_BREAK = /[\n\r\u2028\u2029]/;
+const LINE_BREAK_CHARS = new Set(["\n", "\r", "\u2028", "\u2029"]);
+const FOOTNOTE_LABEL_AT = /\[\^(?:\\\S|[^[\]\\\s])+\]:/y;
+
+/**
+ * Where, in `text`, the earliest construct starts whose fate the next characters can still change:
+ * a tag whose `>` has not come, a `]` or `](` whose destination is not read to its scheme, a
+ * definition whose destination is missing or unfinished, an unclosed `[` that opens a line, half a
+ * surrogate pair. Everything before that index can be sent: no continuation can turn it, or the
+ * text around it, into something the rules above would remove. Returns `text.length` when nothing
+ * is open. The text is read as it stands (it may still hold constructs the rules would remove) and
+ * in one pass per kind of construct.
+ */
+function unresolvedStart(text: string): number {
+	let hold = text.length;
+	const last = text.charCodeAt(text.length - 1);
+	if (last >= 0xd800 && last <= 0xdbff) hold = text.length - 1;
+	hold = Math.min(hold, unresolvedTag(text, hold));
+	hold = Math.min(hold, unresolvedLink(text));
+	return Math.min(hold, unresolvedDefinition(text));
+}
+
+/**
+ * The first `<` that may start a tag but whose end is not in the text yet. A tag the rules remove
+ * whatever its attributes ends at the first `>`; any other tag ends at the first `>` outside
+ * quotes, because the handler that makes it removable can sit behind a quoted `>`.
+ */
+function unresolvedTag(text: string, limit: number): number {
+	const lastGt = text.lastIndexOf(">");
+	let tagEnds: Int32Array | undefined;
+	// Where the first closing script tag after the last opening one that asked is.
+	let closerAt = -1;
+	for (
+		let open = text.indexOf("<");
+		open !== -1 && open < limit;
+		open = text.indexOf("<", open + 1)
+	) {
+		const after = text[open + 1];
+		if (after === undefined) return open;
+		const declaration = after === "!" || after === "?";
+		const nameStart = after === "/" ? open + 2 : open + 1;
+		let nameEnd = nameStart;
+		let rawName = "";
+		if (!declaration) {
+			const first = text[nameStart];
+			if (first === undefined) return open;
+			if (!isAsciiLetter(first)) continue;
+			nameEnd = tagNameEnd(text, nameStart);
+			// The name may go on in the next characters.
+			if (nameEnd === text.length) return open;
+			rawName = text.slice(nameStart, nameEnd);
+		}
+		const certain = declaration || after === "/" || isCertainElement(rawName, text[nameEnd]);
+		let closed: boolean;
+		if (certain || !VALID_TAG_NAME.test(rawName)) {
+			closed = lastGt > open;
+		} else {
+			tagEnds ??= attributeEnds(text);
+			closed = tagEnds[nameEnd] !== -1;
+		}
+		if (!closed) return open;
+		// A script element goes with its content: until its closing tag is in, the content is open too.
+		if (rawName.toLowerCase() === "script" && after !== "/") {
+			if (closerAt < open) {
+				SEEN_SCRIPT_CLOSE.lastIndex = open;
+				closerAt = SEEN_SCRIPT_CLOSE.exec(text)?.index ?? Number.POSITIVE_INFINITY;
+			}
+			if (!(lastGt > closerAt)) return open;
+		}
+	}
+	return limit;
+}
+
+/** `[label](destination)` links: the earliest `[` (or `]`) of one that is not settled yet. */
+function unresolvedLink(text: string): number {
+	const openers: number[] = [];
+	// Whether the line holds nothing but container marks before each opener: a definition can start.
+	const startsLine: boolean[] = [];
+	const titles = new TitleCloser(text);
+	let hold = text.length;
+	let containersOnly = true;
+	let lineBlank = true;
+	// No label spans a blank line, so openers before the last one cannot start a definition.
+	let barrier = -1;
+	let cursor = 0;
+	while (cursor < text.length) {
+		const char = text[cursor] as string;
+		if (LINE_BREAK_CHARS.has(char)) {
+			if (char === "\n" && lineBlank) barrier = cursor;
+			containersOnly = true;
+			lineBlank = true;
+			cursor++;
+			continue;
+		}
+		if (!(char === " " || char === "\t" || char === ">" || char === "\r")) lineBlank = false;
+		if (char === "\\") {
+			containersOnly = false;
+			cursor += LINE_BREAK_CHARS.has(text[cursor + 1] ?? "") ? 1 : 2;
+			continue;
+		}
+		if (char === "[") {
+			// A footnote label counts as a container: `[^1]: [a]: …` is a definition behind it.
+			if (containersOnly && text[cursor + 1] === "^") {
+				FOOTNOTE_LABEL_AT.lastIndex = cursor;
+				const footnote = FOOTNOTE_LABEL_AT.exec(text);
+				if (footnote !== null) {
+					cursor += footnote[0].length;
+					continue;
+				}
+			}
+			openers.push(cursor);
+			startsLine.push(containersOnly);
+			containersOnly = false;
+		} else if (char === "]") {
+			containersOnly = false;
+			const opener = openers.pop();
+			startsLine.pop();
+			const from = opener === undefined ? cursor : text[opener - 1] === "!" ? opener - 1 : opener;
+			const next = text[cursor + 1];
+			if (next === undefined) {
+				hold = from;
+				break;
+			}
+			if (next === "(") {
+				const scan = scanScheme(text, skipBlank(text, cursor + 2));
+				if (!scan.decided) {
+					hold = from;
+					break;
+				}
+				if (scan.kind !== undefined) {
+					const extent = inlineLinkExtent(text, cursor + 2, titles);
+					// An executable link is removed up to its `)`; until then, more text can extend it.
+					if (!extent.final) {
+						hold = from;
+						break;
+					}
+					cursor = extent.end;
+					continue;
+				}
+			}
+		} else if (containersOnly && !CONTAINER_CHAR.test(char)) {
+			containersOnly = false;
+		}
+		cursor++;
+	}
+	for (let index = 0; index < openers.length; index++) {
+		const opener = openers[index] as number;
+		if (startsLine[index] && opener > barrier) return Math.min(hold, opener);
+	}
+	return hold;
+}
+
+/** The first `[label]:` whose destination is missing, unfinished, or executable and unfinished. */
+function unresolvedDefinition(text: string): number {
+	let hold = text.length;
+	REFERENCE_DEFINITION.lastIndex = 0;
+	for (
+		let match = REFERENCE_DEFINITION.exec(text);
+		match !== null;
+		match = REFERENCE_DEFINITION.exec(text)
+	) {
+		const start = match.index + match[0].length;
+		const scan = scanScheme(text, start);
+		if (!scan.decided) {
+			hold = match.index;
+			break;
+		}
+		if (scan.kind === undefined) {
+			REFERENCE_DEFINITION.lastIndex = match.index + 1;
+			continue;
+		}
+		// An executable definition is removed to the end of its line.
+		LINE_END.lastIndex = destinationEnd(text, start);
+		const lineEnd = LINE_END.exec(text);
+		if (lineEnd === null) {
+			hold = match.index;
+			break;
+		}
+		REFERENCE_DEFINITION.lastIndex = Math.max(lineEnd.index, match.index + 1);
+	}
+	REFERENCE_DEFINITION.lastIndex = 0;
+	return hold;
+}
+
+const NEUTRAL_ENTITY: Readonly<Record<string, string>> = {
+	"<": "&lt;",
+	"[": "&#91;",
+	"]": "&#93;",
+};
+
+/**
+ * What to send when an unfinished construct has outgrown `STREAM_LIMIT`. Holding more would let a
+ * long prefix grow without bound, and sending it as it is would let the rest finish a tag or link
+ * that the text sent already contains. Every character a construct needs to start is turned into
+ * its character reference: `<` for tags and autolinks, `[` for definitions, and `]` for links
+ * (including a `](` cut in two). Markdown renders the references as the characters, and nothing in
+ * the text sent can start a construct with the text that follows. The cost is that a very long
+ * stretch of code after an unclosed `<` or `[` shows these references.
+ */
+function neutralize(text: string): string {
+	return text.replace(/[<[\]]/g, (char) => NEUTRAL_ENTITY[char] as string);
+}
+
+const TAG_RULES = SANITIZE_RULES.filter(
+	(rule) => rule.id === "script-element" || rule.id === "html-tag",
+);
+
+/** Applies the script and tag rules until they change nothing (bounded like `sanitizeText`). */
+function stripTags(text: string): string {
+	let current = text;
+	for (let pass = 0; pass < MAX_PASSES; pass++) {
+		let next = current;
+		for (const rule of TAG_RULES) next = rule.apply(next, () => undefined);
+		if (next === current) return current;
+		current = next;
+	}
+	return current;
+}
+
+/**
+ * One text or reasoning part being sanitized. `held` is the end of what was settled last time, kept
+ * because it may still change; `fresh` is what has come in since.
+ */
+class PartBuffer {
+	held = "";
+	fresh = "";
+	/** Whether the line the sent text ends on has something other than container marks before it. */
+	plainBefore = false;
+	metadata: ProviderMetadata | undefined;
+	readonly type: "text-delta" | "reasoning-delta";
+	readonly id: string;
+
+	constructor(type: "text-delta" | "reasoning-delta", id: string) {
+		this.type = type;
+		this.id = id;
+	}
+
+	/**
+	 * The text that is safe to send, given what has come in. A definition at the start of a line is
+	 * only one when nothing but container marks precedes it on the line, so a marker that stands
+	 * for a plain prefix already sent is put in front of the text read.
+	 */
+	settle(final: boolean): string {
+		const input = this.held + this.fresh;
+		this.fresh = "";
+		const context = this.plainBefore ? "x" : "";
+		const clean = (text: string): string => {
+			const value = sanitizeText(context + text).value;
+			return value.startsWith(context) ? value.slice(context.length) : value;
+		};
+		const indexIn = (text: string): number =>
+			Math.max(0, unresolvedStart(context + text) - context.length);
+		let send: string;
+		if (final) {
+			send = clean(input);
+			this.held = "";
+		} else {
+			// Removing a tag can assemble a link or definition (`[x](java<b>script:`), so tags go first
+			// and the unfinished links are looked for in what is left. What a cut-off tag would swallow
+			// stays out of that pass. Removal can also leave an unfinished construct behind, so the
+			// cleaned text is judged once more.
+			const tagHold = indexIn(input);
+			const text = stripTags(input.slice(0, tagHold)) + input.slice(tagHold);
+			const rawHold = indexIn(text);
+			const cleaned = clean(text.slice(0, rawHold));
+			const hold = indexIn(cleaned);
+			send = cleaned.slice(0, hold);
+			this.held = cleaned.slice(hold) + text.slice(rawHold);
+			if (this.held.length >= STREAM_LIMIT) {
+				send += neutralize(this.held);
+				this.held = "";
+			}
+		}
+		if (send !== "") this.plainBefore = this.endsInPlainLine(send);
+		return send;
+	}
+
+	private endsInPlainLine(sent: string): boolean {
+		let lineStart = 0;
+		for (let index = sent.length - 1; index >= 0; index--) {
+			if (LINE_BREAK_CHARS.has(sent[index] as string)) {
+				lineStart = index + 1;
+				break;
+			}
+		}
+		const plain = PLAIN_CHAR.test(sent.slice(lineStart));
+		return plain || (lineStart === 0 && this.plainBefore);
+	}
+
+	/** Whether the text is due to be settled, given the delta that just arrived. */
+	due(delta: string): boolean {
+		if (this.fresh.length >= STREAM_LIMIT) return true;
+		if (!LINE_BREAK.test(delta)) return false;
+		// Settling reads everything held again. While a construct is held, nothing after it can be
+		// sent anyway, so wait until the new text is a quarter of what is held: each character then
+		// pays for a bounded number of reads, and many short lines stay linear.
+		return this.fresh.length >= this.held.length >> 2;
+	}
+}
+
+/** Chunks after which no text part continues: whatever a part holds is sent before them. */
+const ENDING_CHUNKS: ReadonlySet<string> = new Set([
+	"finish",
+	"finish-step",
+	"abort",
+	"reset-step",
+]);
+const TEXT_DELTA_KINDS: Readonly<Record<string, PartBuffer["type"] | undefined>> = {
+	"text-start": "text-delta",
+	"text-delta": "text-delta",
+	"text-end": "text-delta",
+	"reasoning-start": "reasoning-delta",
+	"reasoning-delta": "reasoning-delta",
+	"reasoning-end": "reasoning-delta",
+};
+
+class UIStreamSanitizer<CHUNK extends UIMessageChunk> {
+	private readonly parts = new Map<string, PartBuffer>();
+
+	/** Handles one chunk of the source and appends what to send to `out`. */
+	push(chunk: CHUNK, out: CHUNK[]): void {
+		const type = (chunk as { type?: unknown } | null)?.type;
+		const deltaType = typeof type === "string" ? TEXT_DELTA_KINDS[type] : undefined;
+		if (typeof type !== "string" || deltaType === undefined) {
+			this.passThrough(chunk, type, out);
+			return;
+		}
+		const id = (chunk as unknown as { id: string }).id;
+		const key = `${deltaType}:${id}`;
+		if (type.endsWith("-start")) {
+			const previous = this.parts.get(key);
+			if (previous !== undefined) this.send(previous, true, out);
+			this.parts.set(key, new PartBuffer(deltaType, id));
+			out.push(chunk);
+		} else if (type.endsWith("-delta")) {
+			const { delta, providerMetadata } = chunk as unknown as {
+				delta: unknown;
+				providerMetadata?: ProviderMetadata;
+			};
+			if (typeof delta !== "string") return;
+			let part = this.parts.get(key);
+			if (part === undefined) {
+				part = new PartBuffer(deltaType, id);
+				this.parts.set(key, part);
+			}
+			part.fresh += delta;
+			if (providerMetadata !== undefined) part.metadata = providerMetadata;
+			if (part.due(delta)) this.send(part, false, out);
+		} else {
+			const part = this.parts.get(key);
+			if (part !== undefined) {
+				this.send(part, true, out);
+				this.parts.delete(key);
+			}
+			out.push(chunk);
+		}
+	}
+
+	/** The source ended or failed: everything still buffered is sanitized and sent. */
+	finish(out: CHUNK[]): void {
+		for (const part of this.parts.values()) this.send(part, true, out);
+		this.parts.clear();
+	}
+
+	private passThrough(chunk: CHUNK, type: unknown, out: CHUNK[]): void {
+		const ending = typeof type === "string" && ENDING_CHUNKS.has(type);
+		for (const part of this.parts.values()) {
+			if (ending) this.send(part, true, out);
+			else if (part.fresh !== "") this.send(part, false, out);
+		}
+		out.push(chunk);
+	}
+
+	private send(part: PartBuffer, final: boolean, out: CHUNK[]): void {
+		const delta = part.settle(final);
+		if (delta === "" && !(final && part.metadata !== undefined)) return;
+		const sent: Record<string, unknown> = { type: part.type, id: part.id, delta };
+		if (part.metadata !== undefined) sent.providerMetadata = part.metadata;
+		part.metadata = undefined;
+		out.push(sent as unknown as CHUNK);
+	}
+}
+
+/**
+ * Sanitizes the text of a UI message stream while it streams. Text and reasoning deltas are
+ * gathered per part and sent through `sanitizeText` when a line break arrives, when 512 characters
+ * have come in, when the part ends, and before any other chunk; every other chunk passes through
+ * as it is, in order. Whatever is cut off at one of those points and could still become something
+ * `sanitizeText` removes (`<scr`, `[x](java`, a tag with a line break inside, a definition waiting
+ * for its destination) is held back to the next time, so the text sent never contains a construct
+ * the whole text would have lost. A construct unfinished past 512 characters is sent with its
+ * markup characters turned into character references (see `neutralize`), so memory stays bounded.
+ *
+ * A script element whose closing tag arrives after a flush loses its tags but not its content:
+ * the text between is sent as plain text, which cannot run.
+ *
+ * When the source ends or fails, what is buffered is sanitized and sent first; then the stream
+ * ends or fails with the source's error. Cancelling the result cancels the source.
+ */
+export function createSanitizingUIStream<CHUNK extends UIMessageChunk>(
+	stream: ReadableStream<CHUNK>,
+): ReadableStream<CHUNK> {
+	const reader = stream.getReader();
+	const sanitizer = new UIStreamSanitizer<CHUNK>();
+	let cancelled = false;
+	let finished = false;
+	let failure: { readonly error: unknown } | undefined;
+	return new ReadableStream<CHUNK>({
+		async pull(controller) {
+			while (!cancelled) {
+				if (failure !== undefined) {
+					controller.error(failure.error);
+					return;
+				}
+				if (finished) {
+					controller.close();
+					return;
+				}
+				const out: CHUNK[] = [];
+				let result: ReadableStreamReadResult<CHUNK>;
+				try {
+					result = await reader.read();
+				} catch (error) {
+					failure = { error };
+					try {
+						sanitizer.finish(out);
+					} catch {
+						out.length = 0;
+					}
+					for (const chunk of out) controller.enqueue(chunk);
+					if (out.length > 0) return;
+					continue;
+				}
+				if (cancelled) return;
+				try {
+					if (result.done) {
+						finished = true;
+						sanitizer.finish(out);
+					} else {
+						sanitizer.push(result.value, out);
+					}
+				} catch (error) {
+					// Nothing unsanitized is sent: stop the source and fail.
+					failure = { error };
+					reader.cancel(error).catch(() => undefined);
+					out.length = 0;
+				}
+				for (const chunk of out) controller.enqueue(chunk);
+				if (out.length > 0) return;
+			}
+		},
+		cancel(reason) {
+			cancelled = true;
+			return reader.cancel(reason);
+		},
+	});
 }
 
 // ---------------------------------------------------------------------------------------------
