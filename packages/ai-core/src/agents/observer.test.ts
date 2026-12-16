@@ -60,7 +60,7 @@ describe("createExternalContentLog", () => {
 		]);
 	});
 
-	it("accepts every kind of the vocabulary, including the ones added for 004", () => {
+	it("accepts every kind of the vocabulary", () => {
 		const log = createExternalContentLog();
 		for (const kind of EXTERNAL_CONTENT_KINDS) log.record({ kind, source: `s:${kind}` });
 		expect(log.entries().map((entry) => entry.kind)).toEqual([...EXTERNAL_CONTENT_KINDS]);
