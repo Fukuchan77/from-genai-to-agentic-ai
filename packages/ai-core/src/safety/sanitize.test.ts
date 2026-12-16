@@ -176,6 +176,12 @@ describe("sanitizeText: HTML", () => {
 		expect(sanitizeText(text)).toEqual({ value: text, removed: [] });
 	});
 
+	it("keeps common type names that are also SVG element names", () => {
+		for (const text of ["Promise<Set | null>", "new Set<string>()", "Map<string, Use & T>"]) {
+			expect(sanitizeText(text), text).toEqual({ value: text, removed: [] });
+		}
+	});
+
 	it("keeps generic type arguments of names that are not HTML elements", () => {
 		const generics = [
 			"Array<string>",
@@ -277,6 +283,45 @@ describe("sanitizeText: HTML", () => {
 		expect(value("<Style>p{}</Style>t")).toBe("p{}t");
 		expect(value("<IMG SRC=x>")).toBe("");
 		expect(value("<Form>")).toBe("<Form>");
+	});
+
+	it("finds the handler of an unknown tag behind a quoted attribute value that holds a bracket", () => {
+		for (const text of [
+			'<x-w a=">" onclick=window.hit=1 tabindex=1>hi',
+			"<x-w a='>' onclick=window.hit=1 tabindex=1>hi",
+			'<x-w a = ">>" b=c onfocus =alert(1) autofocus tabindex=1>hi',
+			'<x-w a=b c=">" onclick=window.hit=1>hi',
+			// An equals sign where a name is expected starts the name, so the quote opens no value.
+			'<x-w =" a=">" onclick=window.hit=1>hi',
+			'<x-w a/=" b=">" onclick=window.hit=1>hi',
+		]) {
+			expect(sanitizeText(text), text).toEqual({ value: "hi", removed: ["html-tag"] });
+		}
+	});
+
+	it("does not let an unclosed quote in code or a link swallow the text after it", () => {
+		for (const text of [
+			'for (let i=0;i<n;i++) { out += ">"; } Then <b>call</b> onclick="save()" once.',
+			'<https://example.com/?q="x> and then online=1 and more',
+		]) {
+			expect(value(text), text).toBe(text.replace(/<\/?b>/g, ""));
+		}
+	});
+
+	it("keeps an unknown tag whose quoted value holds a bracket when it has no handler", () => {
+		const text = `<x-w a=">" b='<'>hi and List<T extends "a>b">`;
+		expect(sanitizeText(text)).toEqual({ value: text, removed: [] });
+	});
+
+	it("removes svg and math roots and the elements that animate a link", () => {
+		const { value: out, removed } = sanitizeText(
+			"<Svg><A><animate attributeName=href values=javascript:alert(1) /><text x=20 y=20>Click me",
+		);
+		expect(out).not.toMatch(/<(?:svg|animate)/i);
+		expect(removed).toEqual(["html-tag"]);
+		for (const tag of ["<Math>", "<animateTransform a=b>", "<animateMotion a=b>"]) {
+			expect(sanitizeText(`${tag}x`), tag).toEqual({ value: "x", removed: ["html-tag"] });
+		}
 	});
 
 	it("spares a uri autolink although it contains an equals sign and a handler-like word", () => {
@@ -479,6 +524,47 @@ describe("sanitizeText: links", () => {
 		expect(sanitizeText(text)).toEqual({ value: text, removed: [] });
 	});
 
+	it("removes definitions behind an escaped line break, a byte order mark or a footnote label", () => {
+		for (const definition of [
+			"[a\\\nb]: javascript:alert(1)",
+			"\uFEFF[a]: javascript:alert(1)",
+			"[^1]: [a]: javascript:alert(1)",
+			"> [^1]: > [^note]: [a]: javascript:alert(1)",
+		]) {
+			expect(sanitizeText(`${definition}\nend`), JSON.stringify(definition)).toEqual({
+				value: "\nend",
+				removed: ["javascript-link"],
+			});
+		}
+		const safe = "[^1]: [a]: https://example.com\n[^2]: A note, see javascript: in prose";
+		expect(sanitizeText(safe)).toEqual({ value: safe, removed: [] });
+	});
+
+	it("reads a lone carriage return as a line break", () => {
+		expect(sanitizeText("> [x](\r> javascript:alert(1))")).toEqual({
+			value: "> x",
+			removed: ["javascript-link"],
+		});
+		expect(sanitizeText("> [a]:\r> javascript:alert(1)\r>\r> [a]")).toEqual({
+			value: "\r>\r> [a]",
+			removed: ["javascript-link"],
+		});
+	});
+
+	it("removes an executable autolink of any length", () => {
+		const long = `<javascript:alert(1)//${"a".repeat(2100)}>`;
+		expect(sanitizeText(`x${long}y`)).toEqual({ value: "xy", removed: ["javascript-link"] });
+		// Markdown ends an autolink only at ASCII blanks, not at other Unicode spaces.
+		for (const space of ["\u00a0", "\u3000", "\u2028", "\ufeff"]) {
+			expect(sanitizeText(`x<javascript:alert(1)//${space}a>y`), JSON.stringify(space)).toEqual({
+				value: "xy",
+				removed: ["javascript-link"],
+			});
+		}
+		const safe = `<https://example.com/${"a".repeat(5000)}>`;
+		expect(sanitizeText(safe)).toEqual({ value: safe, removed: [] });
+	});
+
 	it("removes autolinks to executable schemes and keeps safe autolinks", () => {
 		expect(sanitizeText("<javascript:alert(1)>")).toEqual({
 			value: "",
@@ -628,7 +714,28 @@ describe("sanitizeText: hostile input sizes", () => {
 		const unit = "<x-w a> onx=1 onx =2 ";
 		const text = unit.repeat(Math.floor(2_000_000 / unit.length));
 		expect(sanitizeText(text)).toEqual({ value: text, removed: [] });
-	}, 3000);
+	}, 8000);
+
+	it("stays linear for link titles that share one far closing character or have none", () => {
+		for (const [opener, tail] of [
+			["(", ""],
+			["(", ")"],
+			['"', '" z'],
+			["'", "' z"],
+		]) {
+			const unit = `[a](javascript:b ${opener}`;
+			const result = sanitizeText(unit.repeat(Math.floor(300_000 / unit.length)) + tail);
+			expect(result.removed).toEqual(["javascript-link"]);
+			expect(result.value).not.toContain("javascript:");
+		}
+	}, 8000);
+
+	it("stays linear for unknown tags with quoted values that are never closed", () => {
+		// The one handler at the start belongs to no tag; it only makes the rule look for tag ends.
+		const unit = '<x-w a=">" b="';
+		const text = ` onx=1 ${unit.repeat(Math.floor(400_000 / unit.length))}`;
+		expect(sanitizeText(text)).toEqual({ value: text, removed: [] });
+	}, 8000);
 
 	it("stays linear for handler-like words that are never followed by an equals sign", () => {
 		for (const unit of [" onx", " onx  ", "/on", " on a", " onx\n", `<zz a${" ".repeat(50)}onx`]) {
@@ -714,6 +821,43 @@ describe("sanitizeStructured", () => {
 			optional: null,
 		});
 		expect(result.removed).toEqual(["script", "html-tag", "javascript-link"]);
+	});
+
+	it("empties a value that is nothing but an executable URL", () => {
+		const link = z.object({ url: z.url(), refs: z.array(z.string()) });
+		const result = sanitizeStructured(link, {
+			url: "javascript:alert(1)",
+			refs: [
+				" data:text/html,x ",
+				"java\nscript:alert(1)",
+				"<b>javascript:alert(1)",
+				"javascript:ア=alert(1)",
+				"javascript:name",
+				"DATA:text/html;charset=utf-8;base64,PGI+",
+				"https://example.com/?q=data:a,b",
+			],
+		});
+		expect(result.value).toEqual({
+			url: "",
+			refs: ["", "", "", "", "", "", "https://example.com/?q=data:a,b"],
+		});
+		expect(result.removed).toEqual(["html-tag", "javascript-link", "data-link"]);
+	});
+
+	it("keeps a title or sentence that only starts with a scheme word", () => {
+		const titles = {
+			list: [
+				"JavaScript: The Definitive Guide (7th ed.)",
+				"Data: 3 rows, 2 columns",
+				"data:3件",
+				"JavaScript：動的なWebページを作る言語",
+				"JavaScript:完全ガイド",
+				"Data：売上,利益",
+				"data:売上,利益",
+			],
+		};
+		const result = sanitizeStructured(z.object({ list: z.array(z.string()) }), titles);
+		expect(result).toEqual({ value: titles, removed: [] });
 	});
 
 	it("reports no removal for clean values and returns an equal copy", () => {

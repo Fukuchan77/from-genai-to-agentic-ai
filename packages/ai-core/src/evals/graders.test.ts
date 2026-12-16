@@ -293,6 +293,28 @@ describe("gradeTrial", () => {
 		expect(grade.pass).toBe(true);
 	});
 
+	it.each(["error", "aborted", "timeout"] as const)(
+		"fails a trial whose run ended with %s, even when nothing else is wrong",
+		async (stopReason) => {
+			const trial = { ...trialOf(outcome({ status: "resolved" })), stopReason };
+			const idle = await gradeTrial(taskOf([], false), trial);
+			expect(idle).toMatchObject({ pass: false, runFailure: stopReason, overTrigger: false });
+			const acting = await gradeTrial(taskOf([resolvedGrader]), trial);
+			expect(acting).toMatchObject({ pass: false, runFailure: stopReason });
+			// The graders still ran, so the report shows what state the failed run left behind.
+			expect(acting.results.map((result) => result.pass)).toEqual([true]);
+		},
+	);
+
+	it.each(["completed", "step-limit", "token-budget"] as const)(
+		"judges a trial that stopped with %s by its graders",
+		async (stopReason) => {
+			const trial = { ...trialOf(outcome({ status: "resolved" })), stopReason };
+			const grade = await gradeTrial(taskOf([resolvedGrader]), trial);
+			expect(grade).toMatchObject({ pass: true, runFailure: undefined });
+		},
+	);
+
 	it("allows side effects when the task expects the agent to act", async () => {
 		const grade = await gradeTrial(
 			taskOf([resolvedGrader], true),

@@ -5,6 +5,7 @@ import {
 	readdir,
 	readFile,
 	realpath,
+	rename,
 	rm,
 	stat,
 	symlink,
@@ -13,9 +14,22 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlatformError } from "../errors";
 import { findRepositoryRoot, writeExport } from "./export";
+
+/** Runs between the checks and the create, where another process could change the path. */
+let beforeOpen: (() => Promise<void>) | undefined;
+vi.mock("node:fs/promises", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("node:fs/promises")>();
+	return {
+		...actual,
+		open: async (...args: Parameters<typeof actual.open>) => {
+			await beforeOpen?.();
+			return actual.open(...args);
+		},
+	};
+});
 
 const PAYLOAD = "payload-bytes-marker";
 const bytes = new TextEncoder().encode(PAYLOAD);
@@ -39,6 +53,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+	beforeOpen = undefined;
 	exportDir = join(sandbox, `out-${Math.random().toString(36).slice(2)}`);
 	await mkdir(exportDir);
 });
@@ -257,6 +272,38 @@ describe("writeExport: existing targets", () => {
 	it("reports a directory at the target as an existing entry", async () => {
 		await mkdir(join(exportDir, "a.bundle"));
 		await expectRefused({ exportDir, fileName: "a.bundle" }, "exists");
+	});
+});
+
+describe("writeExport: a directory changed after the checks", () => {
+	it("writes no bytes through a link that replaced the directory", async () => {
+		const elsewhere = join(exportDir, "..", `elsewhere-${Math.random().toString(36).slice(2)}`);
+		await mkdir(elsewhere);
+		beforeOpen = async () => {
+			await rename(exportDir, `${exportDir}-moved`);
+			await symlink(elsewhere, exportDir);
+		};
+		await expectRefused({ exportDir, fileName: "a.bundle" }, "symlink");
+		// The create itself cannot be undone safely, but the payload never reaches the other place.
+		for (const name of await readdir(elsewhere)) {
+			expect((await stat(join(elsewhere, name))).size).toBe(0);
+		}
+		expect(await readdir(`${exportDir}-moved`)).toEqual([]);
+	});
+
+	it("refuses when a parent directory was replaced by a link", async () => {
+		const parent = join(exportDir, "parent");
+		await mkdir(join(parent, "out"), { recursive: true });
+		const other = join(exportDir, "other");
+		await mkdir(join(other, "out"), { recursive: true });
+		beforeOpen = async () => {
+			await rename(parent, `${parent}-moved`);
+			await symlink(other, parent);
+		};
+		await expectRefused({ exportDir: join(parent, "out"), fileName: "a.bundle" }, "symlink");
+		for (const name of await readdir(join(other, "out"))) {
+			expect((await stat(join(other, "out", name))).size).toBe(0);
+		}
 	});
 });
 

@@ -510,4 +510,9 @@ describe("estimateMessagesTokens", () => {
 			expect(estimateMessagesTokens(messages)).toBe(estimateTokens(longText));
 		});
 	});
+
+	it("counts a special-token string in a message or tool result as ordinary text", () => {
+		const text = "what is <|endoftext|>?";
+		expect(estimateMessagesTokens([{ role: "user", content: text }])).toBe(estimateTokens(text));
+	});
 });

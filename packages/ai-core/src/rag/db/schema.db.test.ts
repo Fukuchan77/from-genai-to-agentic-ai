@@ -922,6 +922,13 @@ describe("agent memory tables (0004_agent_memory.sql)", () => {
 				/USING hnsw \(embedding vector_cosine_ops\)/,
 			);
 		});
+
+		it("creates an index on scope, so a recall can filter before it ranks", async () => {
+			const [index] = await rows<{ indexdef: string }>(
+				sql`SELECT indexdef FROM pg_indexes WHERE indexname = 'agent_memories_scope'`,
+			);
+			expect(index?.indexdef).toMatch(/USING btree \(scope\)/);
+		});
 	});
 });
 

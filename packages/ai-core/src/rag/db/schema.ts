@@ -169,6 +169,8 @@ export const agentMemories = pgTable(
 	(table) => [
 		check("agent_memories_body_check", sql`char_length(${table.body}) <= 2000`),
 		index("agent_memories_embedding_hnsw").using("hnsw", table.embedding.op("vector_cosine_ops")),
+		// Lets a recall filter by scope before it ranks; the HNSW scan filters only afterwards.
+		index("agent_memories_scope").on(table.scope),
 	],
 );
 

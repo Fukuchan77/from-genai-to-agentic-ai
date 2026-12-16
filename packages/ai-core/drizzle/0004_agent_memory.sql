@@ -26,3 +26,7 @@ CREATE TABLE agent_memories (
 );
 --> statement-breakpoint
 CREATE INDEX agent_memories_embedding_hnsw ON agent_memories USING hnsw (embedding vector_cosine_ops);
+--> statement-breakpoint
+-- The HNSW scan takes the nearest rows of every scope and filters afterwards, so a scope whose
+-- rows are not among them would recall nothing. This index lets a query filter by scope first.
+CREATE INDEX agent_memories_scope ON agent_memories (scope);

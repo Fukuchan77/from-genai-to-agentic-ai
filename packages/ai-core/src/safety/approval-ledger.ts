@@ -31,13 +31,16 @@ export interface LedgerResponse {
 }
 
 export interface ApprovalLedger {
-	/** Records an approval request. Throws when the approval ID was ever issued before. */
+	/**
+	 * Records an approval request. Throws when the approval ID was ever issued before, or when the
+	 * run was expired: a request that arrives after its run ended must not become usable.
+	 */
 	issue(request: LedgerIssue): void;
 	/** Matches one response and, on a match, consumes the approval. A mismatch changes nothing. */
 	consume(response: LedgerResponse): LedgerVerdict;
 	/** All-or-nothing: checks every response first, and consumes either all of them or none. */
 	consumeAll(responses: readonly LedgerResponse[]): ConsumeAllVerdict;
-	/** Expires the still-issued entries of one run and returns how many there were. */
+	/** Ends one run: expires its still-issued entries, returns how many, and refuses new ones. */
 	expireRun(runId: string, reason: "aborted" | "idle"): number;
 	/** The approval ID of a consumed entry; issued and expired entries yield nothing. */
 	approvalIdOf(runId: string, toolCallId: string): string | undefined;
@@ -116,6 +119,7 @@ function digestOf(input: unknown): string {
  */
 export function createApprovalLedger(): ApprovalLedger {
 	const entries = new Map<string, LedgerEntry>();
+	const expiredRuns = new Set<string>();
 
 	function check(response: LedgerResponse): LedgerVerdict {
 		const entry = entries.get(response.approvalId);
@@ -143,6 +147,13 @@ export function createApprovalLedger(): ApprovalLedger {
 				throw new PlatformError("invalid-request", "An approval ID can only be issued once.", {
 					approvalId: request.approvalId,
 				});
+			}
+			if (expiredRuns.has(request.runId)) {
+				throw new PlatformError(
+					"invalid-request",
+					"An approval cannot be issued for a run that has expired.",
+					{ approvalId: request.approvalId },
+				);
 			}
 			entries.set(request.approvalId, {
 				approvalId: request.approvalId,
@@ -182,6 +193,7 @@ export function createApprovalLedger(): ApprovalLedger {
 		},
 
 		expireRun(runId, _reason) {
+			expiredRuns.add(runId);
 			let count = 0;
 			for (const entry of entries.values()) {
 				if (entry.runId === runId && entry.state === "issued") {

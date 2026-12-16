@@ -340,6 +340,39 @@ describe("CanonicalFeatureList", () => {
 			expect(canonical.compareWithCopy(copy).differences).toEqual([{ kind: "unparsable" }]);
 		});
 
+		it("treats a copy with a repeated key as unparsable, since the first value would be hidden", () => {
+			const canonical = canonicalOf("a");
+			const list = JSON.stringify([entry("a")]);
+			const forged = JSON.stringify([entry("x", { description: CANARY, passes: true })]);
+			for (const copy of [
+				`{"features":${forged},"features":${list}}`,
+				`{"features":${forged},"\\u0066eatures":${list}}`,
+				listText(entry("a")).replace('"description"', `"description":"${CANARY}","description"`),
+			]) {
+				expect(canonical.compareWithCopy(copy).differences, copy).toEqual([{ kind: "unparsable" }]);
+			}
+		});
+
+		it("accepts a copy that differs only in whitespace, key order or quoted punctuation", () => {
+			const list = parseFeatureList(
+				listText(entry("a", { description: 'says "key": {x}, \\ and "passes":true' }), entry("b")),
+			);
+			const canonical = new CanonicalFeatureList(list);
+			const reordered = list.features.map(({ passes, verify, description, id }) => ({
+				passes,
+				verify,
+				description,
+				id,
+			}));
+			for (const copy of [
+				JSON.stringify(list, null, 4),
+				JSON.stringify({ features: reordered }),
+				canonical.compareWithCopy("").restoreContent,
+			]) {
+				expect(canonical.compareWithCopy(copy).differences).toEqual([]);
+			}
+		});
+
 		it("does not put text from the copy into the differences, except valid ids", () => {
 			const canonical = canonicalOf("a");
 			const copy = listText(

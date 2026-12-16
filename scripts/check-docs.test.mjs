@@ -447,6 +447,29 @@ describe("4-5 exercise scenarios", () => {
 		expect(problemsOf(scenarios)).toEqual(["missing scenario for architecture: 評価者・最適化者"]);
 	});
 
+	it.each([
+		"単一プロンプトでは足りず、自律型エージェントを採用する",
+		"「単一プロンプト」では足りず、自律型エージェントを採用する",
+		"**単一プロンプト**では足りず、自律型エージェントを採用する",
+	])("does not take the architecture that an answer rejects for the chosen one: %s", (answer) => {
+		const scenarios = validScenarios({ edit: { 9: { override: { 模範解答: answer } } } });
+
+		expect(problemsOf(scenarios)).toEqual([
+			expect.stringContaining("scenario 9 (題9): 模範解答 must start with one of"),
+		]);
+	});
+
+	it.each([
+		"ルーティング",
+		"ルーティング。理由は次のとおり",
+		"ルーティング、ただし 2 段",
+		"**ルーティング**: 理由",
+	])("accepts a model answer where the name ends before the explanation: %s", (answer) => {
+		const scenarios = validScenarios({ edit: { 9: { override: { 模範解答: answer } } } });
+
+		expect(problemsOf(scenarios)).toEqual([]);
+	});
+
 	it("reports a model answer that names no known architecture", () => {
 		const scenarios = validScenarios({ edit: { 9: { override: { 模範解答: "ワークフロー" } } } });
 

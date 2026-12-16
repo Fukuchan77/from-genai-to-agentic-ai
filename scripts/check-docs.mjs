@@ -263,9 +263,16 @@ function fieldValue(prose, start, first) {
 	return parts.join(" ").trim();
 }
 
+/**
+ * The architecture an answer starts with. After the name and the marks that close a quote or bold
+ * text, the value must end or go on with a space or punctuation: 「単一プロンプトでは足りず…」 starts with the one it rejects.
+ */
 function architectureOf(answer) {
 	const text = answer.replace(/^[\s*`「『]+/u, "");
-	return ARCHITECTURES.find((name) => text.startsWith(name));
+	return ARCHITECTURES.find(
+		(name) =>
+			text.startsWith(name) && /^[*`」』]*(?:$|[\s（(、。,.:：])/u.test(text.slice(name.length)),
+	);
 }
 
 /**

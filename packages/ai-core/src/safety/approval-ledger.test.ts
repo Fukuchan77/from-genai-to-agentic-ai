@@ -255,6 +255,28 @@ describe("ApprovalLedger", () => {
 			});
 		});
 
+		it("rejects a new approval for a run that was expired, and leaves other runs alone", () => {
+			const ledger = createApprovalLedger();
+			const late = { ...ISSUE, approvalId: "appr-2", toolCallId: "call-2" };
+			ledger.issue(ISSUE);
+			ledger.expireRun("run-1", "aborted");
+			expect(() => ledger.issue(late)).toThrow(PlatformError);
+			expect(ledger.consume(respond({ approvalId: "appr-2", toolCallId: "call-2" }))).toEqual({
+				ok: false,
+				reason: "unknown",
+			});
+			ledger.issue({ ...late, runId: "run-2" });
+			expect(
+				ledger.consume(respond({ runId: "run-2", approvalId: "appr-2", toolCallId: "call-2" })),
+			).toEqual({ ok: true });
+		});
+
+		it("rejects an approval for a run that was expired before it asked for any", () => {
+			const ledger = createApprovalLedger();
+			expect(ledger.expireRun("run-1", "aborted")).toBe(0);
+			expect(() => ledger.issue(ISSUE)).toThrow(PlatformError);
+		});
+
 		it("rejects an input that cannot be serialized without recording anything", () => {
 			const ledger = createApprovalLedger();
 			const loop: Record<string, unknown> = {};

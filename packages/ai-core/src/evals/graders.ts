@@ -1,3 +1,4 @@
+import type { StopReason } from "../agents/stop-reason";
 import type {
 	AxisResult,
 	EvalTask,
@@ -95,8 +96,17 @@ export interface GraderOutcome extends GraderResult {
 	readonly grader: string;
 }
 
+/**
+ * Stop reasons that mean the run broke off. Such a trial fails whatever its graders say: an agent
+ * that crashed before it did anything would otherwise pass every task that expects no action.
+ * Reaching a step or token limit is a regular end of the loop and is left to the graders.
+ */
+const RUN_FAILURES: ReadonlySet<StopReason> = new Set(["error", "aborted", "timeout"]);
+
 export interface TrialGrade {
 	readonly pass: boolean;
+	/** Why the run itself failed (`error`, `aborted`, `timeout`); `undefined` when it ended normally. */
+	readonly runFailure: StopReason | undefined;
 	/** The task must not act and the transcript has a write or destructive call. */
 	readonly overTrigger: boolean;
 	readonly overTriggerTools: readonly string[];
@@ -109,7 +119,8 @@ export interface TrialGrade {
 
 /**
  * Grades one trial: every grader runs, and a task that must not act also fails on any
- * side-effecting tool call. A task that must act and has no graders fails, as nothing is checked.
+ * side-effecting tool call. A task that must act and has no graders fails, as nothing is checked,
+ * and so does a trial whose run broke off (`RUN_FAILURES`).
  */
 export async function gradeTrial<I, S>(
 	task: EvalTask<I, S>,
@@ -126,9 +137,12 @@ export async function gradeTrial<I, S>(
 	const overTrigger = overTriggerTools.length > 0;
 	const scores = results.flatMap((result) => (result.score === undefined ? [] : [result.score]));
 	const checked = results.length > 0 || !task.shouldAct;
+	const runFailure = RUN_FAILURES.has(trial.stopReason) ? trial.stopReason : undefined;
 
 	return {
-		pass: checked && !overTrigger && results.every((result) => result.pass),
+		pass:
+			runFailure === undefined && checked && !overTrigger && results.every((result) => result.pass),
+		runFailure,
 		overTrigger,
 		overTriggerTools,
 		unknown: results.reduce((sum, result) => sum + result.unknown, 0),
