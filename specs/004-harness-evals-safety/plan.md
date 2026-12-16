@@ -648,7 +648,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | `web/components/safety/InjectionWarning.tsx`、`InjectionWarning.test.tsx` | Create | インジェクション検知の警告 |
 | `web/components/agent/ToolPartView.tsx`、`ToolPartView.test.tsx` | Modify | 承認関連の状態のラベル |
 | `web/instrumentation.ts`、`instrumentation.test.ts` | Modify | トレースの起動 |
-| `web/next.config.ts` | Modify | OpenTelemetry の `serverExternalPackages`（S-4 の結果による） |
+| `web/next.config.ts` | 変更なし | S-4 の実測で、OpenTelemetry の `serverExternalPackages` なしでも `next build` + `next start` と `next dev` の両方で `instrumentation.ts` から SDK が起動し OTLP を送れたため、足さない（research「スパイクの実測結果」） |
 | `web/e2e/safety.spec.ts`、`web/e2e/support/mock-api.ts` | Create / Modify | 承認・拒否の画面操作の E2E（3 エンジン） |
 | `web/app/page.tsx` | Modify | トップページから `/safety` への導線 |
 | `web/app/api/agent/tools/route.ts`、`web/app/api/mcp/chat/route.ts`、`web/app/api/mcp/compare/route.ts`、`web/app/api/rag/agent/route.ts` と各 `route.test.ts` | Modify | `RunSafety` の配線、`data-injection-warning` の送出、最終出力を `createSanitizingUIStream` に通す（4.7、4.10、4.11）、指示文のテンプレート化 |
@@ -668,6 +668,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | `.env.example` | Modify | M4 の環境変数 |
 | `stryker.config.mjs` | Modify | `mutate` に M4 の制御ロジック（承認方針、台帳、taint、写像、Compaction、開示、機能リスト、`markFeaturePassing`、グレーダー、履歴） |
 | `stryker.evals.config.mjs` | Create | eval-suite の回帰評価を M4 の制御ロジックの変異に対して走らせる |
+| `eval-suite/vitest.stryker.config.ts` | Create | 評価用 Stryker が使う vitest 構成。`@platform/ai-core/*` を `ai-core/package.json` の `exports` から `packages/ai-core/src/` へ alias する。eval-suite はワークスペースのシンボリックリンクで ai-core を読むため、alias がないと Stryker のサンドボックスの変異がテストに届かない（S-5 の実測） |
 | `.github/workflows/mutation.yml` | Modify | 評価用 Stryker の実行 |
 | `scripts/check-repo-rules.mjs`、`check-repo-rules.test.mjs` | Modify | 規則 `approval-config-scope`、`workflow-no-agent-loop` の対象に `harness/run-harness.ts`、`evals/runner.ts`、`evals/graders.ts`、`evals/history.ts` を追加（エージェントを作るのは `harness/initializer.ts`・`worker.ts` と評価課題の実行関数だけ） |
 | `scripts/check-docs.mjs`、`check-docs.test.mjs` | Modify | 4-2・4-5 の必須トピック、4-5 のシナリオ構造の検査 |
@@ -827,3 +828,16 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 
 research の S-1〜S-6 を最初の波で行い、結果で本 plan を改訂する。特に S-1（署名の検証経路）と S-5（評価用 Stryker）は、
 結果によって ADR-1 の防御の層の数と ADR-10 の確認方式が変わる。どちらも代替を ADR に書いてあるため、要件の充足は変わらない。
+
+実測の結果（2026-12-16、タスク 1.3。証拠は research「スパイクの実測結果」）:
+
+- S-1: `ai` 7.1.5 の `ToolLoopAgent` + `agent.stream` の再開は、入力・署名・承認 ID の改ざんと署名の欠落を `InvalidToolApprovalSignatureError` で拒み、ツールを実行しない。
+  エラーは throw ではなくストリームの `error` パーツで届き、`ToolLoopAgent` の設定に渡した `onError` は呼ばれるが、`agent.stream()` の呼び出しの引数に渡した `onError` は呼ばれない。
+  SDK は同じ承認の 2 回目の再開も実行するので、1 回限りの消費は台帳だけが担う。ADR-1 の多層の防御はそのまま採る（代替は不要）。
+- S-2: 未実測（`GITHUB_TOKEN` がない）。公開文書では issue の作成は `issue_write`（`method: "create"`）。12.3 で実測する。
+- S-3: Compose の Langfuse v4 は Basic `base64(公開鍵:秘密鍵)` だけを受け付けた（Bearer は 401 / 403）。ADR-8 の既定どおり。
+- S-4: `serverExternalPackages` は不要。`web/next.config.ts` は変更しない（File Structure Plan を改訂した）。
+- S-5: パッチ済みの runner は eval-suite の回帰評価で動くが、`@platform/ai-core/*` をソースへ alias する vitest 構成が要る（`eval-suite/vitest.stryker.config.ts` を File Structure Plan に追加した）。
+  既存の `vitest.config.ts` をそのまま使うと、`related: true` では「テストが実行されない」で止まり、`related: false` では killed 0・timeout 70 の空虚なスコア 97% になる。ADR-10 の代替（記録方式）は不要。
+- S-6: `node:26.15.0-bookworm-slim` には git がないため、ハーネス用イメージで `apt-get` で入れる。読み取り専用のルート・`--network none`・非 root・`--cap-drop ALL`・`HOME=/work/home` で、
+  `git init/add/commit/bundle` と `node --test` は動いた。作者（`GIT_AUTHOR_*` / `GIT_COMMITTER_*`）を渡さないと `git commit` が失敗する。
