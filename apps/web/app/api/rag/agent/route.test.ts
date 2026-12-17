@@ -1,4 +1,5 @@
 import type { AgentRunSummary } from "@platform/ai-core/agents";
+import { EXTERNAL_CONTENT_CLAUSE, SYSTEM_PROMPT_HEADINGS } from "@platform/ai-core/context";
 import { M2_1_SAMPLE_QUESTIONS } from "@platform/ai-core/mock";
 import { ModelSelectionError } from "@platform/ai-core/models";
 import {
@@ -18,6 +19,17 @@ vi.mock("@/lib/server/platform", async (importOriginal) => {
 	const original = await importOriginal<typeof import("@/lib/server/platform")>();
 	return { ...original, getKnowledgeBase: vi.fn(original.getKnowledgeBase) };
 });
+
+/** The three headings in order and the external-content clause: what every agent prompt carries. */
+function expectThreePartPrompt(text: string): void {
+	const goal = text.indexOf(`# ${SYSTEM_PROMPT_HEADINGS.goal}`);
+	const boundaries = text.indexOf(`# ${SYSTEM_PROMPT_HEADINGS.boundaries}`);
+	const priorities = text.indexOf(`# ${SYSTEM_PROMPT_HEADINGS.priorities}`);
+	expect(goal).toBeGreaterThanOrEqual(0);
+	expect(boundaries).toBeGreaterThan(goal);
+	expect(priorities).toBeGreaterThan(boundaries);
+	expect(text).toContain(EXTERNAL_CONTENT_CLAUSE);
+}
 
 const MOCK_ENV = { VITEST: "1", AI_TEST_RUN_MODE: "mock" } as const;
 const LIVE_ENV = {
@@ -296,6 +308,35 @@ describe("POST /api/rag/agent: the agent run", () => {
 
 		expect(first?.rag?.citations.map((citation) => citation.label)).toEqual([1]);
 		expect(second?.rag?.citations.map((citation) => citation.label)).toEqual([1]);
+	});
+
+	it("sends the model a three-part system prompt with the external-content clause", async () => {
+		await ingestCorpus();
+		const systemTexts: string[] = [];
+		await installPlatform(MOCK_ENV, (platform) => ({
+			gateway: {
+				...platform.gateway,
+				resolve: async (request: never) => {
+					const resolved = await platform.gateway.resolve(request);
+					const wrapped = Object.create(resolved.model) as typeof resolved.model;
+					wrapped.doStream = async (options) => {
+						for (const message of options.prompt) {
+							if (message.role === "system") systemTexts.push(message.content);
+						}
+						return resolved.model.doStream(options);
+					};
+					return { ...resolved, model: wrapped };
+				},
+			},
+		}));
+
+		await partsOf(await POST(post(ask(M2_1_SAMPLE_QUESTIONS.agenticSearch))));
+
+		expect(systemTexts.length).toBeGreaterThan(0);
+		for (const text of systemTexts) {
+			expectThreePartPrompt(text);
+			expect(text).toContain("searchKnowledgeBase");
+		}
 	});
 
 	it("gives the model only the searchKnowledgeBase tool", async () => {
