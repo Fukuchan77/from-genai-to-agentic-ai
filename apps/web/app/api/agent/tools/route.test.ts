@@ -1,4 +1,5 @@
 import type { GuardedAgent } from "@platform/ai-core/agents";
+import { EXTERNAL_CONTENT_CLAUSE, SYSTEM_PROMPT_HEADINGS } from "@platform/ai-core/context";
 import { defineScenario, M1_2_SCENARIOS, type ScenarioDefinition } from "@platform/ai-core/mock";
 import { defaultModelFor, getModelEntry, MODEL_CATALOG } from "@platform/ai-core/models";
 import type { HttpFetcher } from "@platform/ai-core/ports";
@@ -13,7 +14,7 @@ import { POST } from "./route";
 // Every created GuardedAgent is recorded, together with the options it was created with.
 const created = vi.hoisted(() => ({
 	agents: [] as unknown[],
-	options: [] as { signal: AbortSignal }[],
+	options: [] as { signal: AbortSignal; instructions: unknown }[],
 }));
 
 // The history adapter is wrapped so a test can observe its inputs or make it fail.
@@ -38,7 +39,7 @@ vi.mock("@platform/ai-core/agents", async (importOriginal) => {
 	const original = await importOriginal<typeof import("@platform/ai-core/agents")>();
 	return {
 		...original,
-		createGuardedAgent: ((options: { signal: AbortSignal }) => {
+		createGuardedAgent: ((options: { signal: AbortSignal; instructions: unknown }) => {
 			const guarded = original.createGuardedAgent(options as never);
 			created.agents.push(guarded);
 			created.options.push(options);
@@ -46,6 +47,17 @@ vi.mock("@platform/ai-core/agents", async (importOriginal) => {
 		}) as typeof original.createGuardedAgent,
 	};
 });
+
+/** The three headings in order and the external-content clause: what every agent prompt carries. */
+function expectThreePartPrompt(text: string): void {
+	const goal = text.indexOf(`# ${SYSTEM_PROMPT_HEADINGS.goal}`);
+	const boundaries = text.indexOf(`# ${SYSTEM_PROMPT_HEADINGS.boundaries}`);
+	const priorities = text.indexOf(`# ${SYSTEM_PROMPT_HEADINGS.priorities}`);
+	expect(goal).toBeGreaterThanOrEqual(0);
+	expect(boundaries).toBeGreaterThan(goal);
+	expect(priorities).toBeGreaterThan(boundaries);
+	expect(text).toContain(EXTERNAL_CONTENT_CLAUSE);
+}
 
 const MOCK_ENV = { VITEST: "1", AI_TEST_RUN_MODE: "mock" } as const;
 const MOCK_MODEL = "mock:general-v1";
@@ -253,6 +265,17 @@ describe("POST /api/agent/tools", () => {
 
 		expect(response.status).toBe(400);
 		expect(created.agents).toHaveLength(0);
+	});
+
+	it("gives the agent a three-part system prompt that still fills in the model name and date", async () => {
+		setPlatformForTesting(await mockPlatform());
+
+		await readChunks(await POST(agentRequest("東京の天気を教えて")));
+
+		const text = String(created.options[0]?.instructions);
+		expectThreePartPrompt(text);
+		expect(text).toContain(`# ${SYSTEM_PROMPT_HEADINGS.runtime}`);
+		expect(text).toContain("- 今日の日付: 1970-01-01");
 	});
 
 	it("creates a separate GuardedAgent per request with that request's signal", async () => {

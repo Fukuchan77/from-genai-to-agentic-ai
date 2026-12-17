@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ConfigError } from "@platform/ai-core/config";
+import { EXTERNAL_CONTENT_CLAUSE, SYSTEM_PROMPT_HEADINGS } from "@platform/ai-core/context";
 import { PlatformError } from "@platform/ai-core/errors";
 import {
 	connectMcpServers,
@@ -25,14 +26,22 @@ import { POST } from "./route";
 
 // Every created GuardedAgent's options are recorded, so a test can see the tools and the signal.
 const created = vi.hoisted(() => ({
-	options: [] as { signal: AbortSignal; tools: Record<string, unknown> }[],
+	options: [] as {
+		signal: AbortSignal;
+		tools: Record<string, unknown>;
+		instructions: unknown;
+	}[],
 }));
 
 vi.mock("@platform/ai-core/agents", async (importOriginal) => {
 	const original = await importOriginal<typeof import("@platform/ai-core/agents")>();
 	return {
 		...original,
-		createGuardedAgent: ((options: { signal: AbortSignal; tools: Record<string, unknown> }) => {
+		createGuardedAgent: ((options: {
+			signal: AbortSignal;
+			tools: Record<string, unknown>;
+			instructions: unknown;
+		}) => {
 			created.options.push(options);
 			return original.createGuardedAgent(options as never);
 		}) as typeof original.createGuardedAgent,
@@ -127,6 +136,17 @@ function finishMetadata(chunks: readonly Chunk[]): FinishMetadata {
 
 async function errorBody(response: Response) {
 	return (await response.json()) as { error: { code: string; message: string } };
+}
+
+/** The three headings in order and the external-content clause: what every agent prompt carries. */
+function expectThreePartPrompt(text: string): void {
+	const goal = text.indexOf(`# ${SYSTEM_PROMPT_HEADINGS.goal}`);
+	const boundaries = text.indexOf(`# ${SYSTEM_PROMPT_HEADINGS.boundaries}`);
+	const priorities = text.indexOf(`# ${SYSTEM_PROMPT_HEADINGS.priorities}`);
+	expect(goal).toBeGreaterThanOrEqual(0);
+	expect(boundaries).toBeGreaterThan(goal);
+	expect(priorities).toBeGreaterThan(boundaries);
+	expect(text).toContain(EXTERNAL_CONTENT_CLAUSE);
 }
 
 describe("POST /api/mcp/chat — rejections before any LLM call", () => {
@@ -291,6 +311,14 @@ describe("POST /api/mcp/chat — a run in mock mode", () => {
 		expect(metadata.run.error?.code).toBe("not-allowed");
 		expect(metadata.run.error?.message).toContain(root);
 		expect(JSON.stringify(chunks)).not.toContain("127.0.0.1");
+	});
+
+	it("gives the agent a three-part system prompt with the external-content clause", async () => {
+		await install();
+
+		await (await POST(chatRequest(M3_1_SAMPLE_TASKS.listAndRead))).text();
+
+		expectThreePartPrompt(String(created.options[0]?.instructions));
 	});
 
 	it("gives the agent the think tool by default and leaves it out when think is false", async () => {

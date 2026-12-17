@@ -6,6 +6,7 @@ import {
 } from "@platform/ai-core/aci";
 import { type AgentRunSummary, createGuardedAgent } from "@platform/ai-core/agents";
 import { DEFAULT_INPUT_LIMITS } from "@platform/ai-core/config";
+import { defineSystemPrompt } from "@platform/ai-core/context";
 import { PlatformError } from "@platform/ai-core/errors";
 import {
 	compareUserText,
@@ -35,6 +36,15 @@ const POLICY: GuardPolicy<McpCompareRequest> = {
 	// The body is a task name and a model: nothing in it needs a content limit.
 	inspect: () => undefined,
 };
+
+// Both compared runs get the same prompt, so the comparison measures the tools, not the wording.
+const COMPARE_PROMPT = defineSystemPrompt({
+	id: "mcp-compare",
+	version: "1.0.0",
+	goal: "あなたはファイルを調べるアシスタントです。ツールで確かめてから、日本語で簡潔に答えます。",
+	boundaries: ["割り当てられたツールだけを使います。", "ファイルの書き込みや削除はしません。"],
+	priorities: ["ツールで確かめた内容を、推測より優先します。", "答えは簡潔にします。"],
+});
 
 interface MeasuredRun extends RunMetrics {
 	readonly stopReason: AgentRunSummary["stopReason"];
@@ -74,8 +84,7 @@ async function runApproach(options: {
 	);
 	const agent = createGuardedAgent({
 		model: resolved.model,
-		instructions:
-			"あなたはファイルを調べるアシスタントです。ツールで確かめてから、日本語で簡潔に答えます。",
+		instructions: COMPARE_PROMPT.render(),
 		tools,
 		limits: platform.config.agent,
 		clock: platform.clock,
