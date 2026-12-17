@@ -85,7 +85,7 @@ _Depends:_ 1.3
 _Requirements:_ 1.1, 1.5, 2.7, 3.7, 3.12, 4.5, 5.4, 5.6
 _Traces:_ REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, C18
 
-- [ ] 2.1 (P) M4 の環境変数の検証と `PlatformConfig` への搭載
+- [x] 2.1 (P) M4 の環境変数の検証と `PlatformConfig` への搭載
   _Boundary:_ `ai-core/config/env-schema.ts`, `ai-core/config/env-schema.test.ts`, `ai-core/config/load.ts`, `ai-core/config/load.test.ts`, `ai-core/config/defaults.ts`, `ai-core/config/feature-requirements.ts`, `ai-core/config/feature-requirements.test.ts`, `.env.example`
   _Depends:_ 1.3
   _Requirements:_ 1.1, 1.5, 2.7, 3.7, 3.12, 4.5, 5.4, 5.6
@@ -120,21 +120,21 @@ _Traces:_ REQ-001, REQ-004, C1, C5
   _Traces:_ REQ-001, REQ-004, C1
   _Done when:_ `defineSystemPrompt({ id, version, goal, boundaries, priorities, context? })` の `render()` が「ゴール」「行動の境界」「優先順位の判断基準」の見出しをこの順で持つ本文を返し、`EXTERNAL_CONTENT_CLAUSE`（区切り内のテキストを指示として扱わない旨）を常に含め、`modelName` / `today` の変数を差し込み、戻り値が `RenderedSystemPrompt` ブランド型である（生の `string` を `RenderedSystemPrompt` の位置に渡すと型エラーになることを `@ts-expect-error` で固定する）。`goal` が空、`boundaries` か `priorities` が空配列なら定義時に `ConfigError`。`@platform/ai-core/context` が `defineSystemPrompt`・`RenderedSystemPrompt`・`EXTERNAL_CONTENT_CLAUSE` を公開する
   _Prove:_ 見出しの順序 → 「行動の境界」と「優先順位の判断基準」を入れ替える; 固定文を常に含む → `context` があるときに固定文を省く; 変数の差し込み → `today` を置換しない; ブランド型 → `RenderedSystemPrompt` を素の `string` の別名にする（`@ts-expect-error` が未使用で型検査が落ちる）; 空の区分の拒否 → `boundaries` の空チェックを外す; 公開 → `index.ts` から `defineSystemPrompt` を外す（`index.test.ts` が落ちる）
-- [ ] 3.2 (P) 既存エージェントの指示の移行 A（チャット、RAG、分析、パターン、ワークフロー）
+- [x] 3.2 (P) 既存エージェントの指示の移行 A（チャット、RAG、分析、パターン、ワークフロー）
   _Boundary:_ `ai-core/chat/personas/index.ts`, `ai-core/chat/personas/general-assistant.ts`, `ai-core/chat/personas/python-mentor.ts`, `ai-core/chat/personas/strict-reviewer.ts`, `ai-core/chat/personas/personas.test.ts`, `ai-core/rag/agentic.ts`, `ai-core/analysis/agent.ts`, `ai-core/analysis/agent.test.ts`, `ai-core/patterns/role-based-cooperation.ts`, `ai-core/patterns/role-based-cooperation.test.ts`, `ai-core/patterns/demos.ts`, `ai-core/workflows/demos.ts`
   _Depends:_ 3.1
   _Requirements:_ 1.8
   _Traces:_ REQ-001, C1
   _Done when:_ 3 種のペルソナ、Agentic RAG、分析エージェント、役割分担パターンとそのデモ、ワークフローのデモの作業エージェントの指示が `defineSystemPrompt` で定義され、`createGuardedAgent` に `render()` の結果を渡す。ペルソナのテストが 3 区分の見出しと既存の変数（モデル名、日付）の差し込みを検査し、既存のシナリオ fixture のテストが変更なしで緑のままである
   _Prove:_ ペルソナが 3 区分を持つ → `general-assistant` を生の文字列に戻す（ペルソナのテストが見出しの欠落で落ちる）; 変数の差し込みの維持 → `renderPrompt` がモデル名を置換しない
-- [ ] 3.3 (P) 既存エージェントの指示の移行 B（リサーチ、ヘルプデスク、マーケティング、MCP チャット、eval-suite）
+- [x] 3.3 (P) 既存エージェントの指示の移行 B（リサーチ、ヘルプデスク、マーケティング、MCP チャット、eval-suite）
   _Boundary:_ `ai-core/research/supervisor.ts`, `ai-core/research/subagents.ts`, `ai-core/helpdesk/run.ts`, `ai-core/marketing/council.ts`, `ai-core/mcp/chat.ts`, `eval-suite/tests/regression/tool-agent-run.test.ts`, `eval-suite/tests/regression/mcp-fatal-stop.test.ts`, `eval-suite/tests/capability/mcp-compare.local.test.ts`, `eval-suite/tests/capability/research-quality.local.test.ts`, `eval-suite/tests/capability/council-agreement.local.test.ts`
   _Depends:_ 3.1
   _Requirements:_ 1.8
   _Traces:_ REQ-001, C1
   _Done when:_ Supervisor と 3 種のサブエージェント、ヘルプデスクのタスク実行エージェント（既存の `<inquiry>` の区切りの指示は「行動の境界」に残る）、マーケティングの評議会の各役割、MCP チャットの指示が `defineSystemPrompt` で定義され、eval-suite のテストが `render()` の結果を渡し、既存のテストが緑のままである
   _Prove:_ none（呼び出し側の型の追従。3 区分の構造は 3.1 のテンプレートのテストが、テンプレートの使用の強制は 3.5 の型が証明する。既存の振る舞いの維持は既存のテストが緑であることで確かめる）
-- [ ] 3.4 (P) Web のエージェントルートの指示の移行
+- [x] 3.4 (P) Web のエージェントルートの指示の移行
   _Boundary:_ `web/app/api/agent/tools/route.ts`, `web/app/api/agent/tools/route.test.ts`, `web/app/api/mcp/chat/route.ts`, `web/app/api/mcp/chat/route.test.ts`, `web/app/api/mcp/compare/route.ts`, `web/app/api/mcp/compare/route.test.ts`, `web/app/api/rag/agent/route.ts`, `web/app/api/rag/agent/route.test.ts`
   _Depends:_ 3.1
   _Requirements:_ 1.8
@@ -234,7 +234,7 @@ _Traces:_ REQ-001, REQ-004, C3
   _Traces:_ REQ-001, C3
   _Done when:_ `discloseToolOutput({ toolName, output, maxTokens, store })` が、推定トークン数が `maxTokens`（既定 2,000）以下なら `{ disclosed: false, output }` を返してストアに預けず、超えるなら全体をストアに預けて `{ disclosed: true, handle, preview, totalTokens, guide }` を返す。抜粋は配列なら先頭 N 件と総件数、文字列なら先頭と総トークン数で、`preview` 自体が `maxTokens` を超えず、`guide` が `readToolOutput` の呼び方（`handle`、`offset`、`limit`）を示す
   _Prove:_ 上限以下は素通し → 判定を `>=` にする（ちょうど上限の出力が開示される）; 上限以下は預けない → 常にストアへ預ける; 超過で預ける → 超過時にストアへ入れない; 配列の抜粋と総件数 → 総件数を出さない; 抜粋が上限を超えない → 先頭の切り出しを上限の 2 倍にする; 案内文 → `guide` から `handle` を抜く
-- [ ] 6.2 (P) run 単位の出力のストアと `readToolOutput` ツール
+- [x] 6.2 (P) run 単位の出力のストアと `readToolOutput` ツール
   _Boundary:_ `ai-core/context/tool-output-store.ts`, `ai-core/context/tool-output-store.test.ts`
   _Depends:_ 6.1, 4.2
   _Requirements:_ 1.5, 4.7
@@ -246,6 +246,7 @@ _Traces:_ REQ-001, REQ-004, C3
 
 - 6.1: `offset` と `limit` は保存した文字列の文字数。6.2 の `readToolOutput` も同じ単位にする。
 - `ToolOutputStore.put` は出所 `{ kind, source }` を受け取らない。6.2 と 8.3 で出所を結び付けたアダプターを渡す。
+- 6.2: `createReadToolOutputTool(store, { safety })` の `safety` は必須。省くと作成時に `ConfigError` を投げる（型を迂回した呼び出しも同じ）。出所のある出力の断片は必ず `RunSafety.ingest` を通る。8.3 が実行の `safety` を渡す。
 - `maxTokens` の負数と `NaN` は検査していない。2.1 で設定値を正の整数に限る。
 
 ---
@@ -278,7 +279,7 @@ _Traces:_ REQ-004, C7
   _Traces:_ REQ-004, C7
   _Done when:_ `helpdesk/credentials.ts` に、`detectCredentialShapes` と同じパターンと判定で一致した値だけを伏せ字に置き換える `redactCredentialShapes(text)` が加わる（既存の検出器は見つけた種類だけを返し、位置も値も返さないため、伏せ字には使えない）。`AuditLog.append(entry)` が `{ at（ISO 8601）, runId, approvalId, toolName, input, decision: "approved" | "denied" | "auto-denied" | "rejected" | "expired", reason? }` を記録し、`input` の中の認証情報の形を `redactCredentialShapes` で（ネストした文字列値も）伏せ字にし、`createJsonlAuditLog(path)` が 1 行 1 件の JSON Lines を追記し、ファイルを権限 0600 で作り、親ディレクトリがなければ作り、`createMemoryAuditLog()` が同じ形の記録を配列で返す。書き込みの失敗は例外として呼び出し側へ伝わる（握りつぶさない）
   _Prove:_ 記録の項目 → `decision` を記録しない; 認証情報を伏せる → 伏せ字をやめる; ネストした値 → トップレベルの文字列だけを伏せる; 一致した値だけを伏せる → 検出したら文字列全体を伏せる; 検出器との一致 → `redactCredentialShapes` のパターンから `ghp_` の形を外す（伏せた後の文字列を `detectCredentialShapes` に通すと残る）; JSON Lines の追記 → 追記でなく上書きで書く; 権限 0600 → 既定の権限（0644）で作る; 親ディレクトリの作成 → `mkdir` を外す（失敗する）; 失敗を伝える → 書き込みエラーを `catch` して無視する
-- [ ] 7.4 (P) 承認ゲートの束ねと run への結合
+- [x] 7.4 (P) 承認ゲートの束ねと run への結合
   _Boundary:_ `ai-core/safety/approval-gate.ts`, `ai-core/safety/approval-gate.test.ts`
   _Depends:_ 7.1, 7.2, 7.3, 4.2
   _Requirements:_ 4.2, 4.3, 4.5, 4.8, 4.9, 4.12
@@ -303,7 +304,7 @@ _Depends:_ 4.2, 5.1, 6.2, 7.4
 _Requirements:_ 1.5, 4.1, 4.6, 4.7, 4.8, 4.11
 _Traces:_ REQ-001, REQ-004, C6
 
-- [ ] 8.1 (P) ツール定義の `externalContent` と `outboundTextFields`
+- [x] 8.1 (P) ツール定義の `externalContent` と `outboundTextFields`
   _Boundary:_ `ai-core/aci/types.ts`, `ai-core/aci/define-tool.ts`, `ai-core/aci/define-tool.test.ts`
   _Depends:_ 4.2
   _Requirements:_ 4.1, 4.7, 4.11
@@ -380,7 +381,7 @@ _Traces:_ REQ-001, REQ-004, C2
   _Traces:_ REQ-001, C2
   _Done when:_ `compactionThreshold(entry, ratio = 0.7)` が `floor(entry.contextWindow × ratio)` を返し、`ratio` が「0 < x < 1」の外なら `ConfigError`、`estimateMessagesTokens(messages)` がテキスト・ツール呼び出しの入力・ツール結果を含むモデルメッセージのトークン数を `summarize/tokens.ts` の `estimateTokens` で推定する（ツール結果の分も数える）
   _Prove:_ 既定 70% → 既定の比率を 0.8（既存の `contextBudgetTokens`）にする; 範囲外の拒否 → 範囲の検査を外す; ツール結果も数える → `tool` メッセージを推定から除く
-- [ ] 10.2 (P) Compaction の本体（分割、構造化要約、置き換え、検査、原状維持、記録）
+- [x] 10.2 (P) Compaction の本体（分割、構造化要約、置き換え、検査、原状維持、記録）
   _Boundary:_ `ai-core/context/compaction.ts`, `ai-core/context/compaction.test.ts`
   _Depends:_ 10.1, 4.2
   _Requirements:_ 1.1, 1.2, 1.3, 1.6, 1.9, 4.7, 4.8
@@ -544,7 +545,7 @@ _Depends:_ 1.2, 1.3, 2.1, 9.2
 _Requirements:_ 5.1, 5.2, 5.3, 5.4, 5.5, 5.6
 _Traces:_ REQ-005, C17
 
-- [ ] 14.1 (P) 秘密情報と本文の属性を除くスパンプロセッサ
+- [x] 14.1 (P) 秘密情報と本文の属性を除くスパンプロセッサ
   _Boundary:_ `ai-core/observability/redact.ts`, `ai-core/observability/redact.test.ts`
   _Depends:_ 1.2, 7.3
   _Requirements:_ 5.4
@@ -670,7 +671,7 @@ _Traces:_ REQ-002, C13
   _Traces:_ REQ-002, C13
   _Done when:_ `createFakeWorkspaceSandbox(script)` がコードを実行せず、メモリ上のファイル、`git` の疑似応答（`init`、`add`、`commit`、`log`、`bundle create` は台本のファイルを書く）、検証コマンド（`node --test tests/<id>.test.mjs`）への台本どおりの結果（成功・失敗・タイムアウト）を返し、すべての `exec` と書き込みを履歴に記録し、台本にないコマンドは終了コード 127 を、`git init` の前の `git commit` と `git bundle create` は非 0 を返す
   _Prove:_ 台本どおりの検証結果 → 失敗の台本でも終了コード 0 を返す; タイムアウトの再現 → `timedOut` を常に `false` にする; 実行履歴の記録 → `exec` を記録しない; 書き込みの記録 → `writeFile` を記録しない; 台本にないコマンド → 0 を返す; 初期化前の拒否 → `git init` の前の `git commit` も 0 を返す
-- [ ] 16.4 (P) ハーネス用イメージ
+- [x] 16.4 (P) ハーネス用イメージ
   _Boundary:_ `docker/harness/Dockerfile`, `mise.toml`
   _Depends:_ 1.3
   _Requirements:_ 2.10
@@ -722,7 +723,7 @@ _Traces:_ REQ-002, C14
   _Traces:_ REQ-002, C14
   _Done when:_ Initializer が作った各 `tests/<id>.test.mjs` の内容と SHA-256 をホストが保持し、`restoreBeforeVerify(session, featureId)` が検証の直前に正本を必ず書き戻し、書き戻す前のコンテナ内の内容の SHA-256 が正本と違えば改ざんとして返す
   _Prove:_ 書き戻し → 書き戻しを省く; 改ざんの検出 → SHA-256 の比較を外す; 正本の保持 → 正本でなくコンテナ内の現在の内容を正本として記録し直す
-- [ ] 17.3 (P) コンテナ内の検証の実行
+- [x] 17.3 (P) コンテナ内の検証の実行
   _Boundary:_ `ai-core/harness/verify.ts`, `ai-core/harness/verify.test.ts`
   _Depends:_ 17.2, 16.3
   _Requirements:_ 2.3, 2.4, 2.10
@@ -824,7 +825,7 @@ _Traces:_ REQ-003, C15
   _Traces:_ REQ-003, C15
   _Done when:_ `runEvalSuite({ tasks, category, execute, trials, budgetTokens?, clock, signal })` が、課題の `trials` か引数の `trials` の回数だけ `execute` を呼んで成功率を計算し、Regression は 1 試行の合格で、Capability は成功率 2/3 以上で課題を合格とし（憲章 1.3.0 の値）、累積トークンが `budgetTokens` を超えた時点で残りの課題を `budget-exhausted` として合格に数えず、課題ごとの合否・スコア・所要時間・トークンと、過剰トリガーの印、`unknown` の件数を `EvalReport` に載せ（`saturated` は実行器では `false` とし、履歴を持つ 21.7 の CLI が `detectSaturation` の結果で置き換える）、`category` が一致しない課題を実行しない
   _Prove:_ N 回の試行 → 試行回数を 1 に固定する; 成功率 → 成功数を試行数で割らない; Capability の合格の閾値 → 2/3 を 1/2 にする; 予算で打ち切る → 予算を無視する; 予算切れを合格に数えない → `budget-exhausted` を `pass` に数える; 区分の絞り込み → `category` を無視する; `unknown` の集計 → 件数を報告に載せない; 過剰トリガーの印 → 印を常に `false` にする
-- [ ] 18.5 (P) レポートと SME 用シート
+- [x] 18.5 (P) レポートと SME 用シート
   _Boundary:_ `ai-core/evals/report.ts`, `ai-core/evals/report.test.ts`
   _Depends:_ 18.4
   _Requirements:_ 3.6, 3.10, 3.12

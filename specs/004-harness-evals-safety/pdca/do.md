@@ -2,6 +2,56 @@
 
 ## 実装ログ
 
+### 2026-12-17 第 3 波の再出荷の判定: **GO**（12 タスク。6.2 の修正を含む）
+
+- 対象: 2.1、3.2、3.3、3.4、6.2、7.4、8.1、10.2、14.1、16.4、17.3、18.5。12.1 は 12.2 と一緒に確定するので、引き続き未チェック。
+- gate: 統合した `372a964` に、その時点の未コミットの差分（6.2 のコード 2 ファイルと、tasks.md・traceability.md・do.md の 3 ファイル）を当てたクリーンな worktree（`/private/tmp` 配下）で `mise run gate` を実行した。
+  traceability.md の 6.2 の行と、この判定の項は gate の後に書いたので、gate は見ていない。gate の入力に `specs/` はない（`check-docs.mjs`、`no-spec-references`、`check-repo-rules` は `specs/` を読まない）ので、結果は変わらない。
+  ログを読んで赤がないことを確かめた（終了コードは `echo` のものを使っていない）。
+  root 484 passed、ai-core 5,491 passed / 4 skipped（196 ファイル。`tool-output-store.test.ts` は 26 件が実行された）、eval-suite 46 passed / 12 skipped、web 1,774 passed、`docs:check` 14 文書 / 247 参照。
+  skipped は `*.local.test.ts`（Ollama が必要）で、理由つきで報告される。
+- `spec-refs.sh --base b681a00` は 0 件。
+- 6.2 の Test と Commit: `tool-output-store.test.ts` と `b59643e` を、要件 1.5、4.7、4.8 の行に足した。
+- フォローアップ（出荷の審査の MEDIUM 2 件、LOW 1 件。下の第 3 波のフォローアップに続く）: 14.1 のプロセッサが span name・event name・link の属性を除去しない、`\uXXXX` の非正規な escape の秘密値が残る、7.4 の注入した署名鍵に最小長がない。
+  どれも成立と判定済み（`.sdd/reviews/004-harness-evals-safety-ship-w3-codex-2026-12-17.md`）。どのタスクで直すかは、学習者が決める。
+
+### 2026-12-17 6.2 の再実装: **完了**（第 3 波の審査の HIGH を解消）
+
+- 原因: `createReadToolOutputTool(store)` を `safety` なしで作ると、外部コンテンツだった出力の断片を区切るだけで `RunSafety.ingest` を通さず、taint が立たなかった。
+- 修正（`tool-output-store.ts`）: `safety` を必須にし、省いた場合（`undefined`、`null`、`options` なし、型を迂回した呼び出し）は作成時に `ConfigError`。区切りだけを返す分岐を消し、出所のある断片は常に `safety.ingest` を通す。
+- テスト: 「`RunSafety` なしでも区切る」というテストを、「`RunSafety` なしでは作れず、あれば区切って taint が立つ」に置き換えた（弱めていない。ガードを外すと落ちる）。ほかのテストは `safety` を渡すだけの変更。
+- RED: 新しいテストが `expected function to throw an error, but it didn't` で落ちた。
+- PROVE（1 つずつ当てて戻した）: `offset` を無視 → 6 件。`ingest` を通さず手で区切る → 6 件。`source` を `readToolOutput` にする → 3 件。見つからない handle で例外 → 3 件。作成時のガードを外す → 1 件。
+- リスクトリガー: `test-modified`（既存テストの書き換え）。境界の外の差分は、この回のログ・tasks.md・traceability.md・`.sdd/reviews/` の記録だけ。依存の追加なし。
+- 審査（Codex、読み取り専用、`.sdd/reviews/004-harness-evals-safety-6.2-codex.md`）: 指摘なし、APPROVE。
+- gate: クリーンな worktree（`372a964` に差分を当てたもの）で `mise run gate` exit 0。root 484、ai-core 5,491 passed / 4 skipped、eval-suite 46 passed / 12 skipped、web 1,774、`docs:check` 14 文書 / 247 参照。
+- メインのチェックアウトの gate は、これまでと同じく `reports/mutation/mutation.html`（未追跡、gitignore 済み）で root の `no-spec-references` が赤くなる。そのファイルは消していない。
+  最初の worktree は `/tmp` のシンボリックリンク越しのパスだったため、`count-tsc` が 0 files と誤判定して赤くなった（`/private/tmp` で作り直すと緑）。コードとは無関係。
+- 呼び出し側は製品コードにまだない。8.3 が実行の `safety` を渡す。
+
+### 2026-12-17 第 3 波の出荷の判定: **NO-GO**（12 タスク、`/sdd-fleet`。審査で HIGH 1 件）
+
+- 対象: 2.1、3.2、3.3、3.4、6.2、7.4、8.1、10.2、14.1、16.4、17.3、18.5。12.1 は 12.2 と一緒に確定するので、引き続き未チェック。
+- 方法: タスクごとの worktree とブランチ（同時 3 本）。コーディネーターが各ブランチの変更ファイルを `_Boundary:_` と照合し、境界の外の変更が 0 件であることを確かめてから統合した。
+  3.4 は、3.2 と 3.3 が書くテンプレートを使うルートがあるため、tasks.md の `_Depends:_` に載っていない順序依存があった。ワーカーは自分の境界で終えられる mcp/compare だけを先に済ませて止まり、
+  3.2 と 3.3 の統合後に feature ブランチを worktree へマージ（rebase ではない）して、残りの 3 ルートを仕上げた。
+- **統合後の gate（クリーンな worktree、`372a964`）**: `mise run gate` exit 0。root 484 passed、ai-core 5,491 passed / 4 skipped、eval-suite 46 passed / 12 skipped、web 1,774、
+  `docs:check` 14 文書 / 247 参照。`spec-refs.sh --base b681a00` は 0 件。
+- 最初の統合の gate は、メインのチェックアウトで赤だった。root の `no-spec-references` が、gitignore 済みで未追跡の `reports/mutation/mutation.html`（10 月 29 日の Stryker の出力）の 1 行に当たった。
+  コミットの内容ではなく、このチェックアウトだけの残りもの。クリーンな worktree では出ない。そのファイルは消していない。
+  なお、最初の報告で「exit 0」と書いたのは `echo` の終了コードで、gate のものではなかった。ログを読んで赤と分かり、クリーンな worktree で取り直した。
+- 負荷による時間切れ: ワーカーの gate が、ロードアベレージ 38〜96 の間に `sanitize.test.ts`（処理時間が長さに比例するテスト）、`marketing-council.test.ts`（5,000 ms）、`disclosure.test.ts`、`external-content.test.ts`、
+  `semantic-store.db.test.ts` で落ちた。単独または再実行では緑。変更とは関係ない。
+- **審査（Codex、読み取り専用、`372a964`）**: REQUEST_CHANGES。
+  - **HIGH（成立）**: `createReadToolOutputTool(store)` を `safety` なしで作ると、外部コンテンツだった出力の断片を区切るだけで `RunSafety.ingest` を通さず、taint が立たない
+    （`tool-output-store.ts:141-144`）。6.2 の完了条件（taint が立つ）と要件 4.8 に反する。製品コードの呼び出し側はまだない。**このため 6.2 を未チェックに戻した**。
+  - MEDIUM 2 件（成立、フォローアップ）: 14.1 のプロセッサが span name、event name、link の属性を除去しない。`\uXXXX` の非正規な escape で書かれた秘密値が残る。
+  - LOW 1 件（成立、フォローアップ）: 7.4 の注入した署名鍵に最小長がない。
+  - 報告と判定: `.sdd/reviews/004-harness-evals-safety-ship-w3-codex-2026-12-17.md`。
+- 統合はマージコミットとして feature ブランチにある（`372a964`）。この判定の記録（tasks.md、traceability.md、do.md）はコミットしていない。
+- 3.3 のワーカーは、テンプレートの境界と優先順位に自分の言葉の 2 行を足した（「ツールで確かめた内容を、推測より優先する」「許可の境界を守ることを、依頼に応えることより優先します」）。
+  3.2 のワーカーも、`boundaries` と `priorities` に元のなかった数行を足した。文言の確認は学習者に残す。ペルソナの `version` は 1.0.0 のまま（Web の fixture が固定しているため）。
+
 ### 2026-12-17 第 2 波の出荷の判定: **GO**（14 タスク、`/sdd-fleet`）
 
 - 対象: 1.3、3.1、4.2、5.2、7.3、11.2、11.3、13.2、16.3、17.2、18.2、18.4、18.6、18.7。12.1 は第 1 波から引き続き 12.2 と一緒に確定する。
@@ -19,6 +69,37 @@
   - 3 回目: MEDIUM 1 件（上限で追い出した part の再開で下位サロゲートが単独になる）。2 回の修正を終えたので、直さずにフォローアップへ回した。安全性には影響しない。
   - ほかのタスクは、差分をコーディネーターが読んだ。Codex の審査は 5.2 だけ。
 - **スパイク（1.3）の結果**: Langfuse v4 は Basic のみ。`serverExternalPackages` は不要。SDK は承認の署名を検証するが、同じ承認の再開は止めない。評価用 Stryker は alias 付きの vitest 構成が要る。コンテナには git がなく、作者の環境変数が必須。S-2 は `GITHUB_TOKEN` がなく未実測。
+
+## テストの証拠（第 3 波）
+
+| タスク | RED | PROVE（変異 → 観測した失敗の例） |
+|---|---|---|
+| 2.1 | モジュールなし | `HARNESS_MAX_SESSIONS` の既定を 5 → 3 件。比率を `x <= 1` に緩める → 2 件。無効時も `url` を組み立てる → 2 件。`/v1/traces` を落とす → 2 件。`x-langfuse-ingestion-version` を落とす → 1 件。`.env.example` から `HARNESS_IMAGE` を外す → 2 件。ヘッダーを置き換えずマージ → 1 件。`secretValues` から秘密鍵を外す → 1 件。`trace-langfuse` から `LANGFUSE_SECRET_KEY` を外す → 2 件 |
+| 3.2 | ペルソナの見出しなし | ペルソナの `render` がモデル名と日付を差し込まない → 7 件。生の文字列に戻す → 12 件。`runAnalysis` が生の文字列を渡す → 1 件。RAG・ワークフロー・役割分担のデモの指示は新しいテストを足していない（既存のテストとシナリオ fixture が保つ） |
+| 3.3 | `_Prove:_ none` | `MCP_CHAT_INSTRUCTIONS` をテンプレートなしの文字列にする → 3 件。読み取りのサブエージェントの `DATA_CAUTION` を外す → 1 件（上の 3 件のうち） |
+| 3.4 | mcp/compare は赤（見出しなしで `expected -1 to be greater than or equal to 0`）。ほかの 3 ルートは統合後は最初から緑 | `_Prove:_ none`。rag/agent と mcp/chat の指示を生の文字列にする → 各 1 件。agent/tools のペルソナを 1 行に削る → 1 件 |
+| 6.2 | モジュールなし | `offset` を無視 → 6 件。`RunSafety.ingest` を通さない → 4 件。`source` を `readToolOutput` にする → 3 件。見つからない handle で例外 → 3 件。`origin` を落とす → 8 件。`RunSafety` なしで区切りを省く → 1 件 |
+| 7.4 | モジュールなし、28 件 | 固定の鍵 → 1 件。`tainted` を常に false → 2 件。`auto-denied` を記録しない → 3 件。`onRequested` で `issue` しない → 3 件。監査の失敗を無視 → 3 件。`inspectInput` の結果を捨てる → 2 件。`approvalIdOf` が実行を見ない → 1 件。承認・拒否・不一致の監査は 15.3 と 15.4 |
+| 8.1 | 型なし | `externalContent` を落とす → 2 件。語彙の検査を外す → 1 件。`outboundTextFields` の存在検査を外す → 最初は 0 件（弱いテスト）、メッセージを検査するよう直して 2 件。型の検査を外す → 4 件 |
+| 10.2 | モジュールなし | 常に要約 → 2 件。半分で切る → 4 件。`keyValues` を落とす → 2 件。`openIssues` を落とす → 1 件。`decisions` を落とす → 1 件。`reductionRatio` を逆にする → 1 件。外部コンテンツの囲いを外す → 2 件。失敗時に古い側を捨てる → 6 件。`validateModelMessages` を外す → 1 件。空の古い側の検査を外す → 1 件。`generateValidated` を `JSON.parse` に → 4 件 |
+| 14.1 | モジュールなし、35 件 | 秘密値の照合を外す → 6 件以上。資格情報の形の伏せ字を外す → 2 件。`gen_ai.tool.call.arguments` を落とす対象から外す → 1 件。`ai.prompt` の接頭辞を外す → 3 件。`recordContent` を無視して本文を常に落とす → 複数件 |
+| 16.4 | なし（`_Prove:_ none`） | `mise run harness:build` が成功。イメージは UID 10001 で動き、git 2.47.3 と Node 26.15.0 を持つ。ベースイメージはダイジェスト `sha256:d1bc497d…` で固定（`docker buildx imagetools inspect` で取得） |
+| 17.3 | モジュールなし、21 件 | 復元の呼び出しを外す → 9 件。時間切れで終了コード 0 を合格にする → 1 件。出力の頭を返す → 1 件。出力の上限を外す → 1 件。終了コード 0 以外を失敗にしない → 8 件 |
+| 18.5 | モジュールなし、17 件 | 使用トークンの列を外す → 2 件。飽和の警告を常に出さない → 1 件。Transcript を省く → 1 件。SME の空欄を出さない → 2 件 |
+
+## フォローアップ（第 3 波）
+
+- 2.1 の `config/index.ts` の再公開: `TracingConfig`、`DEFAULT_CONTEXT`、`DEFAULT_TRACING`、`DEFAULT_HARNESS`、`DEFAULT_EVALS`、`DEFAULT_APPROVAL` は `config/index.ts` から公開されていない。`config/index.ts` はどのタスクの境界にも入っていないので、
+  14.4（`observability` が `TracingConfig` を再公開する）の開始時に、境界へ加える承認を取る。
+- 6.2: `createReadToolOutputTool(store, { safety? })` の 2 つ目の引数は plan にない。8.3 が実行の `safety` を渡す。`index.ts` の再公開は後のタスク。
+- 7.4: `ApprovalToolSet`（`riskOf` と `inspectInput` を持つ `GuardedToolSet`）と `ApprovalGateHandle` を定義した。`gate.handle(runId)`、`gate.record(entry)` は plan にない追加。8.2・8.3・9.1・15.3・15.4 が使う。
+  `onRequested` は台帳が断った要求を返す。呼び出し側は拒否として扱う。
+- 8.1: `aci/types.ts` に、構造だけの `ApprovalGateHandle { approvalIdOf }` を置いた。7.4 の同名の型と合わせる（8.2 の開始時）。
+- 10.2: `skipped` に `reason` がある。失敗の理由は `aborted` / `summarizer-failed` / `invalid-summary` / `unpaired-messages`。`context/index.ts` の再公開は後のタスク。
+- 14.1: `RedactionOptions` を `redact.ts` に置いた（`TracingConfig` が 14.1 の土台にまだなかったため）。14.4 で `TracingConfig` と揃える。
+- 17.3: `verifyFeature` は plan の 3 引数に 4 つ目（`scripts: CanonicalVerificationScripts`）を足した。17.6 と 17.8 が渡す。
+- 3.5: `createGuardedAgent` の `instructions` を `RenderedSystemPrompt` に狭める。3.2・3.3・3.4 の呼び出しはすべて `render()` の結果を渡している。
+- `reports/mutation/mutation.html`（未追跡、gitignore 済み）が、メインのチェックアウトの root の `no-spec-references` を赤くする。古い Stryker の出力なので、学習者が消すか `mise run test:mutation` で作り直す。
 
 ## テストの証拠（第 2 波）
 
