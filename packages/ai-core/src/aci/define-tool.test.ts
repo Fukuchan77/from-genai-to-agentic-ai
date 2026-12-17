@@ -1,6 +1,7 @@
 import { asSchema, generateText, isStepCount, type Tool } from "ai";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
+import type { ExternalContentKind } from "../agents/observer";
 import { ConfigError } from "../config/load";
 import { createFakeClock, type FakeClock } from "../ports/clock";
 import { createToolCallingModel } from "../testing/mock-models";
@@ -13,7 +14,13 @@ import { createCurrentTimeTool } from "./tools/current-time";
 import { createSearchKnowledgeBaseTool } from "./tools/search-knowledge-base";
 import { createWeatherTool } from "./tools/weather";
 import { createWebSearchTool } from "./tools/web-search";
-import type { AciToolContext, AciToolDefinition, ToolOutcome, ToolRisk } from "./types";
+import type {
+	AciToolContext,
+	AciToolDefinition,
+	ToolOutcome,
+	ToolRisk,
+	ToolRuntime,
+} from "./types";
 
 const echoSchema = z.object({ text: z.string().describe("入力のテキスト") });
 
@@ -587,5 +594,148 @@ describe("isDefinedAciTool across module copies", () => {
 		const defined = echoTool(first);
 		expect(second.isDefinedAciTool({ ...defined })).toBe(false);
 		expect(second.isDefinedAciTool({ name: "echo" })).toBe(false);
+	});
+});
+
+describe("externalContent and outboundTextFields declarations", () => {
+	const reply = z.object({
+		body: z.string().describe("本文"),
+		note: z.string().optional().describe("補足"),
+		maybe: z.string().nullable().describe("null を許す文字列"),
+		count: z.number().describe("件数"),
+		tags: z.array(z.string()).describe("タグ"),
+		either: z.union([z.string(), z.number()]).describe("文字列か数値"),
+	});
+
+	function define(overrides: Partial<AciToolDefinition<z.infer<typeof reply>, string>> = {}) {
+		return defineAciTool<z.infer<typeof reply>, string>({
+			name: "declared",
+			description: describeTool("Declares its content."),
+			inputSchema: reply,
+			risk: "read-only",
+			execute: () => "ok",
+			...overrides,
+		});
+	}
+
+	it("keeps both declarations on the defined tool", () => {
+		const tool = define({ externalContent: "web-page", outboundTextFields: ["body", "note"] });
+		expect(tool.externalContent).toBe("web-page");
+		expect(tool.outboundTextFields).toEqual(["body", "note"]);
+	});
+
+	it("leaves both undefined when the tool declares nothing", () => {
+		const tool = define();
+		expect(tool.externalContent).toBeUndefined();
+		expect(tool.outboundTextFields).toBeUndefined();
+	});
+
+	it("accepts every kind of external content the run can take in", () => {
+		for (const kind of [
+			"arxiv-abstract",
+			"file-content",
+			"mcp-response",
+			"web-page",
+			"rag-result",
+			"tool-result",
+			"compaction-summary",
+		] satisfies ExternalContentKind[]) {
+			expect(define({ externalContent: kind }).externalContent).toBe(kind);
+		}
+	});
+
+	it("rejects an externalContent outside the vocabulary", () => {
+		expect(() => define({ externalContent: "email" as ExternalContentKind })).toThrow(ConfigError);
+		expect(() => define({ externalContent: "email" as ExternalContentKind })).toThrow(/email/u);
+	});
+
+	it("accepts string fields, including optional and nullable ones", () => {
+		expect(() => define({ outboundTextFields: ["body", "note", "maybe"] })).not.toThrow();
+		expect(() => define({ outboundTextFields: [] })).not.toThrow();
+	});
+
+	it("rejects a field the input schema does not have", () => {
+		const build = () => define({ outboundTextFields: ["body", "subject"] });
+		expect(build).toThrow(ConfigError);
+		expect(build).toThrow(/subject.*入力スキーマにありません/u);
+	});
+
+	it.each([
+		["a number", "count"],
+		["an array", "tags"],
+		["a union with a non-string member", "either"],
+	])("rejects a field that is %s, not text", (_label, field) => {
+		const build = () => define({ outboundTextFields: [field] });
+		expect(build).toThrow(ConfigError);
+		expect(build).toThrow(new RegExp(`${field}.*文字列の欄`, "u"));
+	});
+
+	it("rejects an outboundTextFields that is not a list of names", () => {
+		expect(() => define({ outboundTextFields: "body" as unknown as readonly string[] })).toThrow(
+			ConfigError,
+		);
+	});
+
+	it("reads the fields from the external schema for a tool whose schema comes from outside", () => {
+		const external = {
+			type: "object",
+			properties: {
+				title: { type: "string", description: "題名" },
+				size: { type: "number", description: "大きさ" },
+			},
+		};
+		const description = [
+			"題名を付ける。",
+			"使うとき: 題名が欲しいとき。",
+			"使わないとき: 読むとき。",
+			'例: {"title":"x"}',
+		].join("\n");
+		const remote = (outboundTextFields: readonly string[]) =>
+			defineAciTool({
+				name: "remote",
+				description,
+				inputSchema: z.looseObject({ title: z.string().optional(), size: z.number().optional() }),
+				externalInputSchema: external,
+				risk: "read-only",
+				outboundTextFields,
+				execute: () => "ok",
+			});
+		expect(remote(["title"]).outboundTextFields).toEqual(["title"]);
+		expect(() => remote(["size"])).toThrow(/size.*文字列の欄/u);
+		expect(() => remote(["missing"])).toThrow(/入力スキーマにありません/u);
+	});
+
+	it("keeps risk required and adds the runtime and context fields as optional", () => {
+		expectTypeOf<AciToolDefinition<unknown, unknown>["risk"]>().toEqualTypeOf<ToolRisk>();
+		expectTypeOf<ToolRuntime["mode"]>().toEqualTypeOf<"normal" | "read-only" | undefined>();
+		expectTypeOf<ToolRuntime>().toHaveProperty("gate");
+		expectTypeOf<ToolRuntime>().toHaveProperty("safety");
+		expectTypeOf<ToolRuntime>().toHaveProperty("disclosure");
+		expectTypeOf<AciToolContext["approvalId"]>().toEqualTypeOf<string | undefined>();
+		expectTypeOf<{
+			clock: ToolRuntime["clock"];
+			toolTimeoutMs: number;
+		}>().toExtend<ToolRuntime>();
+	});
+
+	it("gives no approval id to a tool that ran without an approval", async () => {
+		let seen: AciToolContext | undefined;
+		const tool = define({
+			execute: (_input, context) => {
+				seen = context;
+				return "ok";
+			},
+		});
+		const converted = tool.toTool({ clock: createFakeClock(), toolTimeoutMs: 100 });
+		await run(converted, {
+			body: "b",
+			maybe: null,
+			count: 1,
+			tags: [],
+			either: "x",
+		});
+		expect(seen).toBeDefined();
+		expect(seen?.approvalId).toBeUndefined();
+		expect("approvalId" in (seen ?? {})).toBe(false);
 	});
 });

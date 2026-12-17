@@ -1,5 +1,6 @@
 import { jsonSchema, type Tool, type ToolExecutionOptions, tool, zodSchema } from "ai";
-import type { z } from "zod";
+import { z } from "zod";
+import { EXTERNAL_CONTENT_KINDS } from "../agents/observer";
 import { ConfigError } from "../config/load";
 import { PlatformError } from "../errors";
 import { raceWithAbort } from "../ports/abort";
@@ -101,6 +102,87 @@ export function effectiveToolTimeoutMs(
 	return Math.min(definitionTimeoutMs ?? runtimeTimeoutMs, runtimeTimeoutMs);
 }
 
+/** Follows a local `$ref` (`#/definitions/x`) to the node it names. */
+function resolveLocalRef(root: JsonSchemaNode, node: JsonSchemaNode): JsonSchemaNode | undefined {
+	let current: JsonSchemaNode | undefined = node;
+	for (let hops = 0; current?.$ref !== undefined; hops += 1) {
+		if (hops >= 8 || !current.$ref.startsWith("#/")) return undefined;
+		let target: unknown = root;
+		for (const segment of current.$ref.slice(2).split("/")) {
+			const key = segment.replace(/~1/gu, "/").replace(/~0/gu, "~");
+			if (typeof target !== "object" || target === null) return undefined;
+			target = (target as Record<string, unknown>)[key];
+		}
+		current =
+			typeof target === "object" && target !== null ? (target as JsonSchemaNode) : undefined;
+	}
+	return current;
+}
+
+/** True when every value the node allows is a string or null (a string field, possibly optional). */
+function isTextNode(root: JsonSchemaNode, node: JsonSchemaNode | undefined): boolean {
+	const resolved = node === undefined ? undefined : resolveLocalRef(root, node);
+	if (resolved === undefined) return false;
+	const members = resolved.anyOf ?? resolved.oneOf;
+	if (members !== undefined) {
+		return members.length > 0 && members.every((member) => isTextNode(root, member));
+	}
+	const type = resolved.type;
+	if (type === "string") return true;
+	if (type === "null") return true;
+	return (
+		Array.isArray(type) && type.length > 0 && type.every((t) => t === "string" || t === "null")
+	);
+}
+
+/** The JSON Schema of the input, as the model receives it, so the field check sees what it sees. */
+function inputJsonSchema<INPUT, OUTPUT>(
+	definition: AciToolDefinition<INPUT, OUTPUT>,
+): JsonSchemaNode {
+	return (
+		definition.externalInputSchema ??
+		(z.toJSONSchema(definition.inputSchema, {
+			io: "input",
+			target: "draft-7",
+			reused: "inline",
+		}) as JsonSchemaNode)
+	);
+}
+
+function assertValidDeclarations<INPUT, OUTPUT>(
+	definition: AciToolDefinition<INPUT, OUTPUT>,
+): void {
+	const { externalContent, outboundTextFields } = definition;
+	if (
+		externalContent !== undefined &&
+		!(EXTERNAL_CONTENT_KINDS as readonly string[]).includes(externalContent)
+	) {
+		throw new ConfigError(
+			`ツール「${definition.name}」の externalContent「${String(externalContent)}」は ${EXTERNAL_CONTENT_KINDS.join(" / ")} のいずれかにしてください。`,
+		);
+	}
+	if (outboundTextFields === undefined) return;
+	if (!Array.isArray(outboundTextFields)) {
+		throw new ConfigError(
+			`ツール「${definition.name}」の outboundTextFields は欄の名前の配列にしてください。`,
+		);
+	}
+	const root = inputJsonSchema(definition);
+	const properties = resolveLocalRef(root, root)?.properties ?? {};
+	for (const field of outboundTextFields) {
+		if (!Object.hasOwn(properties, field)) {
+			throw new ConfigError(
+				`ツール「${definition.name}」の outboundTextFields「${field}」が入力スキーマにありません。`,
+			);
+		}
+		if (!isTextNode(root, properties[field])) {
+			throw new ConfigError(
+				`ツール「${definition.name}」の outboundTextFields「${field}」は文字列の欄にしてください。`,
+			);
+		}
+	}
+}
+
 function assertValidDefinition<INPUT, OUTPUT>(definition: AciToolDefinition<INPUT, OUTPUT>): void {
 	if (!TOOL_NAME.test(definition.name)) {
 		throw new ConfigError(
@@ -124,6 +206,7 @@ function assertValidDefinition<INPUT, OUTPUT>(definition: AciToolDefinition<INPU
 			`ツール「${definition.name}」の説明文が規約を満たしていません: ${issues.map((issue) => issue.message).join(" ")}`,
 		);
 	}
+	assertValidDeclarations(definition);
 }
 
 /**
@@ -259,6 +342,11 @@ export const defineAciTool = <INPUT, OUTPUT>(
 		risk: definition.risk,
 		timeoutMs: definition.timeoutMs,
 		requiredFeature: definition.requiredFeature,
+		externalContent: definition.externalContent,
+		outboundTextFields:
+			definition.outboundTextFields === undefined
+				? undefined
+				: Object.freeze([...definition.outboundTextFields]),
 		toTool(runtime: ToolRuntime): Tool<INPUT, ToolOutcome<OUTPUT>> {
 			assertValidToolRuntime(runtime);
 			const timeoutMs = effectiveToolTimeoutMs(definition.timeoutMs, runtime.toolTimeoutMs);
