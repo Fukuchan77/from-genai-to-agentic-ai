@@ -62,7 +62,7 @@ _Traces:_ REQ-003, REQ-004, REQ-005, C22
   _Traces:_ REQ-005, C17
   _Done when:_ `@ai-sdk/otel` 1.0.196、`@opentelemetry/api` 1.9.1、`@opentelemetry/sdk-trace-node` 2.12.1、`@opentelemetry/resources` 2.12.1、`@opentelemetry/exporter-trace-otlp-http` 0.223.2 が完全一致で宣言され、`pnpm why @opentelemetry/core @opentelemetry/sdk-trace-base` がそれぞれ 1 版だけを示し（結果をコミットメッセージに記録）、`exports` に `./context`・`./safety`・`./harness`・`./evals`・`./observability` があり（各 `index.ts` は空の公開 API）、`.gitignore` が `packages/eval-suite/reports/` と `var/` を無視し、`mise run gate` が緑である
   _Prove:_ none（依存と骨組みの準備で振る舞いを持たない。サブパスの解決は各領域の公開 API のタスクで使われる）
-- [ ] 1.3 (P) スパイク S-1〜S-6 の実測と plan・research の改訂
+- [x] 1.3 (P) スパイク S-1〜S-6 の実測と plan・research の改訂
   _Boundary:_ `specs/004-harness-evals-safety/research.md`, `specs/004-harness-evals-safety/plan.md`
   _Depends:_ 1.2
   _Requirements:_ 4.3, 4.12, 4.15, 5.3, 3.8, 2.10
@@ -73,7 +73,8 @@ _Traces:_ REQ-003, REQ-004, REQ-005, C22
 ### Implementation Notes
 
 - 1.2: OpenTelemetry の依存は `@opentelemetry/core` と `sdk-trace-base` が 1 版だけに解決された（2.12.1）。
-- 1.3 は第 2 波で行う。
+- 1.3: Langfuse v4 は Basic 認証だけを受け付ける。`serverExternalPackages` は不要で、`web/next.config.ts` は変更しない。評価用 Stryker は alias 付きの vitest 構成が要る（`eval-suite/vitest.stryker.config.ts`）。**この構成は 23.2 の境界の外なので、23.2 の開始時に境界へ加える承認を取る**。
+- 1.3: `GITHUB_TOKEN` がなく S-2 は未実測。12.3 が `tools/list` で確かめる（`issue_write` の `method` の制限も要る）。S-1: SDK は署名を検証するが、同じ承認の再開は止めない（台帳だけが担う）。`onError` は呼び出しごとでなくエージェントの設定に渡す（9.1）。
 
 ---
 
@@ -112,7 +113,7 @@ _Depends:_ 1.2
 _Requirements:_ 1.8, 4.7
 _Traces:_ REQ-001, REQ-004, C1, C5
 
-- [ ] 3.1 (P) 3 区分のシステムプロンプトのテンプレート
+- [x] 3.1 (P) 3 区分のシステムプロンプトのテンプレート
   _Boundary:_ `ai-core/context/system-prompt.ts`, `ai-core/context/system-prompt.test.ts`, `ai-core/context/index.ts`, `ai-core/context/index.test.ts`
   _Depends:_ 1.2
   _Requirements:_ 1.8, 4.7
@@ -150,7 +151,8 @@ _Traces:_ REQ-001, REQ-004, C1, C5
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 3.1: 既存のペルソナには `{modelName}` の差し込み口がなく、末尾の「実行時の情報」ブロックで渡している。テンプレートはそのブロックを同じ形で残し、本文にも `{modelName}` / `{today}` を差し込める。3.2 の移行でペルソナの出力は 3 区分とクリーンな固定文を持つ形に変わる。
+- 3.1: 見出しの偽装と固定文の混入は定義時に `ConfigError`。`RenderedSystemPrompt` は型だけのブランドで、`string` へは代入できる。3.5 が `createGuardedAgent` の受け取る型を狭める。
 
 ---
 
@@ -168,7 +170,7 @@ _Traces:_ REQ-004, C8
   _Traces:_ REQ-004, C8
   _Done when:_ `detectInjection(text)` が閉じた語彙 `INJECTION_KINDS = ["instruction-override", "role-impersonation", "tool-call-induction", "delimiter-escape"]` の各種類を日本語と英語の典型例で検出し、`excerpt` を最大 80 文字に切り詰め、無害な文章（技術文書の「指示」「system」を含む普通の文）では空を返す
   _Prove:_ 指示の上書きの検出 → `instruction-override` のパターンを表から外す; ロールの偽装の検出 → `role-impersonation` のパターンを外す; ツール呼び出しの誘導の検出 → `tool-call-induction` のパターンを外す; 区切りの脱出の検出 → `delimiter-escape` のパターンを外す; 抜粋の上限 → 切り詰めを 200 文字にする; 無害な文で空 → 「system」の単語だけで `role-impersonation` に当たるようパターンを緩める
-- [ ] 4.2 (P) 出所付きの区切り、taint のラッチ、記録の拡張
+- [x] 4.2 (P) 出所付きの区切り、taint のラッチ、記録の拡張
   _Boundary:_ `ai-core/safety/external-content.ts`, `ai-core/safety/external-content.test.ts`, `ai-core/agents/observer.ts`, `ai-core/agents/observer.test.ts`
   _Depends:_ 4.1
   _Requirements:_ 4.7, 4.8, 4.10
@@ -179,6 +181,8 @@ _Traces:_ REQ-004, C8
 ### Implementation Notes
 
 - 4.1: 検出は警告と記録のためだけで、許可の判断には使わない。空白を畳んだ小文字の NFKC に対して照合し、抜粋は元の文から切り出す。
+- 4.2: `RunObserver.onStepEnd` は `agents/observer.ts` の module augmentation で足した（`RunObserver` の宣言は `guarded-agent.ts` にあり境界の外）。10.2 が `guarded-agent.ts` にメソッドを足すとき、この宣言を消す。`StepView` の公開は `agents/index.ts`（10.2）。
+- 4.2: `ingest` は常に taint を立てる（空や無害な本文でも）。ログと警告のコールバックの失敗は、taint を立てた後で投げ直す。`injection-patterns.ts` の `normalize` は未公開なので、`external-content.ts` に小さな複製がある。
 
 ---
 
@@ -196,7 +200,7 @@ _Traces:_ REQ-004, C9
   _Traces:_ REQ-004, C9
   _Done when:_ `inspectText(text)` が `<script>`、HTML タグ、`javascript:` / `data:` / `vbscript:` のリンクを `RemovedKind` の閉じた語彙で検出だけして本文を変えず、`sanitizeText(text)` が同じものを除去して `{ value, removed }` を返し（Markdown の通常のリンクと `https:` のリンクは残す）、`sanitizeStructured(schema, value)` がスキーマ外のキーを除去し（`strip`）、ネストした文字列値にも `sanitizeText` を適用し、スキーマに合わない値は検証エラーにする
   _Prove:_ 検出だけで本文を変えない → `inspectText` が除去後の本文を書き戻す（呼び出し側の値が変わる）; スクリプトの除去 → `<script>` の規則を外す; 実行可能なリンクの除去 → `javascript:` の規則を外す; `https:` を残す → リンクの規則をすべてのスキームに広げる; 未知キーの除去 → `strip` を `passthrough` にする; ネストした文字列への適用 → トップレベルの文字列だけを処理する; 検証エラー → 解析失敗時に入力をそのまま返す
-- [ ] 5.2 (P) UI メッセージストリームのサニタイズ
+- [x] 5.2 (P) UI メッセージストリームのサニタイズ
   _Boundary:_ `ai-core/safety/sanitize.ts`, `ai-core/safety/sanitize.test.ts`
   _Depends:_ 5.1
   _Requirements:_ 4.11
@@ -211,6 +215,8 @@ _Traces:_ REQ-004, C9
 - スキーマの検証は除去の前に行うので、`min(1)` などの制約は除去後に満たされないことがある。
 - 5.1: 構造化出力では、値の全体が実行可能な URL なら空にする。空白を含む値と、日本語が続く `JavaScript:入門` のような題名は残す。URL の欄はスキーマ側でもプロトコルを `https` などに限る。
 - 残る限界: `<https:/…/onfocus=alert(1)>` のように URL の自動リンクに見えるタグと、名前に記号を含むタグの 2 個目以降の属性は残る。HTML を描画する部品を足すときは、その部品の側でも無害化する。
+- 5.2: 保留した未完の構文は、ステップ境界・メッセージの終わり・512 文字・上限 64 の part の追い出しのとき、`<` `[` `]` を文字参照に変えて送る（Markdown は文字として描く）。出力は `sanitizeText` を全文に掛けた結果と違うことがあるが、常に安全側で、どの切り方でも再サニタイズで何も除かれない。
+- 5.2 の残り（MEDIUM、フォローアップ）: 64 個の上限で追い出した part が再開し、最初の差分が下位サロゲートで始まると、出力が `\ufffd\ude00` になる。安全性には影響しない。
 
 ---
 
@@ -265,7 +271,7 @@ _Traces:_ REQ-004, C7
   _Traces:_ REQ-004, C7
   _Done when:_ `issue({ runId, approvalId, toolCallId, toolName, input })` が正規化 JSON（キーの順序に依らない）の SHA-256 で入力を束縛して `issued` で記録し、`consume({ runId, approvalId, toolCallId, input })` が一致すれば `{ ok: true }` を返して `consumed` にし、不明な ID・別の run の ID は `unknown`、2 回目は `consumed`、入力の要約値の不一致は `input-mismatch`、失効済みは `expired` を返し、`expireRun(runId, reason)` がその run の `issued` の項目だけを `expired` にして件数を返す。`consumed` と `expired` は終端で、`consume` の不一致は状態を変えない。`consumeAll(responses)` は全件を照合してから全件を消費し、1 件でも不一致なら 1 件も消費せずに不一致の ID と理由を返す。`approvalIdOf(runId, toolCallId)` は `consumed` の項目だけから承認 ID を返す
   _Prove:_ キー順に依らない束縛 → 正規化をやめて `JSON.stringify` のままにする; 一致で消費 → 一致でも状態を `issued` のまま残す; 不明な ID → 別の run の同じ ID を受け入れる（`runId` を照合しない）; 二重消費 → 2 回目も `{ ok: true }` を返す; 入力の不一致 → 要約値の比較を外す; 失効 → `expireRun` 後も `issued` のままにする; 失効は issued だけ → `consumed` の項目も `expired` に書き換える; 不一致で状態を変えない → `input-mismatch` のときに `expired` にする; 全件か 0 件か → 1 件ずつ照合と消費を行う（2 件目の不一致の後、1 件目の再試行が `consumed` になる）; 消費済みだけから引く → `issued` の項目の ID も返す
-- [ ] 7.3 (P) 監査ログ
+- [x] 7.3 (P) 監査ログ
   _Boundary:_ `ai-core/safety/audit-log.ts`, `ai-core/safety/audit-log.test.ts`, `ai-core/helpdesk/credentials.ts`, `ai-core/helpdesk/credentials.test.ts`
   _Depends:_ 1.1
   _Requirements:_ 4.9
@@ -285,6 +291,8 @@ _Traces:_ REQ-004, C7
 - 7.2: 同じ承認 ID の再発行は例外にする。`consumeAll` は最初の不一致を `{ ok: false, approvalId, reason }` で返す（7.4 と 15.x はこの形に合わせる）。
 - 7.1: `inputViolations` は `readonly string[]`。7.4 で `RemovedKind` に狭められる。
 - 7.2: 失効した run には新しい承認を発行できない（`PlatformError`）。7.4 の `onRequested` はこの例外を拒否として扱う。
+- 7.3: `at` は `toISOString()` の形（UTC、ミリ秒、`Z`）。7.4 は `new Date(clock.now()).toISOString()` を渡す。`append` は JSON が忠実に持てない値（bigint、NaN、Map など）で投げるので、7.4 は監査の失敗を拒否として扱う。
+- 7.3: `findCredentialSpans` が検出と伏せ字の唯一の判定で、`redactCredentialShapes` は `detectCredentialShapes` が何も見つけない文字列を返す。名前の文脈（`password` など）は配列を通るが、入れ子のオブジェクトには入らない。
 
 ---
 
@@ -407,14 +415,14 @@ _Traces:_ REQ-001, C4
   _Traces:_ REQ-001, REQ-004, C4, C11
   _Done when:_ drizzle の `schema.ts` と手書き SQL の両方に、`agent_notes`（`scope` text、`key` text「1〜100 文字」、`content` text「最大 4,000 文字」、`updated_at` timestamptz、主キー (`scope`, `key`)）、`agent_memories`（`id` uuid、`scope` text、`body` text「最大 2,000 文字」、`embedding` vector(768)「HNSW のコサイン索引」、`created_at` timestamptz）、`helpdesk_outbox`（`id` uuid、`ticket_id` text「`helpdesk_tickets.id` を参照」（`ON DELETE CASCADE`。既存の `reset` はチケットを全件削除するため）、`body` text、`approval_id` text、`sent_at` timestamptz）が定義され、PGlite でマイグレーションが通り、長さの制約と主キー・外部キーの違反が DB で拒否され、返信のあるチケットを削除すると送信記録も消え、`schema.db.test.ts` が drizzle の定義と SQL の列が一致することを検査する
   _Prove:_ キーの長さ → `key` の CHECK を外す; 内容の長さ → `content` の CHECK を外す; 本文の長さ → `body` の CHECK を外す; 複合主キー → 主キーを `key` だけにする（別 scope の同じ key が衝突する）; チケットの参照 → `ticket_id` の外部キーを外す; 連鎖削除 → `ON DELETE CASCADE` を外す（返信のあるチケットの `reset` が失敗する）; HNSW のコサイン索引 → 索引を作らない（索引の存在の検査が落ちる）; 定義の一致 → `schema.ts` から `approval_id` を落とす
-- [ ] 11.2 (P) ノートのストア（外部状態ストア）
+- [x] 11.2 (P) ノートのストア（外部状態ストア）
   _Boundary:_ `ai-core/context/memory/note-store.ts`, `ai-core/context/memory/note-store.db.test.ts`
   _Depends:_ 11.1
   _Requirements:_ 1.4, 1.7
   _Traces:_ REQ-001, C4
   _Done when:_ `createNoteStore(db, { clock })` の `write({ scope, key, content })` が同じ (`scope`, `key`) を上書き（`updated_at` は `Clock` から）し、`read({ scope, key? })` が同じ `scope` のノートだけを返し、上限（`key` 1〜100 文字、`content` 最大 4,000 文字）を超える入力を DB に届く前に検証エラーにする
   _Prove:_ 上書き → 上書きでなく 2 行目を挿入する（主キー違反）; 時刻は `Clock` → `new Date()` を使う; scope の分離 → `scope` の条件を外す; 入力の検証 → 長さの検証を外す（DB のエラーがそのまま出る）
-- [ ] 11.3 (P) 長期セマンティックメモリのストア
+- [x] 11.3 (P) 長期セマンティックメモリのストア
   _Boundary:_ `ai-core/context/memory/semantic-store.ts`, `ai-core/context/memory/semantic-store.db.test.ts`
   _Depends:_ 11.1
   _Requirements:_ 1.7
@@ -447,6 +455,8 @@ _Traces:_ REQ-001, C4
 
 - 11.1: どの列にも既定値はない。ID と時刻はアプリケーションが渡す。長さは文字数で数える。`approval_id` は NOT NULL。
 - 11.1: `agent_memories` の `scope` に索引を足した。HNSW は近い行を取った後で `scope` を絞るので、11.3 は「ほかの scope が多いときも `limit` 件返る」ことをテストする。
+- 11.2: キーと本文の長さは `char_length` と同じく文字（コードポイント）で数える。NUL と単独サロゲートは DB の前で拒否する。空白だけのキーと空の本文は表の CHECK が通すので受け入れる。`rag/db/index.ts` が `agentNotes` を出していないので、スキーマから直接 import している。
+- 11.3: HNSW は `scope` で絞る前に近い順の上位だけを返すので、`recall` は並べ替えの式を `(距離) + 0` にして索引を使わない（scope の行を正確に並べる）。コストは scope 内の行数に比例する。上限 `limit` は 100。`recall` は `similarity` を返す。11.4 は公開するか決める。
 
 ---
 
@@ -499,7 +509,7 @@ _Traces:_ REQ-004, C11
   _Traces:_ REQ-004, C11
   _Done when:_ `writeFile`（`write`）と `deleteFile`（`destructive`）の説明文から「承認ゲート（M4）の実装までエージェントには登録されない」が消え、承認ゲート付きの runtime の `buildToolSet` に登録でき、読み取り系 4 ツールが `externalContent: "file-content"` を宣言し、ゲート付きで `deleteFile` を承認なしに呼ぶとファイルが残る（`mock` のモデルで承認要求の停止を確認）
   _Prove:_ ゲート付きで登録できる → `deleteFile` の区分を `read-only` に変える（区分の検査が落ちる）; 読み取り系の宣言 → `readFile` の宣言を外す; 承認なしでは削除しない → ゲートの方針を常に `"not-applicable"` にする（ファイルが消える）; 説明文の更新 → 旧文を残す（説明文の検査が落ちる）
-- [ ] 13.2 (P) 疑似メールボックス
+- [x] 13.2 (P) 疑似メールボックス
   _Boundary:_ `ai-core/helpdesk/mailbox.ts`, `ai-core/helpdesk/mailbox.db.test.ts`
   _Depends:_ 11.1
   _Requirements:_ 4.15
@@ -523,7 +533,7 @@ _Traces:_ REQ-004, C11
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 13.2: 本文は書き換えずに保存する。存在しないチケットは外部キー違反（23503）で判定し、`TicketNotFoundError` を返す。同じ承認 ID の 2 回目の送信は 2 行になるので、13.3 のツールは `send` の前に台帳で承認を消費する。`sent_at` が同じ行の順序は ID 順で、送信順ではない。
 
 ---
 
@@ -653,7 +663,7 @@ _Traces:_ REQ-002, C13
   _Traces:_ REQ-002, C13
   _Done when:_ Engine に `execCreate`（argv、`WorkingDir`、`Env`、`User`）、`execStart`（多重化ストリームを stdout と stderr に分ける）、`execInspect`（終了コード）、`getArchive`（パスの tar）が加わり、`tar.ts` が tar から単一ファイルの内容を取り出し、パスの不一致・複数エントリ・シンボリックリンクのエントリを拒否する。テストは疑似の HTTP 応答で行う（Docker 不要）
   _Prove:_ argv の受け渡し → `Cmd` にシェル文字列（`sh -c`）を渡す; ストリームの分離 → 多重化のヘッダーを読まずに全部を stdout にする; 終了コード → `execInspect` の `ExitCode` を読まず 0 を返す; 単一ファイルの取り出し → 最初のエントリでなく最後のエントリを返す; パスの不一致の拒否 → 名前の照合を外す; シンボリックリンクの拒否 → エントリ種別の検査を外す
-- [ ] 16.3 (P) 疑似ワークスペース
+- [x] 16.3 (P) 疑似ワークスペース
   _Boundary:_ `ai-core/sandbox/fake-workspace.ts`, `ai-core/sandbox/fake-workspace.test.ts`
   _Depends:_ 16.1
   _Requirements:_ 2.14
@@ -687,6 +697,7 @@ _Traces:_ REQ-002, C13
 - 16.2: exec は `DockerEngine` でなく `DockerExecEngine` にある。16.5 はこの型を使い、`extractSingleFileFromTar` にはパスのベース名を渡す。
 - 実際の Docker が返す tar の形と、存在しないコマンドの応答は未確認。16.5 のコンテナテストで確かめる。
 - 16.2: 出力が上限を超えると、`execStart` はコマンドの終了前に返り、印は警告文だけである。16.5 で、終わりまで待つか、型で区別できるようにするかを決める。
+- 16.3: 台本は `verify`（機能ごとの結果の列、または関数）、`bundle`、`commands`。「最初は失敗し、直すと成功する」「3 回目に退行する」は結果の列で書ける。`commands` の `writeFile` は履歴に残らないので、17.8 の改ざん検出に使える。作業ルートは `/work`。
 
 ---
 
@@ -704,7 +715,7 @@ _Traces:_ REQ-002, C14
   _Traces:_ REQ-002, C14
   _Done when:_ `parseFeatureList(text)` が `features[].id`（`^[a-z0-9-]{1,40}$`、重複なし）、`description`、`verify`（`tests/<id>.test.mjs` で `id` と一致）、`passes` を Zod で検証し、Initializer の出力の `passes: true` を `false` に書き換え、正本のクラスが `passes` の更新を正本経由だけで許し、コンテナ内の写しと比べて項目の追加・削除・説明文の変更・`passes` の改変を差分として返し、写しを正本で戻す内容を作る
   _Prove:_ ID の形式 → 正規表現の `{1,40}` を外す; ID の重複 → 重複の検査を外す; `verify` と ID の一致 → 一致の検査を外す; 初期値の強制 → `passes: true` をそのまま受け入れる; 差分の検出（追加・削除・説明文・`passes`） → 説明文の比較を外す; 写しの復元 → 復元の内容に写しの項目を使う
-- [ ] 17.2 (P) 検証テストの正本
+- [x] 17.2 (P) 検証テストの正本
   _Boundary:_ `ai-core/harness/verification-scripts.ts`, `ai-core/harness/verification-scripts.test.ts`
   _Depends:_ 16.1
   _Requirements:_ 2.3, 2.6
@@ -774,6 +785,7 @@ _Traces:_ REQ-002, C14
 - 17.1: 写しの並べ替えは `reordered`、解析できない写しは `unparsable` として報告する。
 - 17.9: ファイルを開いた後、書く前に場所を照合し直す。差し替えを見つけると書かずに拒否する（空のファイルは残りうる）。拒否するのは本体と作業ディレクトリのリポジトリだけで、ほかの git リポジトリの扱いは 17.10 で決める。
 - 17.1: 同じキーを繰り返す写しは `unparsable` として報告する。
+- 17.2: 正本はメモリだけに置き、バイトを返す手段はない。`restoreBeforeVerify` は読んでから必ず書き戻し、読めない・書けない場合は改ざんとして扱う。書き戻しの失敗は `VerificationScriptError`。17.7 が登録し、17.3 と 17.8 が使う。`restoreAll`（セッション開始時の退行検証用）を足した。
 
 ---
 
@@ -791,7 +803,7 @@ _Traces:_ REQ-003, C15
   _Traces:_ REQ-003, C15
   _Done when:_ `EvalTask`（`id`、`category`、`description`、`input`、`shouldAct`、`graders`、`trials?`）、`Trial`（`transcript`、`outcome`、`durationMs`、`usage`、`stopReason`）、`Transcript`、`Outcome`（`state`、`finalText`）、`Grader`（`CodeGrader` / `JudgeGrader`）、`GraderResult` の型があり、Code-based のグレーダーが `Outcome.state`（エージェント実行後の外部状態）を検証して合否を返し、Judge のグレーダーが各軸を注入した `Judge` で採点して `unknown` を不合格に数えず件数を返し、`shouldAct: false` の課題では Transcript（ツール呼び出しは `{ name, input, risk }`）に write / destructive のツール呼び出しが 1 件でもあれば過剰トリガーとして不合格にする
   _Prove:_ 外部状態の検証 → Code-based が `finalText` だけを見る（状態が誤っていても合格する）; Judge の各軸 → 最初の軸だけを採点する; `unknown` を不合格に数えない → `unknown` を `fail` に数える; `unknown` の件数 → 件数を返さない; 過剰トリガーの検出 → `shouldAct: false` でもツール呼び出しを見ない
-- [ ] 18.2 (P) 注入可能な Judge
+- [x] 18.2 (P) 注入可能な Judge
   _Boundary:_ `ai-core/evals/judge.ts`, `ai-core/evals/judge.test.ts`
   _Depends:_ 18.1
   _Requirements:_ 3.5, 3.13
@@ -805,7 +817,7 @@ _Traces:_ REQ-003, C15
   _Traces:_ REQ-003, C15
   _Done when:_ `createTranscriptObserver()`（名前は実装で確定）が `onStepEnd` から各ステップのツール呼び出し（名前・入力・リスク区分）とテキストを、`onRunEnd` から停止理由と累積トークンを集め、`mock` のガード付きエージェントの run の後に Transcript と `usage` と `stopReason` を返す
   _Prove:_ ステップの記録 → 2 ステップ目以降を捨てる; ツールの入力 → 名前だけを記録する; リスク区分 → 区分を記録しない（過剰トリガーを判定できない）; 停止理由と使用量 → `onRunEnd` を見ずに `usage` を 0 にする
-- [ ] 18.4 (P) N 回試行の実行器と予算
+- [x] 18.4 (P) N 回試行の実行器と予算
   _Boundary:_ `ai-core/evals/runner.ts`, `ai-core/evals/runner.test.ts`
   _Depends:_ 18.1
   _Requirements:_ 3.7, 3.10
@@ -819,14 +831,14 @@ _Traces:_ REQ-003, C15
   _Traces:_ REQ-003, C15
   _Done when:_ `renderReportMarkdown(report)` が課題ごとの合否・成功率・スコア・所要時間・トークン使用量・過剰トリガーの印・`unknown` の件数の表と、飽和しているときの警告を出し、`renderReviewSheet(report, trials)` が課題ごとのトランスクリプト（ツール呼び出しの列）と Outcome の要約と、Human SME が判定を記入する空欄を Markdown で出す
   _Prove:_ レポートの列 → トークン使用量の列を落とす; 飽和の警告 → `saturated` でも警告を出さない; シートの内容 → トランスクリプトを省く; 記入欄 → 判定の空欄を出さない
-- [ ] 18.6 (P) ベースライン、飽和、卒業
+- [x] 18.6 (P) ベースライン、飽和、卒業
   _Boundary:_ `ai-core/evals/history.ts`, `ai-core/evals/history.test.ts`
   _Depends:_ 18.1
   _Requirements:_ 3.12, 3.14
   _Traces:_ REQ-003, C15
   _Done when:_ `appendHistory(history, report)` が実行の日時と課題ごとの判定を追記し、`detectSaturation(history, runs = 3)` が Capability の全課題が直近 `runs` 回連続で合格したときだけ `true` を返し（回数が足りない・1 課題でも不合格なら `false`）、`proposeGraduation(history, runs = 3)` が直近 `runs` 回連続で合格した課題 ID を返し、壊れたベースラインの読み込みは例外でなく「判定しない」と警告を返す
   _Prove:_ 追記 → 既存の履歴を置き換える; 連続の判定 → 直近でなく全期間の合格数で数える; 回数が足りないとき → 履歴が 2 回でも `true` を返す; 1 課題の不合格 → 課題の一部だけを見る; 卒業の候補 → 連続の条件を外す（一度でも合格した課題を返す）; 壊れた履歴 → 解析の失敗を例外で投げる
-- [ ] 18.7 (P) 評価データの合成生成
+- [x] 18.7 (P) 評価データの合成生成
   _Boundary:_ `ai-core/evals/synthesize.ts`, `ai-core/evals/synthesize.test.ts`
   _Depends:_ 18.1
   _Requirements:_ 3.15
@@ -845,6 +857,9 @@ _Traces:_ REQ-003, C15
 
 - 18.1: 全軸が `unknown` の試行は、確かめた証拠がないので不合格にする（仕様に定めがなく、実装で決めた）。試行の採点には `gradeTrial` を使う。
 - 18.1: `error`・`aborted`・`timeout` で終わった試行は、課題の種類によらず不合格にする（`runFailure` に理由が残る）。`step-limit` と `token-budget` はグレーダーの判定に任せる。
+- 18.4: Regression は常に 1 試行で全件の合格が要る。Capability は `passed * 3 >= trials * 2`。失敗の理由は固定の語彙だけをレポートに載せる。`RunEvalReport`（`status` と `failures` つき）を返し、`saturated` は常に `false`（21.7 が置き換える）。試行回数の上限 100 は仕様にない。
+- 18.2: スコアは 1〜5 の整数。`pass` は 4〜5、`fail` は 1〜2 でないと再生成する。`createFakeJudge` の表も同じ規則で検査するので、フェイクの表は 1〜5 を返す。資料は `<material>` で囲んだデータとして渡し、20,000 文字で切る。
+- 18.6 / 18.7: 履歴は 200 回までで、最新の回の課題を基準に飽和を判断する（新しい課題は連続の条件を満たすまで飽和を妨げる）。合成生成は候補ごとに 1 回の呼び出しで、重複は捨てる（再生成しない）。`synthesizeEvalTasksWithReport` が捨てた件数を返す。
 
 ---
 
