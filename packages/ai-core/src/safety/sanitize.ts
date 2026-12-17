@@ -971,6 +971,24 @@ function unresolvedDefinition(text: string): number {
 	return hold;
 }
 
+/**
+ * How much of a part is sent. `partial`: what is settled, holding back what could still change.
+ * `boundary`: also what is unfinished, neutralized, at a step boundary, where the part may go on.
+ * `ending`: the same at the end of the message or when a part is let go; nothing stays buffered.
+ * `final`: the part ends, so the rest is sanitized as a whole.
+ */
+type SettleMode = "partial" | "boundary" | "ending" | "final";
+
+function hasHalfPair(text: string): boolean {
+	const last = text.charCodeAt(text.length - 1);
+	return last >= 0xd800 && last <= 0xdbff;
+}
+
+/** A high surrogate that ends a text can no longer be completed: send U+FFFD, as a decoder would. */
+function replaceHalfPair(text: string): string {
+	return hasHalfPair(text) ? `${text.slice(0, -1)}\ufffd` : text;
+}
+
 const NEUTRAL_ENTITY: Readonly<Record<string, string>> = {
 	"<": "&lt;",
 	"[": "&#91;",
@@ -1029,7 +1047,7 @@ class PartBuffer {
 	 * only one when nothing but container marks precedes it on the line, so a marker that stands
 	 * for a plain prefix already sent is put in front of the text read.
 	 */
-	settle(mode: "partial" | "boundary" | "final"): string {
+	settle(mode: SettleMode): string {
 		const final = mode === "final";
 		const input = this.held + this.fresh;
 		this.fresh = "";
@@ -1042,7 +1060,7 @@ class PartBuffer {
 			Math.max(0, unresolvedStart(context + text) - context.length);
 		let send: string;
 		if (final) {
-			send = clean(input);
+			send = replaceHalfPair(clean(input));
 			this.held = "";
 		} else {
 			// Removing a tag can assemble a link or definition (`[x](java<b>script:`), so tags go first
@@ -1056,13 +1074,15 @@ class PartBuffer {
 			const hold = indexIn(cleaned);
 			send = cleaned.slice(0, hold);
 			this.held = cleaned.slice(hold) + text.slice(rawHold);
-			if (mode === "boundary" || this.held.length >= STREAM_LIMIT) {
-				// Half a surrogate pair is kept: it cannot start a construct, and sent alone it would be
-				// a malformed delta.
-				const last = this.held.charCodeAt(this.held.length - 1);
-				const keep = last >= 0xd800 && last <= 0xdbff ? 1 : 0;
-				send += neutralize(this.held.slice(0, this.held.length - keep));
-				this.held = this.held.slice(this.held.length - keep);
+			if (mode !== "partial" || this.held.length >= STREAM_LIMIT) {
+				// Half a surrogate pair cannot start a construct, and sent alone it would be a malformed
+				// delta. It stays buffered only while the part can really continue: at the 512-character
+				// limit and at a step boundary, where the next delta may start with the other half. At
+				// the end of the message nothing can follow, so it is sent as a replacement character.
+				const half = hasHalfPair(this.held) ? 1 : 0;
+				send += neutralize(this.held.slice(0, this.held.length - half));
+				if (half === 1 && mode === "ending") send += "\ufffd";
+				this.held = mode === "ending" ? "" : this.held.slice(this.held.length - half);
 			}
 		}
 		if (send !== "") this.plainBefore = this.endsInPlainLine(send);
@@ -1092,20 +1112,16 @@ class PartBuffer {
 	}
 }
 
+/** Parts buffered at once; a source that opens more lets the oldest go (see `open`). */
+const MAX_OPEN_PARTS = 64;
 /**
  * Chunks that close a step or the message. Everything a part holds is sent before them, and what is
  * still unfinished goes out neutralized (see `neutralize`), as at the 512-character limit: a delta
- * of the same part can still follow (`finish-step` keeps the part open in the UI), and it must not
- * be able to finish a construct whose start was already sent.
+ * of the same part can still follow, and it must not be able to finish a construct whose start was
+ * already sent. After `finish` and `abort` nothing is sent for any part (see `SettleMode`).
  */
-/** Parts buffered at once; a source that opens more lets the oldest go (see `open`). */
-const MAX_OPEN_PARTS = 64;
-const ENDING_CHUNKS: ReadonlySet<string> = new Set([
-	"finish",
-	"finish-step",
-	"abort",
-	"reset-step",
-]);
+const STEP_CHUNKS: ReadonlySet<string> = new Set(["finish-step", "reset-step"]);
+const MESSAGE_END_CHUNKS: ReadonlySet<string> = new Set(["finish", "abort"]);
 const TEXT_DELTA_KINDS: Readonly<Record<string, PartBuffer["type"] | undefined>> = {
 	"text-start": "text-delta",
 	"text-delta": "text-delta",
@@ -1166,7 +1182,7 @@ class UIStreamSanitizer<CHUNK extends UIMessageChunk> {
 	private open(key: string, type: PartBuffer["type"], id: string, out: CHUNK[]): PartBuffer {
 		if (this.parts.size >= MAX_OPEN_PARTS) {
 			const [oldestKey, oldest] = this.parts.entries().next().value as [string, PartBuffer];
-			this.send(oldest, "boundary", out);
+			this.send(oldest, "ending", out);
 			this.parts.delete(oldestKey);
 		}
 		const part = new PartBuffer(type, id);
@@ -1181,17 +1197,26 @@ class UIStreamSanitizer<CHUNK extends UIMessageChunk> {
 	}
 
 	private passThrough(chunk: CHUNK, type: unknown, out: CHUNK[]): void {
-		const ending = typeof type === "string" && ENDING_CHUNKS.has(type);
+		const mode: SettleMode | undefined =
+			typeof type !== "string"
+				? undefined
+				: MESSAGE_END_CHUNKS.has(type)
+					? "ending"
+					: STEP_CHUNKS.has(type)
+						? "boundary"
+						: undefined;
 		for (const part of this.parts.values()) {
-			if (ending) this.send(part, "boundary", out);
+			if (mode !== undefined) this.send(part, mode, out);
 			else if (part.fresh !== "") this.send(part, "partial", out);
 		}
 		out.push(chunk);
 	}
 
-	private send(part: PartBuffer, mode: "partial" | "boundary" | "final", out: CHUNK[]): void {
+	private send(part: PartBuffer, mode: SettleMode, out: CHUNK[]): void {
 		const delta = part.settle(mode);
-		if (delta === "" && !(mode === "final" && part.metadata !== undefined)) return;
+		// Metadata that has no text to ride on goes out when the part is done, never after it.
+		const flushMetadata = mode === "final" || mode === "ending";
+		if (delta === "" && !(flushMetadata && part.metadata !== undefined)) return;
 		const sent: Record<string, unknown> = { type: part.type, id: part.id, delta };
 		if (part.metadata !== undefined) sent.providerMetadata = part.metadata;
 		part.metadata = undefined;
