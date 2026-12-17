@@ -116,3 +116,37 @@ export const DEFAULT_COUNCIL = Object.freeze({
 	personaIds: Object.freeze(["marketer-strict", "consumer", "seo-specialist"]),
 	maxDraftCharacters: 2_000,
 });
+
+export const DEFAULT_CONTEXT = Object.freeze({
+	/** Compaction starts once the prompt reaches this share of the model's context window. */
+	compactionRatio: 0.7,
+	/** Tool output over this many tokens is cut and disclosed in stages. */
+	toolOutputMaxTokens: 2_000,
+});
+
+export const DEFAULT_TRACING = Object.freeze({
+	enabled: false,
+	recordContent: true,
+	serviceName: "agentic-ai-platform",
+	/** Appended to `LANGFUSE_BASE_URL` (trailing slashes removed) to form the OTLP endpoint. */
+	langfuseTracesPath: "/api/public/otel/v1/traces",
+	/** Without this header Langfuse can delay ingestion by up to ten minutes. */
+	langfuseIngestionVersion: "4",
+});
+
+export const DEFAULT_HARNESS = Object.freeze({
+	image: "agentic-ai-harness:local",
+	maxSessions: 10,
+	verifyTimeoutMs: 60_000,
+});
+
+export const DEFAULT_EVALS = Object.freeze({
+	trials: 3,
+	budgetTokens: 200_000,
+	saturationRuns: 3,
+});
+
+export const DEFAULT_APPROVAL = Object.freeze({
+	idleTimeoutMs: 600_000,
+	auditPath: "var/audit/approvals.jsonl",
+});
