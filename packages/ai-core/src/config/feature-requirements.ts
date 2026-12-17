@@ -9,6 +9,7 @@ export const FEATURE_REQUIREMENTS = {
 	rerank: ["COHERE_API_KEY"],
 	"e2b-sandbox": ["E2B_API_KEY"],
 	"github-mcp": ["GITHUB_TOKEN"],
+	"trace-langfuse": ["LANGFUSE_BASE_URL", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"],
 } as const satisfies Readonly<Record<string, readonly (typeof ENV_KEYS)[number][]>>;
 
 export const FEATURE_IDS = Object.freeze(Object.keys(FEATURE_REQUIREMENTS)) as readonly FeatureId[];

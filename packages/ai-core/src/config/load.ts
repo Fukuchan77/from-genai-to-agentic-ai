@@ -6,6 +6,7 @@ import {
 	DEFAULT_INPUT_LIMITS,
 	DEFAULT_MCP_FS_ROOT,
 	DEFAULT_SANDBOX,
+	DEFAULT_TRACING,
 } from "./defaults";
 import { type EnvSource, envSchema, type ParsedEnv } from "./env-schema";
 import {
@@ -28,6 +29,21 @@ export class ConfigError extends PlatformError {
 		this.missing = missing;
 	}
 }
+
+/**
+ * Trace export settings. While disabled nothing else is carried, so no consumer can build an
+ * exporter by accident. `secretValues` lists every value that must never reach a span or a log.
+ */
+export type TracingConfig =
+	| { readonly enabled: false }
+	| {
+			readonly enabled: true;
+			readonly url: string;
+			readonly headers: Readonly<Record<string, string>>;
+			readonly recordContent: boolean;
+			readonly serviceName: string;
+			readonly secretValues: readonly string[];
+	  };
 
 export interface PlatformConfig {
 	readonly mode: RunMode;
@@ -64,6 +80,11 @@ export interface PlatformConfig {
 	readonly mcpFsRoot: string;
 	/** Local container sandbox settings. Whether Docker is usable is decided by a socket probe. */
 	readonly docker: Readonly<{ host: string | undefined; image: string }>;
+	readonly context: Readonly<{ compactionRatio: number; toolOutputMaxTokens: number }>;
+	readonly tracing: TracingConfig;
+	readonly harness: Readonly<{ image: string; maxSessions: number; verifyTimeoutMs: number }>;
+	readonly evals: Readonly<{ trials: number; budgetTokens: number; saturationRuns: number }>;
+	readonly approval: Readonly<{ idleTimeoutMs: number; auditPath: string }>;
 }
 
 function featureForLiveProvider(provider: ParsedEnv["AI_LIVE_PROVIDER"]): FeatureId {
@@ -155,6 +176,89 @@ function resolveDatabase(env: ParsedEnv): PlatformConfig["database"] {
 	};
 }
 
+const CREDENTIAL_HEADER_NAME = /auth|token|key|secret|cookie/iu;
+
+function stripTrailingSlashes(value: string): string {
+	let end = value.length;
+	while (end > 0 && value[end - 1] === "/") end -= 1;
+	return value.slice(0, end);
+}
+
+/** Secrets carried by a custom header: the whole value and the part after an auth scheme word. */
+function headerSecrets(headers: Readonly<Record<string, string>>): string[] {
+	return Object.entries(headers)
+		.filter(([name]) => CREDENTIAL_HEADER_NAME.test(name))
+		.flatMap(([, value]) => {
+			const space = value.indexOf(" ");
+			return space < 0 ? [value] : [value, value.slice(space + 1).trim()];
+		})
+		.filter((value) => value !== "");
+}
+
+function resolveTracing(env: ParsedEnv): TracingConfig {
+	if (!env.TRACE_ENABLED) return { enabled: false };
+
+	const publicKey = env.LANGFUSE_PUBLIC_KEY;
+	const secretKey = env.LANGFUSE_SECRET_KEY;
+	let url = env.TRACE_EXPORTER_URL;
+	if (url === undefined) {
+		const base = env.LANGFUSE_BASE_URL;
+		let parsedBase: URL | undefined;
+		try {
+			parsedBase = base === undefined ? undefined : new URL(base);
+		} catch {
+			parsedBase = undefined;
+		}
+		if (base === undefined || parsedBase === undefined || !/^https?:$/u.test(parsedBase.protocol)) {
+			throw new ConfigError("LANGFUSE_BASE_URL は http(s) の URL で指定してください。");
+		}
+		url = `${stripTrailingSlashes(base)}${DEFAULT_TRACING.langfuseTracesPath}`;
+	}
+
+	const secretValues = [publicKey, secretKey].filter(
+		(value): value is string => value !== undefined,
+	);
+	let headers: Readonly<Record<string, string>>;
+	if (env.TRACE_EXPORTER_HEADERS !== undefined) {
+		headers = env.TRACE_EXPORTER_HEADERS;
+		secretValues.push(...headerSecrets(headers));
+	} else {
+		if (publicKey === undefined || secretKey === undefined) {
+			throw new ConfigError(
+				"既定のヘッダーには LANGFUSE_PUBLIC_KEY と LANGFUSE_SECRET_KEY が必要です。",
+			);
+		}
+		const credential = Buffer.from(`${publicKey}:${secretKey}`).toString("base64");
+		secretValues.push(credential);
+		headers = {
+			Authorization: `Basic ${credential}`,
+			"x-langfuse-ingestion-version": DEFAULT_TRACING.langfuseIngestionVersion,
+		};
+	}
+
+	return {
+		enabled: true,
+		url,
+		headers,
+		recordContent: env.TRACE_RECORD_CONTENT,
+		serviceName: DEFAULT_TRACING.serviceName,
+		secretValues: [...new Set(secretValues)],
+	};
+}
+
+/**
+ * Langfuse variables that enabled tracing needs: the base URL only when no exporter URL is given,
+ * the keys only when no exporter headers are given.
+ */
+function tracingMissing(env: ParsedEnv): MissingFeatureVariable[] {
+	if (!env.TRACE_ENABLED) return [];
+	return missingVariables(env, ["trace-langfuse"]).filter(({ variable }) =>
+		variable === "LANGFUSE_BASE_URL"
+			? env.TRACE_EXPORTER_URL === undefined
+			: env.TRACE_EXPORTER_HEADERS === undefined,
+	);
+}
+
 function resolveProvider(mode: RunMode, liveProvider: ParsedEnv["AI_LIVE_PROVIDER"]): ProviderId {
 	if (mode === "mock") return "mock";
 	if (mode === "local") return "ollama";
@@ -173,6 +277,7 @@ export function loadPlatformConfig(
 
 	const selected = selectedFeatures(mode, parsed.data.AI_LIVE_PROVIDER, options.features ?? []);
 	const missing = missingVariables(parsed.data, selected);
+	if (!selected.includes("trace-langfuse")) missing.push(...tracingMissing(parsed.data));
 	if (missing.length > 0) {
 		const summary = missing.map(({ variable, feature }) => `${variable} (${feature})`).join(", ");
 		throw new ConfigError(`必須の環境変数が不足しています: ${summary}`, missing);
@@ -225,6 +330,25 @@ export function loadPlatformConfig(
 		docker: {
 			host: parsed.data.DOCKER_HOST,
 			image: parsed.data.DOCKER_SANDBOX_IMAGE ?? DEFAULT_SANDBOX.image,
+		},
+		context: {
+			compactionRatio: parsed.data.CONTEXT_COMPACTION_RATIO,
+			toolOutputMaxTokens: parsed.data.TOOL_OUTPUT_MAX_TOKENS,
+		},
+		tracing: resolveTracing(parsed.data),
+		harness: {
+			image: parsed.data.HARNESS_IMAGE,
+			maxSessions: parsed.data.HARNESS_MAX_SESSIONS,
+			verifyTimeoutMs: parsed.data.HARNESS_VERIFY_TIMEOUT_MS,
+		},
+		evals: {
+			trials: parsed.data.EVAL_TRIALS,
+			budgetTokens: parsed.data.EVAL_BUDGET_TOKENS,
+			saturationRuns: parsed.data.EVAL_SATURATION_RUNS,
+		},
+		approval: {
+			idleTimeoutMs: parsed.data.APPROVAL_IDLE_TIMEOUT_MS,
+			auditPath: parsed.data.APPROVAL_AUDIT_PATH,
 		},
 	};
 }

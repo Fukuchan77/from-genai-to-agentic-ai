@@ -45,4 +45,13 @@ describe("FEATURE_REQUIREMENTS", () => {
 		expectTypeOf<FeatureId>().toEqualTypeOf<(typeof FEATURE_IDS)[number]>();
 		expectTypeOf<RequiredEnvVariable>().toMatchTypeOf<(typeof ENV_KEYS)[number]>();
 	});
+
+	it("requires the three Langfuse variables for trace-langfuse", () => {
+		expect(FEATURE_REQUIREMENTS["trace-langfuse"]).toEqual([
+			"LANGFUSE_BASE_URL",
+			"LANGFUSE_PUBLIC_KEY",
+			"LANGFUSE_SECRET_KEY",
+		]);
+		expect(FEATURE_IDS).toContain("trace-langfuse");
+	});
 });

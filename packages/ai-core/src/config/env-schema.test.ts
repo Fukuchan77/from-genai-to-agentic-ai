@@ -3,9 +3,13 @@ import { MAX_AGENT_TOOLS } from "../agents/guarded-agent";
 import {
 	DEFAULT_AGENT_LIMITS,
 	DEFAULT_ANALYSIS,
+	DEFAULT_APPROVAL,
 	DEFAULT_ARXIV,
 	DEFAULT_CHAT_RATE_LIMIT,
+	DEFAULT_CONTEXT,
 	DEFAULT_COUNCIL,
+	DEFAULT_EVALS,
+	DEFAULT_HARNESS,
 	DEFAULT_HELPDESK,
 	DEFAULT_INPUT_LIMITS,
 	DEFAULT_INTERVIEW,
@@ -200,5 +204,74 @@ describe("envSchema", () => {
 	it("publishes a unique list matching the schema shape", () => {
 		expect(new Set(ENV_KEYS).size).toBe(ENV_KEYS.length);
 		expect([...ENV_KEYS].sort()).toEqual(Object.keys(envSchema.shape).sort());
+	});
+
+	it("applies the M4 defaults and freezes their tables", () => {
+		const env = envSchema.parse({});
+
+		expect(env).toMatchObject({
+			CONTEXT_COMPACTION_RATIO: 0.7,
+			TOOL_OUTPUT_MAX_TOKENS: 2000,
+			TRACE_ENABLED: false,
+			TRACE_RECORD_CONTENT: true,
+			HARNESS_IMAGE: "agentic-ai-harness:local",
+			HARNESS_MAX_SESSIONS: 10,
+			HARNESS_VERIFY_TIMEOUT_MS: 60_000,
+			EVAL_TRIALS: 3,
+			EVAL_BUDGET_TOKENS: 200_000,
+			EVAL_SATURATION_RUNS: 3,
+			APPROVAL_IDLE_TIMEOUT_MS: 600_000,
+			APPROVAL_AUDIT_PATH: "var/audit/approvals.jsonl",
+		});
+		expect(env.TRACE_EXPORTER_URL).toBeUndefined();
+		expect(env.TRACE_EXPORTER_HEADERS).toBeUndefined();
+		expect(DEFAULT_CONTEXT).toEqual({ compactionRatio: 0.7, toolOutputMaxTokens: 2000 });
+		expect(DEFAULT_HARNESS).toEqual({
+			image: "agentic-ai-harness:local",
+			maxSessions: 10,
+			verifyTimeoutMs: 60_000,
+		});
+		expect(DEFAULT_EVALS).toEqual({ trials: 3, budgetTokens: 200_000, saturationRuns: 3 });
+		expect(DEFAULT_APPROVAL).toEqual({
+			idleTimeoutMs: 600_000,
+			auditPath: "var/audit/approvals.jsonl",
+		});
+		for (const frozen of [DEFAULT_CONTEXT, DEFAULT_HARNESS, DEFAULT_EVALS, DEFAULT_APPROVAL]) {
+			expect(Object.isFrozen(frozen)).toBe(true);
+		}
+	});
+
+	it("treats empty M4 fields as absent and parses booleans, ratios and header lists", () => {
+		const env = envSchema.parse({
+			CONTEXT_COMPACTION_RATIO: "",
+			TRACE_ENABLED: "true",
+			TRACE_RECORD_CONTENT: "false",
+			TRACE_EXPORTER_URL: "",
+			TRACE_EXPORTER_HEADERS: "a=1, b=x=y",
+			HARNESS_MAX_SESSIONS: "",
+		});
+
+		expect(env.CONTEXT_COMPACTION_RATIO).toBe(0.7);
+		expect(env.TRACE_ENABLED).toBe(true);
+		expect(env.TRACE_RECORD_CONTENT).toBe(false);
+		expect(env.TRACE_EXPORTER_URL).toBeUndefined();
+		expect(env.TRACE_EXPORTER_HEADERS).toEqual({ a: "1", b: "x=y" });
+		expect(env.HARNESS_MAX_SESSIONS).toBe(10);
+	});
+
+	it.each([
+		["CONTEXT_COMPACTION_RATIO", "0"],
+		["CONTEXT_COMPACTION_RATIO", "1"],
+		["CONTEXT_COMPACTION_RATIO", "-0.5"],
+		["CONTEXT_COMPACTION_RATIO", "abc"],
+		["TRACE_ENABLED", "1"],
+		["TRACE_RECORD_CONTENT", "TRUE"],
+		["TRACE_EXPORTER_URL", "nope"],
+		["TRACE_EXPORTER_HEADERS", "missing-equals"],
+		["TRACE_EXPORTER_HEADERS", "a=1,,b"],
+		["HARNESS_MAX_SESSIONS", "0"],
+		["EVAL_TRIALS", "2.5"],
+	])("rejects an invalid %s value %s", (key, value) => {
+		expect(() => envSchema.parse({ [key]: value })).toThrow();
 	});
 });
