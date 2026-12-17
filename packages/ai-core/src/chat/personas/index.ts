@@ -1,3 +1,8 @@
+import {
+	defineSystemPrompt,
+	type RenderedSystemPrompt,
+	type SystemPromptContextEntry,
+} from "../../context";
 import { PlatformError } from "../../errors";
 import { generalAssistant } from "./general-assistant";
 import { pythonMentor } from "./python-mentor";
@@ -20,7 +25,7 @@ export interface PersonaTemplate<Id extends string = string> {
 	readonly version: string;
 	/** Japanese label shown in the persona selector. */
 	readonly title: string;
-	render(vars: PersonaVars): string;
+	render(vars: PersonaVars): RenderedSystemPrompt;
 }
 
 /** Data-only definition each persona module exports; `index.ts` turns it into a template. */
@@ -28,7 +33,14 @@ export interface PersonaSource {
 	readonly id: string;
 	readonly version: string;
 	readonly title: string;
-	readonly instructions: string;
+	/** What the persona must achieve. */
+	readonly goal: string;
+	/** Actions the persona must not take. */
+	readonly boundaries: readonly string[];
+	/** How to decide when goals conflict, most important first. */
+	readonly priorities: readonly string[];
+	/** Extra sections placed after the three fixed ones. */
+	readonly context?: readonly SystemPromptContextEntry[];
 }
 
 const SOURCES = [generalAssistant, pythonMentor, strictReviewer] as const;
@@ -37,23 +49,16 @@ export type PersonaId = (typeof SOURCES)[number]["id"];
 
 export const DEFAULT_PERSONA_ID: PersonaId = "general-assistant";
 
-function renderPrompt(instructions: string, vars: PersonaVars): string {
-	const context: string[] = [];
-	if (vars.modelName !== undefined) context.push(`- モデル名: ${vars.modelName}`);
-	if (vars.today !== undefined) context.push(`- 今日の日付: ${vars.today}`);
-	if (context.length === 0) return instructions;
-	return [instructions, "", "# 実行時の情報", ...context].join("\n");
-}
-
 function toTemplate<Id extends PersonaId>(
 	source: PersonaSource & { readonly id: Id },
 ): PersonaTemplate<Id> {
-	const { id, version, title, instructions } = source;
+	const { id, version, title, goal, boundaries, priorities, context } = source;
+	const prompt = defineSystemPrompt({ id, version, goal, boundaries, priorities, context });
 	return Object.freeze({
 		id,
 		version,
 		title,
-		render: (vars: PersonaVars) => renderPrompt(instructions, vars),
+		render: (vars: PersonaVars) => prompt.render(vars),
 	});
 }
 
