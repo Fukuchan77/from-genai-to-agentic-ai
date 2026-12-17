@@ -1029,7 +1029,8 @@ class PartBuffer {
 	 * only one when nothing but container marks precedes it on the line, so a marker that stands
 	 * for a plain prefix already sent is put in front of the text read.
 	 */
-	settle(final: boolean): string {
+	settle(mode: "partial" | "boundary" | "final"): string {
+		const final = mode === "final";
 		const input = this.held + this.fresh;
 		this.fresh = "";
 		const context = this.plainBefore ? "x" : "";
@@ -1055,9 +1056,13 @@ class PartBuffer {
 			const hold = indexIn(cleaned);
 			send = cleaned.slice(0, hold);
 			this.held = cleaned.slice(hold) + text.slice(rawHold);
-			if (this.held.length >= STREAM_LIMIT) {
-				send += neutralize(this.held);
-				this.held = "";
+			if (mode === "boundary" || this.held.length >= STREAM_LIMIT) {
+				// Half a surrogate pair is kept: it cannot start a construct, and sent alone it would be
+				// a malformed delta.
+				const last = this.held.charCodeAt(this.held.length - 1);
+				const keep = last >= 0xd800 && last <= 0xdbff ? 1 : 0;
+				send += neutralize(this.held.slice(0, this.held.length - keep));
+				this.held = this.held.slice(this.held.length - keep);
 			}
 		}
 		if (send !== "") this.plainBefore = this.endsInPlainLine(send);
@@ -1087,7 +1092,14 @@ class PartBuffer {
 	}
 }
 
-/** Chunks after which no text part continues: whatever a part holds is sent before them. */
+/**
+ * Chunks that close a step or the message. Everything a part holds is sent before them, and what is
+ * still unfinished goes out neutralized (see `neutralize`), as at the 512-character limit: a delta
+ * of the same part can still follow (`finish-step` keeps the part open in the UI), and it must not
+ * be able to finish a construct whose start was already sent.
+ */
+/** Parts buffered at once; a source that opens more lets the oldest go (see `open`). */
+const MAX_OPEN_PARTS = 64;
 const ENDING_CHUNKS: ReadonlySet<string> = new Set([
 	"finish",
 	"finish-step",
@@ -1118,8 +1130,11 @@ class UIStreamSanitizer<CHUNK extends UIMessageChunk> {
 		const key = `${deltaType}:${id}`;
 		if (type.endsWith("-start")) {
 			const previous = this.parts.get(key);
-			if (previous !== undefined) this.send(previous, true, out);
-			this.parts.set(key, new PartBuffer(deltaType, id));
+			if (previous !== undefined) {
+				this.send(previous, "final", out);
+				this.parts.delete(key);
+			}
+			this.open(key, deltaType, id, out);
 			out.push(chunk);
 		} else if (type.endsWith("-delta")) {
 			const { delta, providerMetadata } = chunk as unknown as {
@@ -1127,42 +1142,56 @@ class UIStreamSanitizer<CHUNK extends UIMessageChunk> {
 				providerMetadata?: ProviderMetadata;
 			};
 			if (typeof delta !== "string") return;
-			let part = this.parts.get(key);
-			if (part === undefined) {
-				part = new PartBuffer(deltaType, id);
-				this.parts.set(key, part);
-			}
+			const part = this.parts.get(key) ?? this.open(key, deltaType, id, out);
 			part.fresh += delta;
+			// The last metadata wins, as it does when a client reads the unsanitized stream.
 			if (providerMetadata !== undefined) part.metadata = providerMetadata;
-			if (part.due(delta)) this.send(part, false, out);
+			if (part.due(delta)) this.send(part, "partial", out);
 		} else {
 			const part = this.parts.get(key);
 			if (part !== undefined) {
-				this.send(part, true, out);
+				this.send(part, "final", out);
 				this.parts.delete(key);
 			}
 			out.push(chunk);
 		}
 	}
 
+	/**
+	 * Starts buffering a part. With `MAX_OPEN_PARTS` already open, the oldest is let go first: its
+	 * text is sent as at a step boundary, so nothing it sent can be finished by later text, and a
+	 * later delta of it starts a new buffer that reads its text as the start of a line (the safe
+	 * reading). Memory then stays bounded however many parts a source opens and never ends.
+	 */
+	private open(key: string, type: PartBuffer["type"], id: string, out: CHUNK[]): PartBuffer {
+		if (this.parts.size >= MAX_OPEN_PARTS) {
+			const [oldestKey, oldest] = this.parts.entries().next().value as [string, PartBuffer];
+			this.send(oldest, "boundary", out);
+			this.parts.delete(oldestKey);
+		}
+		const part = new PartBuffer(type, id);
+		this.parts.set(key, part);
+		return part;
+	}
+
 	/** The source ended or failed: everything still buffered is sanitized and sent. */
 	finish(out: CHUNK[]): void {
-		for (const part of this.parts.values()) this.send(part, true, out);
+		for (const part of this.parts.values()) this.send(part, "final", out);
 		this.parts.clear();
 	}
 
 	private passThrough(chunk: CHUNK, type: unknown, out: CHUNK[]): void {
 		const ending = typeof type === "string" && ENDING_CHUNKS.has(type);
 		for (const part of this.parts.values()) {
-			if (ending) this.send(part, true, out);
-			else if (part.fresh !== "") this.send(part, false, out);
+			if (ending) this.send(part, "boundary", out);
+			else if (part.fresh !== "") this.send(part, "partial", out);
 		}
 		out.push(chunk);
 	}
 
-	private send(part: PartBuffer, final: boolean, out: CHUNK[]): void {
-		const delta = part.settle(final);
-		if (delta === "" && !(final && part.metadata !== undefined)) return;
+	private send(part: PartBuffer, mode: "partial" | "boundary" | "final", out: CHUNK[]): void {
+		const delta = part.settle(mode);
+		if (delta === "" && !(mode === "final" && part.metadata !== undefined)) return;
 		const sent: Record<string, unknown> = { type: part.type, id: part.id, delta };
 		if (part.metadata !== undefined) sent.providerMetadata = part.metadata;
 		part.metadata = undefined;
@@ -1177,8 +1206,11 @@ class UIStreamSanitizer<CHUNK extends UIMessageChunk> {
  * as it is, in order. Whatever is cut off at one of those points and could still become something
  * `sanitizeText` removes (`<scr`, `[x](java`, a tag with a line break inside, a definition waiting
  * for its destination) is held back to the next time, so the text sent never contains a construct
- * the whole text would have lost. A construct unfinished past 512 characters is sent with its
- * markup characters turned into character references (see `neutralize`), so memory stays bounded.
+ * the whole text would have lost. A construct unfinished past 512 characters, or unfinished when
+ * a step or the message ends (`finish-step`, `reset-step`, `finish`, `abort`), is sent with its
+ * markup characters turned into character references (see `neutralize`): memory stays bounded, and
+ * a later delta of the same part cannot finish what was sent. At most 64 parts are buffered at
+ * once; opening another lets the oldest go the same way.
  *
  * A script element whose closing tag arrives after a flush loses its tags but not its content:
  * the text between is sent as plain text, which cannot run.
