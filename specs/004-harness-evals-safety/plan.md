@@ -543,6 +543,8 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | File | Create/Modify | Responsibility |
 |------|---------------|----------------|
 | `ai-core/mcp/risk.ts`、`risk.test.ts` | Modify | 注釈からの写像に `write` を加える |
+| `web/app/api/mcp/chat/route.test.ts`、`web/e2e/real-server.spec.ts`、`web/e2e/fixtures/mcp-chat.sse`、`mcp-chat-error.sse`、`mcp-servers.json` | Modify | `writeFile` が `write`、`deleteFile` が `destructive` になった写像に期待値と生成 fixture を合わせる（どちらも `/api/mcp/chat` は拒否のまま） |
+| `docs/modules/3-1-aci-and-mcp.md`、`.sdd/steering/tech.md` | Modify | 写像の表と steering の記述を新しい写像に合わせる |
 | `ai-core/mcp/connect.ts`、`connect.test.ts` | Modify | write / destructive のツールも区分付きで登録し、`toolsFor` の `risks` で絞る |
 | `ai-core/mcp/github.ts`、`github.test.ts` | Modify | 書き込み用の接続設定（issue 作成ツール 1 件） |
 | `ai-core/mcp/adapt.ts`、`adapt.test.ts` | Modify | MCP ツールに `externalContent: "mcp-response"` を付ける |

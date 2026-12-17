@@ -63,7 +63,7 @@ ID の規約: spec.md と plan.md は `REQ-###` / `DES-#.#` の見出しを持�
 | 4.11 | REQ-004 | C6, C9, C12, C19 | T-5.1, T-5.2, T-7.1, T-8.1, T-8.3, T-13.3, T-13.4, T-15.2, T-15.3, T-19.2, T-20.3, T-20.4, T-20.8, T-20.9 | `packages/ai-core/src/safety/sanitize.test.ts`, `packages/ai-core/src/safety/approval-policy.test.ts`, `packages/ai-core/src/aci/define-tool.test.ts` | 344d938, e49a289, 6e24e6d, b33572f, 730b9a8, b751f23, b00673e, 75d5d5f, d0ad9a1 |
 | 4.12 | REQ-004 | C7, C12, C19 | T-1.3, T-7.2, T-7.4, T-9.1, T-15.4, T-20.1, T-20.4 | `packages/ai-core/src/safety/approval-ledger.test.ts`, `apps/web/lib/server/sessions.test.ts`, `apps/web/lib/server/errors.test.ts`, research.md の「スパイクの実測結果」(D), `packages/ai-core/src/safety/approval-gate.test.ts` | 4c65703, 9e82593, b546704, e038ccb, 6edaf76 |
 | 4.13 | REQ-004 | C19 | T-15.6, T-20.3, T-20.4 |  |  |
-| 4.14 | REQ-004 | C10 | T-12.1, T-12.2 |  |  |
+| 4.14 | REQ-004 | C10 | T-12.1, T-12.2 | `packages/ai-core/src/mcp/risk.test.ts`, `packages/ai-core/src/mcp/connect.test.ts`, `apps/web/app/api/mcp/chat/route.test.ts`, `apps/web/e2e/real-server.spec.ts` | 85ed463 |
 | 4.15 | REQ-004 | C10, C11, C12 | T-1.3, T-11.1, T-12.3, T-13.1, T-13.2, T-13.3, T-13.4, T-15.2, T-20.2 | `packages/ai-core/src/rag/db/schema.db.test.ts`, `packages/ai-core/src/rag/db/client.pg.test.ts`, research.md の「スパイクの実測結果」(D), `packages/ai-core/src/helpdesk/mailbox.db.test.ts` | adf3f8a, 81e1045, 8bb9254, e038ccb, c6cd844 |
 | 5.1 | REQ-005 | C5, C17 | T-9.2, T-14.3, T-14.4, T-14.5 |  |  |
 | 5.2 | REQ-005 | C17 | T-14.3 |  |  |
@@ -82,6 +82,6 @@ ID の規約: spec.md と plan.md は `REQ-###` / `DES-#.#` の見出しを持�
 - 要件のないタスク: なし
 - タスクのない要件: なし
 - 設計の対応のない要件: なし
-- テストのない要件: 第 3 波（2.1、3.2、3.3、3.4、6.2、7.4、8.1、10.2、14.1、16.4、17.3、18.5 の 12 タスク。6.2 は出荷の審査の指摘を直して再出荷した）まで記入した（第 2 波までは 1.3、3.1、4.2、5.2、7.3、11.2、11.3、13.2、16.3、17.2、18.2、18.4、18.6、18.7 の 14 タスク）。12.1 は 12.2 と一緒に確定するので未記入。空欄の行は後の波のタスクが埋める。記入済みの行も、後の波のタスクが残っていれば要件の充足はまだ途中である
+- テストのない要件: 第 3 波（2.1、3.2、3.3、3.4、6.2、7.4、8.1、10.2、14.1、16.4、17.3、18.5 の 12 タスク。6.2 は出荷の審査の指摘を直して再出荷した）まで記入した（第 2 波までは 1.3、3.1、4.2、5.2、7.3、11.2、11.3、13.2、16.3、17.2、18.2、18.4、18.6、18.7 の 14 タスク）。12.1 は第 4 波として単独で出荷した（4.14 は 12.2 が残るため途中）。空欄の行は後の波のタスクが埋める。記入済みの行も、後の波のタスクが残っていれば要件の充足はまだ途中である
 - `(D)` は文書、型検査、コマンドの結果による確認
 - 補足: 6.1〜6.5 と 4.10 の「解説ドキュメントに明記」は文書の要件で、構造は `docs:check`（T-24.1）が検査する。T-1.3（スパイク）、T-15.6・T-18.8（公開 API）、T-16.1（ポートの型）、T-21.1（パッケージの構成）は振る舞いを持たない準備のタスクで、要件の充足は後続のタスクのテストが証明する

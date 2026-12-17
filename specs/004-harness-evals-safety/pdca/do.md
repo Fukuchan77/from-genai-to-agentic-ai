@@ -2,6 +2,23 @@
 
 ## 実装ログ
 
+### 2026-12-17 12.1 の再実装: **完了**（`/sdd-impl`、保留していた worktree の差分を最新の HEAD に載せ直した）
+
+- 元の差分は `git diff HEAD --binary` で退避してから適用した。テストだけを先に適用して RED（6 件失敗）を確かめ、次に `risk.ts` を適用して GREEN（`src/mcp/` の 7 ファイル 135 件）にした。
+- 12.1 だけで `writeFile` が `write` になり、Web の MCP ルートの期待値と fixture が古くなる問題（第 1 波の「12.1 の保留」）は、同じ変更の中で解消した:
+  `apps/web/app/api/mcp/chat/route.test.ts`（`writeFile` は `write`、`deleteFile` は `destructive` で拒否）、`apps/web/e2e/real-server.spec.ts`、`mise run e2e:fixtures` で再生成した 3 fixture（`mcp-chat.sse`、`mcp-chat-error.sse`、`mcp-servers.json`）。
+  モジュール文書 `docs/modules/3-1-aci-and-mcp.md` の写像の表と `.sdd/steering/tech.md` も、新しい写像に合わせた。
+- PROVE（`_Prove:_` の 5 変異、すべて検出）: 注釈なしを `read-only` → 6 件失敗。`readOnlyHint: "true"` を `true` と見なす → 2 件失敗。`destructiveHint` の確認を外す → `expected 'read-only' to be 'destructive'`。`write` の分岐を外す → `expected { name: 'writer', … } to match object { risk: 'write', … }`。`destructiveHint` の欠落を `false` と見なす → `expected 'write' to be 'destructive'`。ファイルは復元済み。
+- 検証: `mise run gate` が緑（ai-core 5501 件、web 1774 件、eval-suite 46 件、root 484 件、`docs:check`）。途中の 1 回は `safety/sanitize.test.ts` の実行時間の比較が負荷で外れて赤になった。単独で 3 回、全体でもう 1 回流すと緑で、12.1 の変更からは届かないファイルなので、既存の不安定なテストとして扱う。
+- 審査（Codex、`.sdd/reviews/004-harness-evals-safety-12.1-codex.md`）: MEDIUM 1 件（境界の外の変更）は学習者の判断へ回した。LOW 1 件（文書の表の write 行）は成立したので直した。
+- 学習者の判断（2026-12-17、`/sdd-ship` の引数で承認）: 12.1 の `_Boundary:_` に `web/app/api/mcp/chat/route.test.ts`、`web/e2e/real-server.spec.ts`、`web/e2e/fixtures/mcp-chat.sse`、`mcp-chat-error.sse`、`mcp-servers.json`、`docs/modules/3-1-aci-and-mcp.md`、`.sdd/steering/tech.md` を加えた。`tasks.md`（境界と承認の記録）と `plan.md` のファイル計画に反映済み。
+
+### 2026-12-17 12.1 の出荷の判定: **GO**（1 タスク。境界の拡張は学習者が承認）
+
+- 対象: 12.1。12.2 を待たずに 12.1 だけで gate が緑になるよう、Web のテストと fixture、文書、steering を同じ変更に含めた（上の再実装の記録のとおり）。
+- 検証: `mise run gate` が緑（ai-core 5501 件実行・失敗 0・skipped 4、web 1774 件、eval-suite 46 件、root 484 件、`docs:check` の 247 件のテスト参照）。`risk.test.ts` 24 件、`connect.test.ts` 32 件、`app/api/mcp/chat/route.test.ts` 18 件がいずれも実行された。`spec-refs.sh --base main` は指摘なし。
+- 境界: 学習者の承認で拡張した 7 ファイルを含めて、変更はすべて 12.1 の境界の内側にある。
+
 ### 2026-12-17 第 3 波の再出荷の判定: **GO**（12 タスク。6.2 の修正を含む）
 
 - 対象: 2.1、3.2、3.3、3.4、6.2、7.4、8.1、10.2、14.1、16.4、17.3、18.5。12.1 は 12.2 と一緒に確定するので、引き続き未チェック。

@@ -31,6 +31,8 @@
   （新しいマイグレーションとリスク区分の写像で、既存の期待値が古くなるため）。**12.1 は 12.2 と一緒に確定する**: 12.1 だけを統合すると、`writeFile` の区分が
   `write` に変わり、Web の MCP ルートのテストと fixture が落ちて gate が赤になる。そのため第 1 波は 12.1 を除いて出荷し、12.1 は未チェックのまま第 1 波の残りとして数えない。
   実装は worktree `.sdd-fleet/004-harness-evals-safety-12.1` に未コミットで残してある（消さない）。
+- 出荷の審査で学習者が承認した変更（2026-12-17）: 12.1 の境界に `web/app/api/mcp/chat/route.test.ts`、`web/e2e/real-server.spec.ts`、`web/e2e/fixtures/mcp-chat.sse`、`mcp-chat-error.sse`、`mcp-servers.json`、`docs/modules/3-1-aci-and-mcp.md`、`.sdd/steering/tech.md` を加えた
+  （`writeFile` の区分が `write` に変わると、Web の MCP ルートのテスト、生成 fixture、写像を説明する文書と steering の記述が古くなるため。同じ変更の中で直さないと gate が赤になる）。上の「12.1 は 12.2 と一緒に確定する」は、この変更で 12.1 単独の出荷になった。
 - 出荷の審査で学習者が承認した変更（2026-12-16）: 6.1 と 10.1 の境界に `ai-core/summarize/tokens.ts` と `tokens.test.ts` を加えた（`<|endoftext|>` などを含む文字列で
   トークンの推定が例外を投げるのを直すため）。
 - `zod` を依存に持つのは `packages/ai-core` だけ。`apps/web`、`packages/eval-suite`、`scripts/` が検証に使うスキーマは `ai-core` に置き、公開 API から使う。
@@ -468,8 +470,8 @@ _Depends:_ 1.3, 8.2
 _Requirements:_ 4.1, 4.7, 4.8, 4.14, 4.15
 _Traces:_ REQ-004, C10
 
-- [ ] 12.1 (P) MCP の注釈からリスク区分への写像
-  _Boundary:_ `ai-core/mcp/risk.ts`, `ai-core/mcp/risk.test.ts`, `ai-core/mcp/connect.test.ts`
+- [x] 12.1 (P) MCP の注釈からリスク区分への写像
+  _Boundary:_ `ai-core/mcp/risk.ts`, `ai-core/mcp/risk.test.ts`, `ai-core/mcp/connect.test.ts`, `web/app/api/mcp/chat/route.test.ts`, `web/e2e/real-server.spec.ts`, `web/e2e/fixtures/mcp-chat.sse`, `web/e2e/fixtures/mcp-chat-error.sse`, `web/e2e/fixtures/mcp-servers.json`, `docs/modules/3-1-aci-and-mcp.md`, `.sdd/steering/tech.md`
   _Depends:_ none
   _Requirements:_ 4.14
   _Traces:_ REQ-004, C10
