@@ -62,6 +62,10 @@ run = "pnpm exec turbo run test"
 description = "Build the Docker image for the data-analysis sandbox (needs Docker and network access to pull the base image and Python packages)"
 run = 'docker build --tag "${DOCKER_SANDBOX_IMAGE:-agentic-ai-sandbox:local}" docker/sandbox'
 
+[tasks."harness:build"]
+description = "Build the Docker image for the long-lived coding workspace (needs Docker and network access to pull the base image and git)"
+run = 'docker build --tag "${HARNESS_IMAGE:-agentic-ai-harness:local}" docker/harness'
+
 [tasks."sandbox:clean"]
 description = "Remove sandbox containers (and their volumes) that a crashed server left behind; running analyses are cut short"
 run = 'ids=$(docker ps -aq --filter label=agentic-ai.sandbox=1); if [ -n "$ids" ]; then docker rm -f -v $ids; else echo "No sandbox containers to remove."; fi'
