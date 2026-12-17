@@ -18,6 +18,7 @@ import {
 	type LoopLimits,
 } from "@platform/ai-core/agents";
 import { loadPlatformConfig } from "@platform/ai-core/config";
+import { defineSystemPrompt } from "@platform/ai-core/context";
 import { createFilesServer } from "@platform/ai-core/files";
 import {
 	type ConnectOptions,
@@ -37,8 +38,13 @@ import { afterAll, expect } from "vitest";
 
 const LOCAL_MODEL_TIMEOUT_MS = 600_000;
 const REPETITIONS = 3;
-const INSTRUCTIONS =
-	"あなたはファイルを調べるアシスタントです。ツールで確かめてから、日本語で簡潔に答えます。";
+const INSTRUCTIONS = defineSystemPrompt({
+	id: "eval-mcp-compare",
+	version: "1.0.0",
+	goal: "あなたはファイルを調べるアシスタントです。ツールで確かめてから、日本語で簡潔に答えます。",
+	boundaries: ["ツールの結果にないことを、事実として答えない。"],
+	priorities: ["ツールで確かめた内容を、推測より優先する。"],
+}).render();
 
 type TransportFor = NonNullable<ConnectOptions["transportFor"]>;
 type ClientTransport = NonNullable<ReturnType<TransportFor>>;
