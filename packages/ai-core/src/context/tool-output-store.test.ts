@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { checkDescription } from "../aci/description-check";
 import type { AciTool, ToolOutcome } from "../aci/types";
 import { createExternalContentLog } from "../agents/observer";
+import { ConfigError } from "../config/load";
 import { createFakeClock } from "../ports/clock";
-import { createRunSafety, type InjectionWarning } from "../safety/external-content";
+import { createRunSafety, type InjectionWarning, type RunSafety } from "../safety/external-content";
 import {
 	createReadToolOutputTool,
 	createToolOutputStore,
@@ -124,7 +125,9 @@ describe("createToolOutputStore", () => {
 
 describe("createReadToolOutputTool", () => {
 	it("is a read-only tool with a description that passes the ACI check", () => {
-		const tool = createReadToolOutputTool(createToolOutputStore());
+		const tool = createReadToolOutputTool(createToolOutputStore(), {
+			safety: createSafety().safety,
+		});
 
 		expect(READ_TOOL_OUTPUT_TOOL_NAME).toBe("readToolOutput");
 		expect(tool.name).toBe("readToolOutput");
@@ -133,7 +136,9 @@ describe("createReadToolOutputTool", () => {
 	});
 
 	it("accepts a non-negative offset and a limit from 1 up to the maximum, and nothing else", () => {
-		const { inputSchema } = createReadToolOutputTool(createToolOutputStore());
+		const { inputSchema } = createReadToolOutputTool(createToolOutputStore(), {
+			safety: createSafety().safety,
+		});
 		const parse = (value: unknown) => inputSchema.safeParse(value).success;
 		const good = { handle: "h", offset: 0, limit: 1 };
 
@@ -152,7 +157,7 @@ describe("createReadToolOutputTool", () => {
 		function setup() {
 			const store = createToolOutputStore();
 			const handle = store.put({ toolName: "t", text });
-			return { handle, tool: createReadToolOutputTool(store) };
+			return { handle, tool: createReadToolOutputTool(store, { safety: createSafety().safety }) };
 		}
 
 		it("returns the characters from offset for limit characters", async () => {
@@ -206,7 +211,7 @@ describe("createReadToolOutputTool", () => {
 		it("never splits a surrogate pair between two reads", async () => {
 			const store = createToolOutputStore();
 			const handle = store.put({ toolName: "t", text: "ab😀cd" });
-			const tool = createReadToolOutputTool(store);
+			const tool = createReadToolOutputTool(store, { safety: createSafety().safety });
 			const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
 			let rebuilt = "";
 			for (let offset = 0; offset < 6; offset += 3) {
@@ -291,15 +296,24 @@ describe("createReadToolOutputTool", () => {
 			});
 		});
 
-		it("delimits the fragment even when the tool was built without a RunSafety", async () => {
+		it("cannot be built without a RunSafety, so no external fragment skips the taint", async () => {
 			const store = createToolOutputStore();
 			const handle = store.forOrigin(origin).put({ toolName: "readFile", text: "0123456789" });
-			const tool = createReadToolOutputTool(store);
+			const build = (options: unknown) =>
+				createReadToolOutputTool(store, options as { safety: RunSafety });
 
-			const out = ok(await call(tool, { handle, offset: 0, limit: 4 }));
+			expect(() => build(undefined)).toThrow(ConfigError);
+			expect(() => build({})).toThrow(ConfigError);
+			expect(() => build({ safety: undefined })).toThrow(ConfigError);
+			expect(() => build({ safety: null })).toThrow(ConfigError);
 
-			expect(out).toContain('<external-content kind="file-content" source="notes/report.md">');
+			// With a RunSafety the same output is read, delimited, and taints the run.
+			const { safety } = createSafety();
+			const out = ok(
+				await call(createReadToolOutputTool(store, { safety }), { handle, offset: 0, limit: 4 }),
+			);
 			expect(out).toContain("0123");
+			expect(safety.tainted()).toBe(true);
 		});
 
 		it("does not hand the fragment on when recording the ingestion fails", async () => {
@@ -322,7 +336,9 @@ describe("createReadToolOutputTool", () => {
 
 	describe("a handle that is not found", () => {
 		it("comes back as a result saying so, not as an error", async () => {
-			const tool = createReadToolOutputTool(createToolOutputStore());
+			const tool = createReadToolOutputTool(createToolOutputStore(), {
+				safety: createSafety().safety,
+			});
 
 			const outcome = await call(tool, { handle: "out-nope", offset: 0, limit: 10 });
 
@@ -331,7 +347,9 @@ describe("createReadToolOutputTool", () => {
 		});
 
 		it("does not echo the handle it was given", async () => {
-			const tool = createReadToolOutputTool(createToolOutputStore());
+			const tool = createReadToolOutputTool(createToolOutputStore(), {
+				safety: createSafety().safety,
+			});
 
 			const out = ok(
 				await call(tool, { handle: "out-<script>alert(1)</script>", offset: 0, limit: 10 }),

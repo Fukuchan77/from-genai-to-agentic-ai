@@ -3,7 +3,8 @@ import { z } from "zod";
 import { defineAciTool } from "../aci/define-tool";
 import type { AciTool } from "../aci/types";
 import { EXTERNAL_CONTENT_KINDS, type ExternalContentKind } from "../agents/observer";
-import { type RunSafety, wrapExternalContent } from "../safety/external-content";
+import { ConfigError } from "../config/load";
+import type { RunSafety } from "../safety/external-content";
 import type { ToolOutputStore } from "./disclosure";
 
 export const READ_TOOL_OUTPUT_TOOL_NAME = "readToolOutput";
@@ -92,11 +93,11 @@ function insidePair(text: string, index: number): boolean {
 
 export interface ReadToolOutputOptions {
 	/**
-	 * The run's guard. A fragment of an output that was external content passes through its
-	 * `ingest`, so the run is tainted and the origin recorded. Without it the fragment is still
-	 * delimited, but nothing is recorded.
+	 * The run's guard, required. A fragment of an output that was external content passes through
+	 * its `ingest`, so the run is tainted and the origin recorded. A tool built without it could
+	 * hand external text to the model without tainting the run, so construction refuses.
 	 */
-	readonly safety?: RunSafety | undefined;
+	readonly safety: RunSafety;
 }
 
 /**
@@ -106,8 +107,15 @@ export interface ReadToolOutputOptions {
  */
 export function createReadToolOutputTool(
 	store: ReadableToolOutputStore,
-	options: ReadToolOutputOptions = {},
+	options: ReadToolOutputOptions,
 ): AciTool<{ handle: string; offset: number; limit: number }, string> {
+	// The type already demands it; this guards callers that bypass the type system.
+	const safety = (options as Partial<ReadToolOutputOptions> | undefined)?.safety;
+	if (safety === undefined || safety === null) {
+		throw new ConfigError(
+			"createReadToolOutputTool needs the run's RunSafety: without it a fragment of external content would not taint the run.",
+		);
+	}
 	return defineAciTool({
 		name: READ_TOOL_OUTPUT_TOOL_NAME,
 		description: READ_TOOL_OUTPUT_DESCRIPTION,
@@ -138,11 +146,7 @@ export function createReadToolOutputTool(
 			const fragment = text.slice(start, end);
 			const header = `[保存した出力の ${start}-${end} 文字目（終端は含まない）/ 全 ${text.length} 文字]`;
 			if (origin === undefined) return `${header}\n${fragment}`;
-			const wrapped =
-				options.safety === undefined
-					? wrapExternalContent({ ...origin, text: fragment })
-					: options.safety.ingest({ ...origin, text: fragment });
-			return `${header}\n${wrapped}`;
+			return `${header}\n${safety.ingest({ ...origin, text: fragment })}`;
 		},
 	});
 }
