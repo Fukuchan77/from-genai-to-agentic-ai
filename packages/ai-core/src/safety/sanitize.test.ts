@@ -1451,6 +1451,20 @@ describe("createSanitizingUIStream", () => {
 			});
 		});
 
+		it("keeps the last metadata of the deltas it merges, as a client reading the stream would", async () => {
+			const output = await run([
+				{ type: "text-start", id: "t" },
+				{ type: "text-delta", id: "t", delta: "a", providerMetadata: { p: { n: 1 } } },
+				{ type: "text-delta", id: "t", delta: "b", providerMetadata: { p: { n: 2 } } },
+				{ type: "text-delta", id: "t", delta: "c" },
+				{ type: "text-end", id: "t" },
+			]);
+			const deltas = output.filter((chunk) => chunk.type === "text-delta");
+			expect(textOf(output)).toBe("abc");
+			expect(deltas).toHaveLength(1);
+			expect(deltas[0]).toMatchObject({ providerMetadata: { p: { n: 2 } } });
+		});
+
 		it("sends metadata that has no text to ride on as an empty delta at the end of the part", async () => {
 			const output = await run([
 				{ type: "text-start", id: "t" },
@@ -1642,6 +1656,114 @@ describe("createSanitizingUIStream", () => {
 		});
 	});
 
+	describe("step boundaries", () => {
+		const BOUNDARIES = ["finish-step", "reset-step", "finish", "abort"] as const;
+
+		/** One part of `type` whose deltas are separated by a boundary chunk. */
+		function across(
+			boundary: (typeof BOUNDARIES)[number],
+			deltas: readonly string[],
+			kind: "text" | "reasoning" = "text",
+		): UIMessageChunk[] {
+			const chunks: UIMessageChunk[] = [{ type: `${kind}-start`, id: "t" } as UIMessageChunk];
+			deltas.forEach((delta, index) => {
+				if (index > 0) chunks.push({ type: boundary } as UIMessageChunk);
+				chunks.push({ type: `${kind}-delta`, id: "t", delta } as UIMessageChunk);
+			});
+			chunks.push({ type: `${kind}-end`, id: "t" } as UIMessageChunk);
+			return chunks;
+		}
+
+		it("does not let a delta after a step boundary finish a link whose start was sent", async () => {
+			for (const boundary of BOUNDARIES) {
+				const output = textOf(await run(across(boundary, ["[x](java", "script:alert(1))"])));
+				expectNothingLeftToRemove(output, boundary);
+			}
+		});
+
+		it("does not let a delta after a step boundary finish a tag whose start was sent", async () => {
+			for (const boundary of BOUNDARIES) {
+				const output = textOf(
+					await run(across(boundary, ["ok <x title=a", " onclick=alert(1)>t"])),
+				);
+				expectNothingLeftToRemove(output, boundary);
+				const definition = textOf(await run(across(boundary, ["[a]:", " javascript:alert(1)"])));
+				expectNothingLeftToRemove(definition, boundary);
+			}
+		});
+
+		it("leaves nothing to remove when a boundary falls at any position of the text", async () => {
+			for (const boundary of ["finish-step", "reset-step"] as const) {
+				for (const text of HOSTILE) {
+					for (const deltas of twoWayCuts(text)) {
+						const output = textOf(await run(across(boundary, deltas)));
+						expectNothingLeftToRemove(output, `${boundary} ${JSON.stringify(deltas)}`);
+					}
+				}
+			}
+		}, 60_000);
+
+		it("keeps settled harmless text intact at a step boundary", async () => {
+			const output = textOf(
+				await run(across("finish-step", ["see [docs](https://e.com) and a < b\n", "more"])),
+			);
+			expect(output).toBe("see [docs](https://e.com) and a < b\nmore");
+		});
+
+		it("treats a reasoning part like a text part at boundaries and at the 512-character limit", async () => {
+			for (const boundary of BOUNDARIES) {
+				const output = await run(across(boundary, ["[x](java", "script:alert(1))"], "reasoning"));
+				expectNothingLeftToRemove(textOf(output, "t", "reasoning-delta"), boundary);
+			}
+			const long = await run([
+				{ type: "reasoning-start", id: "r" },
+				{ type: "reasoning-delta", id: "r", delta: `<x ${"a".repeat(510)}` },
+				{ type: "reasoning-delta", id: "r", delta: " onclick=alert(1)>" },
+				{ type: "reasoning-end", id: "r" },
+			]);
+			expectNothingLeftToRemove(textOf(long, "r", "reasoning-delta"), "512 limit");
+			for (const deltas of twoWayCuts("[x](javascript:alert(1)) <img src=x onerror=alert(1)>")) {
+				const output = await run(across("finish-step", deltas, "reasoning"));
+				expectNothingLeftToRemove(textOf(output, "t", "reasoning-delta"), JSON.stringify(deltas));
+			}
+		});
+
+		it("removes a finished dangerous construct that is still buffered when the stream aborts", async () => {
+			const output = await run([
+				{ type: "text-start", id: "t" },
+				{ type: "text-delta", id: "t", delta: "[x](javascript:alert(1))" },
+				{ type: "abort", reason: "user" },
+			]);
+			expect(output.map((chunk) => chunk.type)).toEqual(["text-start", "text-delta", "abort"]);
+			expectNothingLeftToRemove(textOf(output), "abort");
+			expect(textOf(output)).toBe("x");
+		});
+	});
+
+	describe("many open parts", () => {
+		it("holds text back for a bounded number of parts, and stays safe for the ones it lets go", async () => {
+			const count = 300;
+			const chunks: UIMessageChunk[] = [];
+			for (let index = 0; index < count; index++) {
+				chunks.push({ type: "text-start", id: `p${index}` });
+				chunks.push({ type: "text-delta", id: `p${index}`, delta: "[x](java" });
+			}
+			const ends: UIMessageChunk[] = [];
+			for (let index = 0; index < count; index++) {
+				ends.push({ type: "text-delta", id: `p${index}`, delta: "script:alert(1))" });
+				ends.push({ type: "text-end", id: `p${index}` });
+			}
+			const output = await run([...chunks, ...ends]);
+			const firstEnd = output.findIndex((chunk) => chunk.type === "text-end");
+			const early = output.slice(0, firstEnd).filter((chunk) => chunk.type === "text-delta");
+			// Only a small, fixed number of parts may still be holding text when the ends arrive.
+			expect(early.length).toBeGreaterThanOrEqual(count - 64);
+			for (let index = 0; index < count; index++) {
+				expectNothingLeftToRemove(textOf(output, `p${index}`), `part ${index}`);
+			}
+		});
+	});
+
 	describe("a stream that ends badly", () => {
 		/** A source that hands over its chunks, then fails, so none of them is lost to the failure. */
 		function failingSource(chunks: readonly UIMessageChunk[], error: unknown) {
@@ -1691,14 +1813,14 @@ describe("createSanitizingUIStream", () => {
 			expect(output.map((chunk) => chunk.type)).toEqual(["text-start", "text-delta"]);
 		});
 
-		it("sends everything buffered, an unfinished link included, before an abort", async () => {
+		it("sends everything buffered before an abort, an unfinished link neutralized", async () => {
 			const output = await run([
 				{ type: "text-start", id: "t" },
 				{ type: "text-delta", id: "t", delta: "a [x](javas" },
 				{ type: "abort", reason: "user" },
 			]);
 			expect(output.map((chunk) => chunk.type)).toEqual(["text-start", "text-delta", "abort"]);
-			expect(textOf(output)).toBe("a [x](javas");
+			expect(textOf(output)).toBe("a &#91;x&#93;(javas");
 		});
 
 		it("sends everything buffered before the end of a step and of the message", async () => {
@@ -1714,7 +1836,7 @@ describe("createSanitizingUIStream", () => {
 				"finish-step",
 				"finish",
 			]);
-			expect(textOf(output)).toBe("a ");
+			expect(textOf(output)).toBe("a &lt;b");
 		});
 
 		it("cancels the source with the reason it was cancelled with", async () => {
