@@ -245,8 +245,11 @@ describe("risk classes and the allow-list", () => {
 			statusOf(reg, "fixture").tools.map((tool) => [tool.name, tool]),
 		);
 		expect(byName.reader).toMatchObject({ risk: "read-only", registered: true });
-		for (const name of ["writer", "remover", "silent", "liar"]) {
+		expect(byName.writer).toMatchObject({ risk: "write", registered: false });
+		for (const name of ["remover", "silent", "liar"]) {
 			expect(byName[name]).toMatchObject({ risk: "destructive", registered: false });
+		}
+		for (const name of ["writer", "remover", "silent", "liar"]) {
 			expect(byName[name]?.disabledReason).toContain("read-only");
 		}
 		expect(reg.toolsFor("agent").map((tool) => tool.name)).toEqual(["reader"]);
@@ -492,7 +495,7 @@ describe("the platform's own file server over MCP", () => {
 		const byName = Object.fromEntries(
 			statusOf(reg, "files").tools.map((tool) => [tool.name, tool]),
 		);
-		expect(byName.writeFile).toMatchObject({ risk: "destructive", registered: false });
+		expect(byName.writeFile).toMatchObject({ risk: "write", registered: false });
 		expect(byName.deleteFile).toMatchObject({ risk: "destructive", registered: false });
 	});
 

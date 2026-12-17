@@ -74,7 +74,8 @@
   SSR 層のバンドルでは pgvector の tarball を読めず失敗する（Route Handler では動く）。`next.config.ts` に
   `@electric-sql/pglite` と `@electric-sql/pglite-pgvector` を列挙し、全レイヤで `node_modules` から読む。Vitest では
   検出できないので、実サーバー E2E（`real-server.spec.ts`）が回帰を守る。
-- **MCP ツールのリスク区分は注釈から決める**（M3、）— `readOnlyHint === true` だけが `read-only`。それ以外（注釈なしを含む）は
+- **MCP ツールのリスク区分は注釈から決める**（M3、）— `readOnlyHint === true`（`destructiveHint` が `true` でない）だけが `read-only`、
+  `destructiveHint === false` を明示したものだけが `write`。それ以外（注釈なし、`readOnlyHint: true` でないときの `destructiveHint` の欠落を含む）は
   `destructive` で、`write` / `destructive` は `buildToolSet` が登録を拒む（書き込み系の MCP ツールは使えない）。許可リスト（`schemas`）に載せた
   ツールだけをエージェントごとに渡し、ツール数は 20 個以下に数える。注釈はサーバーが提供する信頼できないヒントとして扱う。
   自作サーバーは `files/`（stdio、許可ルートの外に出ない）で、`trustErrorMeta` を真にするのはこれだけ。

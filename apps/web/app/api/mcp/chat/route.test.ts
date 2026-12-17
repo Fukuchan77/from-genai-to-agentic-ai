@@ -220,13 +220,16 @@ describe("POST /api/mcp/chat — rejections before any LLM call", () => {
 
 	it("rejects an allow-list that asks for a write or destructive tool with 400", async () => {
 		await install();
-		for (const name of ["writeFile", "deleteFile"]) {
+		for (const [name, risk] of [
+			["writeFile", "write"],
+			["deleteFile", "destructive"],
+		] as const) {
 			const response = await POST(chatRequest("x", { allow: { files: [name] } }));
 			expect(response.status).toBe(400);
 			const { error } = await errorBody(response);
 			expect(error.code).toBe("invalid-request");
 			expect(error.message).toContain(name);
-			expect(error.message).toContain("destructive");
+			expect(error.message).toContain(`リスク区分は ${risk} です`);
 		}
 		expect(created.options).toHaveLength(0);
 	});

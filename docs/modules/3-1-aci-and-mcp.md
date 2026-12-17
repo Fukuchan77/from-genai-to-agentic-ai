@@ -126,11 +126,12 @@ GitHub の公式ホスト型 MCP サーバー（`githubServerConfig`）は、`GI
 
 | 注釈の状態 | リスク区分 |
 |---|---|
-| `readOnlyHint: true` だけ | `read-only` |
-| 注釈なし、形が不正、`readOnlyHint: false` | `destructive` |
+| `readOnlyHint: true` で、`destructiveHint` が `true` でない | `read-only` |
+| `readOnlyHint` が欠落または `false`、かつ `destructiveHint: false`（両方とも真偽値） | `write` |
+| 注釈なし、形が不正、`readOnlyHint: true` でないときの `destructiveHint` の欠落、`destructiveHint: true` | `destructive` |
 | `destructiveHint: true`（`readOnlyHint: true` を併記していても） | `destructive` |
 
-注釈は**サーバーが自分について言うヒント**で、信頼の境界の外にあります。そのため、明示的な `readOnlyHint: true` だけを `read-only` と認め、それ以外（欠落、型違い、矛盾を含む）は、安全側の `destructive` にします。自分のオブジェクトのプロパティだけを読み、継承された `readOnlyHint` は信じません。自作サーバーの `writeFile` と `deleteFile` は、`readOnlyHint: false` を付けて公開します。
+注釈は**サーバーが自分について言うヒント**で、信頼の境界の外にあります。そのため、明示的な `readOnlyHint: true` だけを `read-only` と認め、`destructiveHint: false` を明示したものだけを `write` と認めます。それ以外（欠落、型違い、矛盾を含む）は、安全側の `destructive` にします。`readOnlyHint: true` でないときの `destructiveHint` の欠落は、MCP の既定値 `true` として扱います（`readOnlyHint: true` だけを示すツールは `read-only` です）。自分のオブジェクトのプロパティだけを読み、継承されたヒントは信じません。自作サーバーの `writeFile` は `{ readOnlyHint: false, destructiveHint: false }` で `write` に、`deleteFile` は `destructiveHint: true` で `destructive` になります。
 
 ### 致命的エラーのラッチ
 
