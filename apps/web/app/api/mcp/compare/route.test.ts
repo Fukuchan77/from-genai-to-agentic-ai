@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { EXTERNAL_CONTENT_CLAUSE, SYSTEM_PROMPT_HEADINGS } from "@platform/ai-core/context";
 import { PlatformError } from "@platform/ai-core/errors";
 import { createFileTools } from "@platform/ai-core/files";
 import {
@@ -22,14 +23,18 @@ import {
 import { verifyOrWriteFixture } from "../../../../../../scripts/e2e/generate-sse-fixtures.mjs";
 import { POST } from "./route";
 
-const created = vi.hoisted(() => ({ signals: [] as AbortSignal[] }));
+const created = vi.hoisted(() => ({
+	signals: [] as AbortSignal[],
+	instructions: [] as unknown[],
+}));
 
 vi.mock("@platform/ai-core/agents", async (importOriginal) => {
 	const original = await importOriginal<typeof import("@platform/ai-core/agents")>();
 	return {
 		...original,
-		createGuardedAgent: ((options: { signal: AbortSignal }) => {
+		createGuardedAgent: ((options: { signal: AbortSignal; instructions: unknown }) => {
 			created.signals.push(options.signal);
+			created.instructions.push(options.instructions);
 			return original.createGuardedAgent(options as never);
 		}) as typeof original.createGuardedAgent,
 	};
@@ -71,6 +76,7 @@ afterEach(() => {
 	vi.mocked(getMcpRegistry).mockReset();
 	vi.mocked(getMcpRegistry).mockImplementation(async () => registry);
 	created.signals.length = 0;
+	created.instructions.length = 0;
 });
 
 async function install(overrides: Partial<Platform> = {}, use: McpRegistry = registry) {
@@ -258,6 +264,27 @@ describe("POST /api/mcp/compare — the two runs in mock mode", () => {
 		expect(text).toContain("許可ルート");
 		expect(text).not.toContain("fatal tool error");
 		expect(text).not.toContain("FatalToolError");
+	});
+
+	it("gives both runs the three-part system prompt with the external-content clause", async () => {
+		await install();
+
+		await POST(compareRequest({ task: "list-and-read" }));
+
+		expect(created.instructions).toHaveLength(2);
+		for (const instructions of created.instructions) {
+			const text = String(instructions);
+			const goal = text.indexOf(`# ${SYSTEM_PROMPT_HEADINGS.goal}`);
+			const boundaries = text.indexOf(`# ${SYSTEM_PROMPT_HEADINGS.boundaries}`);
+			const priorities = text.indexOf(`# ${SYSTEM_PROMPT_HEADINGS.priorities}`);
+			expect(goal).toBeGreaterThanOrEqual(0);
+			expect(boundaries).toBeGreaterThan(goal);
+			expect(priorities).toBeGreaterThan(boundaries);
+			expect(text).toContain(EXTERNAL_CONTENT_CLAUSE);
+			// The wording the run always had stays in the prompt.
+			expect(text).toContain("あなたはファイルを調べるアシスタントです。");
+			expect(text).toContain("ツールで確かめてから、日本語で簡潔に答えます。");
+		}
 	});
 
 	it("passes the request's abort signal to both runs", async () => {
