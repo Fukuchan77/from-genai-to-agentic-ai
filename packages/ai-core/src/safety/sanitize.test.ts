@@ -1740,6 +1740,81 @@ describe("createSanitizingUIStream", () => {
 		});
 	});
 
+	describe("half a surrogate pair at a boundary", () => {
+		const isWellFormed = (text: string): boolean => text.isWellFormed();
+
+		it("sends nothing after the chunk that ends the message", async () => {
+			for (const ending of ["finish", "abort"] as const) {
+				const output = await run([
+					{ type: "text-start", id: "t" },
+					{ type: "text-delta", id: "t", delta: "x\n\ud83d" },
+					{ type: ending } as UIMessageChunk,
+				]);
+				const endAt = output.findIndex((chunk) => chunk.type === ending);
+				expect(endAt, ending).toBe(output.length - 1);
+				expect(textOf(output), ending).toBe("x\n\ufffd");
+				expect(isWellFormed(textOf(output)), ending).toBe(true);
+			}
+		});
+
+		it("sends held provider metadata before the chunk that ends the message", async () => {
+			for (const ending of ["finish", "abort"] as const) {
+				for (const delta of ["\ud83d", ""]) {
+					const output = await run([
+						{ type: "text-start", id: "t" },
+						{ type: "text-delta", id: "t", delta, providerMetadata: { p: { k: 1 } } },
+						{ type: ending } as UIMessageChunk,
+					]);
+					const endAt = output.findIndex((chunk) => chunk.type === ending);
+					expect(endAt, `${ending} ${JSON.stringify(delta)}`).toBe(output.length - 1);
+					const carrier = output.findIndex(
+						(chunk) => chunk.type === "text-delta" && chunk.providerMetadata !== undefined,
+					);
+					expect(carrier, `${ending} ${JSON.stringify(delta)}`).toBeGreaterThan(-1);
+					expect(carrier).toBeLessThan(endAt);
+				}
+			}
+		});
+
+		it("keeps a pair whole across a step boundary, and well formed when it never completes", async () => {
+			for (const boundary of ["finish-step", "reset-step"] as const) {
+				const completed = await run([
+					{ type: "text-start", id: "t" },
+					{ type: "text-delta", id: "t", delta: "x\n\ud83d" },
+					{ type: boundary } as UIMessageChunk,
+					{ type: "text-delta", id: "t", delta: "\ude00y" },
+					{ type: "text-end", id: "t" },
+				]);
+				expect(textOf(completed), boundary).toBe("x\n\u{1f600}y");
+				for (const chunk of completed) {
+					if (chunk.type === "text-delta") expect(isWellFormed(chunk.delta), boundary).toBe(true);
+				}
+				const abandoned = await run([
+					{ type: "text-start", id: "t" },
+					{ type: "text-delta", id: "t", delta: "x\n\ud83d" },
+					{ type: boundary } as UIMessageChunk,
+				]);
+				expect(isWellFormed(textOf(abandoned)), boundary).toBe(true);
+				const restarted = await run([
+					{ type: "text-start", id: "t" },
+					{ type: "text-delta", id: "t", delta: "x\n\ud83d" },
+					{ type: boundary } as UIMessageChunk,
+					{ type: "text-end", id: "t" },
+				]);
+				expect(isWellFormed(textOf(restarted)), boundary).toBe(true);
+			}
+		});
+
+		it("sends a half pair that the part ends on as a replacement character", async () => {
+			const output = await run([
+				{ type: "text-start", id: "t" },
+				{ type: "text-delta", id: "t", delta: "a\ud83d" },
+				{ type: "text-end", id: "t" },
+			]);
+			expect(textOf(output, "t")).toBe("a\ufffd");
+		});
+	});
+
 	describe("many open parts", () => {
 		it("holds text back for a bounded number of parts, and stays safe for the ones it lets go", async () => {
 			const count = 300;
