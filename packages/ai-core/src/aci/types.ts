@@ -1,11 +1,17 @@
 import type { Tool, ToolSet } from "ai";
 import type { z } from "zod";
+import type { ExternalContentKind } from "../agents/observer";
 import type { FeatureId, RequiredEnvVariable } from "../config/feature-requirements";
+import type { ToolOutputStore } from "../context/disclosure";
 import type { Clock } from "../ports/clock";
+import type { RunSafety } from "../safety/external-content";
 import type { JsonSchemaNode } from "./description-check";
 import type { FatalLatch } from "./fatal";
 
-/** Risk class of a tool. M1 registers only `read-only` tools (constitution principle 6). */
+/**
+ * Risk class of a tool. A `write` or `destructive` tool is registered only in a tool set whose
+ * runtime has an approval gate; without one, `buildToolSet` refuses it.
+ */
 export const TOOL_RISKS = ["read-only", "write", "destructive"] as const;
 export type ToolRisk = (typeof TOOL_RISKS)[number];
 
@@ -24,6 +30,15 @@ export type ToolOutcome<T> =
 	| { readonly ok: true; readonly data: T }
 	| { readonly ok: false; readonly failure: ToolFailure };
 
+/**
+ * The part of a run's approval gate that tools read: the approval a learner gave for a tool call.
+ * The approval gate's handle satisfies it.
+ */
+export interface ApprovalGateHandle {
+	/** The id of the approval this run consumed for `toolCallId`, or `undefined` when it has none. */
+	approvalIdOf(toolCallId: string): string | undefined;
+}
+
 /** Per-run settings every converted tool receives. */
 export interface ToolRuntime {
 	readonly clock: Clock;
@@ -34,6 +49,14 @@ export interface ToolRuntime {
 	 * recoverable and the loop continues.
 	 */
 	readonly fatal?: FatalLatch | undefined;
+	/** The run's approval gate. A `write` or `destructive` tool is accepted only when it is set. */
+	readonly gate?: ApprovalGateHandle | undefined;
+	/** `read-only` leaves `write` and `destructive` tools out of the tool set. Default `normal`. */
+	readonly mode?: "normal" | "read-only" | undefined;
+	/** Watches the external content the run takes in. Set it for a tool that declares `externalContent`. */
+	readonly safety?: RunSafety | undefined;
+	/** Keeps a large output whole and sends the model a preview of at most `maxTokens`. */
+	readonly disclosure?: { readonly maxTokens: number; readonly store: ToolOutputStore } | undefined;
 }
 
 export interface AciToolContext {
@@ -41,6 +64,8 @@ export interface AciToolContext {
 	readonly abortSignal: AbortSignal;
 	readonly clock: Clock;
 	readonly toolCallId: string;
+	/** Set only when the call ran after a learner's approval; it is the approval's id. */
+	readonly approvalId?: string | undefined;
 }
 
 export interface AciToolDefinition<INPUT, OUTPUT> {
@@ -59,6 +84,13 @@ export interface AciToolDefinition<INPUT, OUTPUT> {
 	readonly timeoutMs?: number | undefined;
 	/** Feature whose environment variables must be set for the tool to be registered. */
 	readonly requiredFeature?: FeatureId | undefined;
+	/** What the tool's output is, when it is content from outside (a page, a file, a server's reply). */
+	readonly externalContent?: ExternalContentKind | undefined;
+	/**
+	 * Input fields whose text leaves the system or is shown to a person. They must be string fields
+	 * of the input schema; they are checked before the tool asks for approval.
+	 */
+	readonly outboundTextFields?: readonly string[] | undefined;
 	execute(input: INPUT, context: AciToolContext): Promise<OUTPUT> | OUTPUT;
 }
 
@@ -77,6 +109,8 @@ interface AciToolMetadata {
 	readonly risk: ToolRisk;
 	readonly timeoutMs: number | undefined;
 	readonly requiredFeature: FeatureId | undefined;
+	readonly externalContent: ExternalContentKind | undefined;
+	readonly outboundTextFields: readonly string[] | undefined;
 }
 
 /** A tool that is not yet an AI SDK `Tool`; `toTool` converts it with a `ToolRuntime`. */
