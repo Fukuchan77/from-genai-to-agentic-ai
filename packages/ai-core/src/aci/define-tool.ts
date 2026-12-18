@@ -38,27 +38,48 @@ const DEFINED_TOOLS_KEY = Symbol.for("@platform/ai-core/aci/defined-tools");
  * without the `defineAciTool` checks. Code already in the process is trusted; `buildToolSet` still
  * re-checks `risk`.
  */
-const definedTools = sharedDefinedTools();
+const definedTools = sharedWeakSet(DEFINED_TOOLS_KEY, "ツールの登録簿");
 
-function sharedDefinedTools(): WeakSet<object> {
+const BUILT_RUNTIMES_KEY = Symbol.for("@platform/ai-core/aci/built-runtimes");
+
+/**
+ * The runtimes `buildToolSet` made for itself, kept like `definedTools` on `globalThis` for the
+ * same reason: a tool defined by one copy of this module can be built by another copy's
+ * `buildToolSet`, and both copies must see the same marks. `toTool` converts a `write` or
+ * `destructive` tool only for a runtime in this set.
+ */
+const builtRuntimes = sharedWeakSet(BUILT_RUNTIMES_KEY, "ツール集合の組み立ての印の登録簿");
+
+function sharedWeakSet(key: symbol, label: string): WeakSet<object> {
 	const holder = globalThis as Record<symbol, unknown>;
-	const existing = holder[DEFINED_TOOLS_KEY];
+	const existing = holder[key];
 	if (existing !== undefined) {
 		if (Object.prototype.toString.call(existing) !== "[object WeakSet]") {
 			throw new ConfigError(
-				"ツールの登録簿（globalThis の @platform/ai-core/aci/defined-tools）が WeakSet ではありません。別のコードが差し替えた可能性があるため、処理を中止します。",
+				`${label}（globalThis の ${key.description}）が WeakSet ではありません。別のコードが差し替えた可能性があるため、処理を中止します。`,
 			);
 		}
 		return existing as WeakSet<object>;
 	}
 	const created = new WeakSet<object>();
-	Object.defineProperty(globalThis, DEFINED_TOOLS_KEY, {
+	Object.defineProperty(globalThis, key, {
 		value: created,
 		writable: false,
 		configurable: false,
 		enumerable: false,
 	});
 	return created;
+}
+
+/**
+ * Internal to `buildToolSet`; `aci/index.ts` does not export it. Returns a copy of `runtime` that
+ * `toTool` accepts for a `write` or `destructive` tool. The copy exists only inside the tool set
+ * being built, so no caller holds a runtime that carries the mark.
+ */
+export function sealRuntimeForToolSet(runtime: ToolRuntime): ToolRuntime {
+	const sealed = Object.freeze({ ...runtime });
+	builtRuntimes.add(sealed);
+	return sealed;
 }
 
 /**
@@ -249,6 +270,12 @@ export function assertValidToolRuntime(runtime: ToolRuntime): void {
 	if (!isPositiveInteger(runtime.toolTimeoutMs)) {
 		throw new ConfigError("ツールの時間上限（AGENT_TOOL_TIMEOUT_MS）は正の整数にしてください。");
 	}
+	if (runtime.mode !== undefined && runtime.mode !== "normal" && runtime.mode !== "read-only") {
+		throw new ConfigError("runtime.mode は normal か read-only にしてください。");
+	}
+	if (runtime.gate !== undefined && typeof runtime.gate.approvalIdOf !== "function") {
+		throw new ConfigError("runtime.gate は承認 ID を引ける承認ゲートのハンドルにしてください。");
+	}
 }
 
 function failureFrom(name: string, error: unknown, runtime: ToolRuntime): ToolFailure {
@@ -295,13 +322,16 @@ async function executeWithGuards<INPUT, OUTPUT>(
 	const abortSignal = callerSignal ? AbortSignal.any([callerSignal, timeoutSignal]) : timeoutSignal;
 	try {
 		const data = await raceWithAbort(
-			Promise.resolve().then(() =>
-				definition.execute(input, {
+			Promise.resolve().then(() => {
+				// Set only for a call that ran after the learner approved it.
+				const approvalId = runtime.gate?.approvalIdOf(options.toolCallId);
+				return definition.execute(input, {
 					abortSignal,
 					clock: runtime.clock,
 					toolCallId: options.toolCallId,
-				}),
-			),
+					...(approvalId === undefined ? {} : { approvalId }),
+				});
+			}),
 			abortSignal,
 		);
 		return { ok: true, data };
@@ -349,6 +379,13 @@ export const defineAciTool = <INPUT, OUTPUT>(
 				: Object.freeze([...definition.outboundTextFields]),
 		toTool(runtime: ToolRuntime): Tool<INPUT, ToolOutcome<OUTPUT>> {
 			assertValidToolRuntime(runtime);
+			// A tool that changes something is converted only inside `buildToolSet`, where the risk gate
+			// and the read-only mode have been applied.
+			if (definition.risk !== "read-only" && !builtRuntimes.has(runtime)) {
+				throw new ConfigError(
+					`ツール「${definition.name}」のリスク区分は ${definition.risk} です。write / destructive のツールは buildToolSet を通してだけ変換できます。`,
+				);
+			}
 			const timeoutMs = effectiveToolTimeoutMs(definition.timeoutMs, runtime.toolTimeoutMs);
 			return tool({
 				description: definition.description,

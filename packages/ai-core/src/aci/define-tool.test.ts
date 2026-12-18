@@ -4,10 +4,13 @@ import { z } from "zod";
 import type { ExternalContentKind } from "../agents/observer";
 import { ConfigError } from "../config/load";
 import { createFakeClock, type FakeClock } from "../ports/clock";
+import { createApprovalGate } from "../safety/approval-gate";
+import { createMemoryAuditLog } from "../safety/audit-log";
 import { createToolCallingModel } from "../testing/mock-models";
 import { describeTool } from "../testing/tool-description";
 import { defineAciTool, effectiveToolTimeoutMs, ToolExecutionError } from "./define-tool";
 import { checkDescription } from "./description-check";
+import { buildToolSet } from "./tool-set";
 import { createCalculatorTool } from "./tools/calculator";
 import { createCurrencyConvertTool } from "./tools/currency";
 import { createCurrentTimeTool } from "./tools/current-time";
@@ -737,5 +740,97 @@ describe("externalContent and outboundTextFields declarations", () => {
 		expect(seen).toBeDefined();
 		expect(seen?.approvalId).toBeUndefined();
 		expect("approvalId" in (seen ?? {})).toBe(false);
+	});
+});
+
+describe("toTool and the risk class", () => {
+	const writer = (risk: ToolRisk, seen: AciToolContext[] = []) =>
+		defineAciTool({
+			name: `changer-${risk}`,
+			description: describeTool("Changes something."),
+			inputSchema: echoSchema,
+			risk,
+			execute: (_input, context) => {
+				seen.push(context);
+				return "changed";
+			},
+		});
+
+	const clock = createFakeClock();
+	const gate = createApprovalGate({ clock, audit: createMemoryAuditLog() }).handle("run-1");
+
+	it.each(["write", "destructive"] as const)(
+		"refuses to convert a %s tool outside buildToolSet, with or without a gate",
+		(risk) => {
+			const changer = writer(risk);
+			for (const runtime of [
+				{ clock, toolTimeoutMs: 100 },
+				{ clock, toolTimeoutMs: 100, gate },
+				{ clock, toolTimeoutMs: 100, gate, mode: "normal" as const },
+			]) {
+				expect(() => changer.toTool(runtime)).toThrow(ConfigError);
+				expect(() => changer.toTool(runtime)).toThrow(`ツール「changer-${risk}」`);
+			}
+		},
+	);
+
+	it("does not accept a copy of a runtime that buildToolSet used", () => {
+		const changer = writer("write");
+		const runtime: ToolRuntime = { clock, toolTimeoutMs: 100, gate };
+		buildToolSet([changer], {}, runtime);
+		expect(() => changer.toTool({ ...runtime })).toThrow(ConfigError);
+		expect(() => changer.toTool(runtime)).toThrow(ConfigError);
+	});
+
+	it("still converts a read-only tool directly, with and without a gate", async () => {
+		const seen: AciToolContext[] = [];
+		const reader = writer("read-only", seen);
+		for (const runtime of [
+			{ clock, toolTimeoutMs: 100 },
+			{ clock, toolTimeoutMs: 100, gate, mode: "read-only" as const },
+		]) {
+			const outcome = await run(reader.toTool(runtime), { text: "x" });
+			expect(outcome).toEqual({ ok: true, data: "changed" });
+		}
+		expect(seen).toHaveLength(2);
+	});
+
+	it("rejects a runtime whose mode or gate is malformed", () => {
+		const reader = writer("read-only");
+		expect(() =>
+			reader.toTool({ clock, toolTimeoutMs: 100, mode: "readonly" as unknown as "read-only" }),
+		).toThrow(ConfigError);
+		expect(() =>
+			reader.toTool({ clock, toolTimeoutMs: 100, gate: {} as unknown as ToolRuntime["gate"] }),
+		).toThrow(ConfigError);
+	});
+
+	it("passes the approval id of the call to the tool and nothing for an unapproved call", async () => {
+		const seen: AciToolContext[] = [];
+		const stub = {
+			approvalIdOf: (toolCallId: string) => (toolCallId === "call-1" ? "approval-1" : undefined),
+		};
+		const reader = writer("read-only", seen);
+		const converted = reader.toTool({ clock, toolTimeoutMs: 100, gate: stub });
+		await run(converted, { text: "x" });
+		await converted.execute?.(
+			{ text: "x" },
+			{ toolCallId: "call-2", messages: [], context: undefined },
+		);
+		expect(seen.map((context) => context.approvalId)).toEqual(["approval-1", undefined]);
+		expect("approvalId" in (seen[1] ?? {})).toBe(false);
+	});
+
+	it("asks the gate for the id of the call being run, not an earlier one", async () => {
+		const asked: string[] = [];
+		const stub = {
+			approvalIdOf: (toolCallId: string) => {
+				asked.push(toolCallId);
+				return undefined;
+			},
+		};
+		const converted = writer("read-only").toTool({ clock, toolTimeoutMs: 100, gate: stub });
+		await run(converted, { text: "x" });
+		expect(asked).toEqual(["call-1"]);
 	});
 });

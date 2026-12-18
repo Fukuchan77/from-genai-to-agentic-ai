@@ -1,15 +1,18 @@
 import { type ToolSet, tool } from "ai";
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
 import { ConfigError } from "../config/load";
 import type { Clock } from "../ports/clock";
 import { createFakeClock } from "../ports/clock";
+import { createApprovalGate } from "../safety/approval-gate";
+import { createMemoryAuditLog } from "../safety/audit-log";
 import { describeTool } from "../testing/tool-description";
 import { defineAciTool } from "./define-tool";
 import { FatalLatch, FatalToolError } from "./fatal";
-import { buildToolSet, toolAvailabilityFromConfig } from "./tool-set";
+import { asRiskAware, buildToolSet, toolAvailabilityFromConfig } from "./tool-set";
 import type {
 	AciTool,
+	AciToolContext,
 	AnyAciTool,
 	GuardedToolSet,
 	ToolOutcome,
@@ -51,12 +54,45 @@ const searchTool = defineAciTool({
 	execute: () => "results",
 });
 
-async function execute(tools: ToolSet, name: string): Promise<ToolOutcome<unknown>> {
+async function execute(
+	tools: ToolSet,
+	name: string,
+	toolCallId = `call-${name}`,
+): Promise<ToolOutcome<unknown>> {
 	const run = tools[name]?.execute;
 	if (!run) throw new Error(`tool ${name} is not registered`);
-	return (await run({}, { toolCallId: `call-${name}`, messages: [], context: undefined })) as
+	return (await run({}, { toolCallId, messages: [], context: undefined })) as
 		| ToolOutcome<unknown>
 		| never;
+}
+
+/** A runtime with a real approval gate (in-memory audit log) bound to the run `run-1`. */
+function gatedRuntime(overrides: Partial<ToolRuntime> = {}) {
+	const clock = createFakeClock();
+	const gate = createApprovalGate({ clock, audit: createMemoryAuditLog() });
+	const runtime: ToolRuntime = {
+		clock,
+		toolTimeoutMs: 1_000,
+		gate: gate.handle("run-1"),
+		...overrides,
+	};
+	return { gate, runtime };
+}
+
+function recordingTool(
+	risk: ToolRisk,
+	seen: AciToolContext[],
+): AciTool<Record<string, never>, string> {
+	return defineAciTool({
+		name: `recording-${risk}`,
+		description: describeTool("Records the context it ran with."),
+		inputSchema,
+		risk,
+		execute: (_input, context) => {
+			seen.push(context);
+			return "done";
+		},
+	});
 }
 
 async function flush(): Promise<void> {
@@ -189,6 +225,301 @@ describe("buildToolSet", () => {
 		expect(() => buildToolSet([], {}, { clock: createFakeClock(), toolTimeoutMs: 0 })).toThrow(
 			ConfigError,
 		);
+	});
+});
+
+describe("buildToolSet: risk gate", () => {
+	const readOnly = defineAciTool({
+		name: "reader",
+		description: describeTool("Reads something."),
+		inputSchema,
+		risk: "read-only",
+		execute: () => "read",
+	});
+
+	it.each(["write", "destructive"] as const)(
+		"registers a %s tool when the runtime has a gate",
+		(risk) => {
+			const { runtime } = gatedRuntime();
+			const { tools, disabled } = buildToolSet([riskyTool(risk), readOnly], {}, runtime);
+			expect(Object.keys(tools)).toEqual([`risky-${risk}`, "reader"]);
+			expect(disabled).toEqual([]);
+		},
+	);
+
+	it.each(["write", "destructive"] as const)(
+		"still refuses a %s tool without a gate, naming the missing gate",
+		(risk) => {
+			const build = () =>
+				buildToolSet([riskyTool(risk)], {}, { clock: createFakeClock(), toolTimeoutMs: 100 });
+			expect(build).toThrow(ConfigError);
+			expect(build).toThrow(/runtime\.gate/u);
+		},
+	);
+
+	it("runs a registered write tool through the set", async () => {
+		const { runtime } = gatedRuntime();
+		const { tools } = buildToolSet([riskyTool("write")], {}, runtime);
+		expect(await execute(tools, "risky-write")).toEqual({ ok: true, data: "changed" });
+	});
+
+	it("rejects a gate that cannot look up approval ids", () => {
+		const bad = { ...gatedRuntime().runtime, gate: {} } as unknown as ToolRuntime;
+		expect(() => buildToolSet([riskyTool("write")], {}, bad)).toThrow(ConfigError);
+	});
+
+	it("rejects a mode outside normal and read-only instead of treating it as normal", () => {
+		const { runtime } = gatedRuntime({ mode: "readonly" as unknown as "read-only" });
+		expect(() => buildToolSet([riskyTool("write")], {}, runtime)).toThrow(ConfigError);
+		expect(() => buildToolSet([riskyTool("write")], {}, runtime)).toThrow(/mode/u);
+	});
+});
+
+describe("buildToolSet: read-only mode", () => {
+	const reader = defineAciTool({
+		name: "reader",
+		description: describeTool("Reads something."),
+		inputSchema,
+		risk: "read-only",
+		execute: () => "read",
+	});
+
+	it("leaves write and destructive tools out of the set and lists them as disabled", () => {
+		const { runtime } = gatedRuntime({ mode: "read-only" });
+		const { tools, disabled } = buildToolSet(
+			[reader, riskyTool("write"), riskyTool("destructive")],
+			{},
+			runtime,
+		);
+		expect(Object.keys(tools)).toEqual(["reader"]);
+		expect(disabled).toEqual([
+			{ name: "risky-write", reason: "read-only-mode", requiredEnv: [] },
+			{ name: "risky-destructive", reason: "read-only-mode", requiredEnv: [] },
+		]);
+	});
+
+	it.each([undefined, "normal"] as const)("keeps them when the mode is %s", (mode) => {
+		const { runtime } = gatedRuntime({ mode });
+		const { tools, disabled } = buildToolSet([reader, riskyTool("write")], {}, runtime);
+		expect(Object.keys(tools)).toEqual(["reader", "risky-write"]);
+		expect(disabled).toEqual([]);
+	});
+
+	it("does not need a gate, because nothing that changes anything reaches the model", () => {
+		const { tools, disabled } = buildToolSet(
+			[reader, riskyTool("write")],
+			{},
+			{ clock: createFakeClock(), toolTimeoutMs: 100, mode: "read-only" },
+		);
+		expect(Object.keys(tools)).toEqual(["reader"]);
+		expect(disabled.map((entry) => entry.reason)).toEqual(["read-only-mode"]);
+	});
+
+	it("gives the read-only reason, not the missing-feature one, to a write tool with an unavailable feature", () => {
+		const risky = defineAciTool({
+			name: "riskySearch",
+			description: describeTool("Writes somewhere."),
+			inputSchema,
+			risk: "write",
+			requiredFeature: "web-search",
+			execute: () => "changed",
+		});
+		const { runtime } = gatedRuntime({ mode: "read-only" });
+		const { disabled } = buildToolSet([risky], {}, runtime);
+		expect(disabled).toEqual([{ name: "riskySearch", reason: "read-only-mode", requiredEnv: [] }]);
+	});
+
+	it("still rejects duplicate names among tools it leaves out", () => {
+		const { runtime } = gatedRuntime({ mode: "read-only" });
+		expect(() => buildToolSet([riskyTool("write"), riskyTool("write")], {}, runtime)).toThrow(
+			ConfigError,
+		);
+	});
+
+	it("does not run a write tool even by name", () => {
+		const { runtime } = gatedRuntime({ mode: "read-only" });
+		const { tools } = buildToolSet([riskyTool("write")], {}, runtime);
+		expect(tools["risky-write"]).toBeUndefined();
+	});
+});
+
+describe("buildToolSet: riskOf", () => {
+	function built() {
+		const { runtime } = gatedRuntime();
+		const searchOnly = defineAciTool({
+			name: "searcher",
+			description: describeTool("Searches."),
+			inputSchema,
+			risk: "write",
+			requiredFeature: "web-search",
+			execute: () => "x",
+		});
+		const { tools } = buildToolSet(
+			[riskyTool("read-only"), riskyTool("write"), riskyTool("destructive"), searchOnly],
+			{},
+			runtime,
+		);
+		return { tools: asRiskAware(tools) };
+	}
+
+	it("is refused for a tool set that buildToolSet did not make", () => {
+		const raw = Object.freeze({}) as unknown as GuardedToolSet;
+		expect(() => asRiskAware(raw)).toThrow(ConfigError);
+	});
+
+	it("gives the risk class of each registered tool", () => {
+		const { tools } = built();
+		expect(tools.riskOf("risky-read-only")).toBe("read-only");
+		expect(tools.riskOf("risky-write")).toBe("write");
+		expect(tools.riskOf("risky-destructive")).toBe("destructive");
+	});
+
+	it("throws for a tool that is not registered, disabled ones and inherited names included", () => {
+		const { tools } = built();
+		expect(() => tools.riskOf("searcher")).toThrow();
+		expect(() => tools.riskOf("missing")).toThrow();
+		for (const inherited of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+			expect(() => tools.riskOf(inherited)).toThrow();
+		}
+	});
+
+	it("is not a tool: it stays out of the keys, and the set is frozen", () => {
+		const { tools } = built();
+		expect(Object.keys(tools)).not.toContain("riskOf");
+		expect(Object.isFrozen(tools)).toBe(true);
+		expect(typeof tools.riskOf).toBe("function");
+		expect(Object.keys(tools)).toEqual(["risky-read-only", "risky-write", "risky-destructive"]);
+	});
+
+	it("refuses a tool named riskOf, which would replace the accessor", () => {
+		const named = defineAciTool({
+			name: "riskOf",
+			description: describeTool("Takes the reserved name."),
+			inputSchema,
+			risk: "read-only",
+			execute: () => "x",
+		});
+		const build = () => buildToolSet([named], {}, { clock: createFakeClock(), toolTimeoutMs: 100 });
+		expect(build).toThrow(ConfigError);
+		expect(build).toThrow(/riskOf/u);
+	});
+
+	it("reports the class the tool was defined with, not one a caller can change", () => {
+		const { tools } = built();
+		expect(() => {
+			(tools as unknown as Record<string, unknown>).riskOf = () => "read-only";
+		}).toThrow(TypeError);
+		expect(tools.riskOf("risky-destructive")).toBe("destructive");
+	});
+});
+
+describe("buildToolSet: approval id", () => {
+	function issueAndConsume(
+		gate: ReturnType<typeof createApprovalGate>,
+		toolCallId: string,
+		approvalId: string,
+		runId = "run-1",
+	) {
+		gate.ledger.issue({ runId, approvalId, toolCallId, toolName: "recording-write", input: {} });
+		expect(gate.ledger.consume({ runId, approvalId, toolCallId, input: {} })).toEqual({
+			ok: true,
+		});
+	}
+
+	it("puts the approval id the gate holds for the call into the tool's context", async () => {
+		const seen: AciToolContext[] = [];
+		const { gate, runtime } = gatedRuntime();
+		const { tools } = buildToolSet([recordingTool("write", seen)], {}, runtime);
+		issueAndConsume(gate, "call-a", "approval-a");
+
+		await execute(tools, "recording-write", "call-a");
+
+		expect(seen).toHaveLength(1);
+		expect(seen[0]?.approvalId).toBe("approval-a");
+		expect(seen[0]?.toolCallId).toBe("call-a");
+	});
+
+	it("leaves the id out for a call that has no consumed approval", async () => {
+		const seen: AciToolContext[] = [];
+		const { gate, runtime } = gatedRuntime();
+		const { tools } = buildToolSet([recordingTool("write", seen)], {}, runtime);
+		issueAndConsume(gate, "call-a", "approval-a");
+
+		await execute(tools, "recording-write", "call-b");
+
+		expect(seen[0] && "approvalId" in seen[0]).toBe(false);
+	});
+
+	it("does not hand a tool the approval of another run for the same call id", async () => {
+		const seen: AciToolContext[] = [];
+		const { gate, runtime } = gatedRuntime();
+		const { tools } = buildToolSet([recordingTool("write", seen)], {}, runtime);
+		issueAndConsume(gate, "call-a", "approval-other", "run-2");
+
+		await execute(tools, "recording-write", "call-a");
+
+		expect(seen[0]?.approvalId).toBeUndefined();
+	});
+
+	it("does not give an issued but unconsumed approval to the tool", async () => {
+		const seen: AciToolContext[] = [];
+		const { gate, runtime } = gatedRuntime();
+		const { tools } = buildToolSet([recordingTool("write", seen)], {}, runtime);
+		gate.ledger.issue({
+			runId: "run-1",
+			approvalId: "approval-a",
+			toolCallId: "call-a",
+			toolName: "recording-write",
+			input: {},
+		});
+
+		await execute(tools, "recording-write", "call-a");
+
+		expect(seen[0]?.approvalId).toBeUndefined();
+	});
+
+	it("reports a failing approval lookup as a tool failure without running the tool", async () => {
+		const seen: AciToolContext[] = [];
+		const gate = {
+			approvalIdOf: () => {
+				throw new Error("ledger unavailable");
+			},
+		};
+		const { tools } = buildToolSet(
+			[recordingTool("write", seen)],
+			{},
+			{ clock: createFakeClock(), toolTimeoutMs: 1_000, gate },
+		);
+
+		const outcome = await execute(tools, "recording-write");
+
+		expect(outcome).toMatchObject({ ok: false });
+		expect(seen).toEqual([]);
+	});
+});
+
+describe("buildToolSet: the mark that lets toTool convert a risky tool", () => {
+	it("does not let a runtime that went through buildToolSet convert a write tool directly", () => {
+		const { runtime } = gatedRuntime();
+		const risky = riskyTool("write");
+		buildToolSet([risky], {}, runtime);
+		expect(() => risky.toTool(runtime)).toThrow(ConfigError);
+	});
+
+	it("accepts a tool that another copy of the module defined", async () => {
+		const first = await import("./define-tool");
+		vi.resetModules();
+		const second = await import("./tool-set");
+		const defined = first.defineAciTool({
+			name: "crossCopy",
+			description: describeTool("Defined by another copy."),
+			inputSchema,
+			risk: "write",
+			execute: () => "changed",
+		});
+		const { runtime } = gatedRuntime();
+		const { tools } = second.buildToolSet([defined], {}, runtime);
+		expect(await execute(tools, "crossCopy")).toEqual({ ok: true, data: "changed" });
 	});
 });
 
