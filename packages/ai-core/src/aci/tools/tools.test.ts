@@ -18,6 +18,7 @@ import {
 	parseRateTable,
 } from "./currency";
 import { CURRENT_TIME_TOOL_NAME, createCurrentTimeTool } from "./current-time";
+import { createSearchKnowledgeBaseTool } from "./search-knowledge-base";
 import { createWeatherTool, openMeteoUrl, WEATHER_TOOL_NAME } from "./weather";
 import { createWebSearchTool, WEB_SEARCH_TOOL_NAME } from "./web-search";
 
@@ -361,5 +362,25 @@ describe("createWebSearchTool", () => {
 			ok: false,
 			failure: { kind: "recoverable", summary: "Web 検索に失敗しました。" },
 		});
+	});
+});
+
+describe("external content declarations", () => {
+	it("declares web pages for web search, tool results for weather and rag results for the knowledge base", () => {
+		const webSearch = createWebSearchTool(createFixtureWebSearch(fixtures.webSearch));
+		const weather = createWeatherTool(createFixtureHttpFetcher(fixtures.http));
+		const knowledgeBase = createSearchKnowledgeBaseTool({
+			search: async () => [],
+			registry: { register: () => 1 },
+		});
+
+		expect(webSearch.externalContent).toBe("web-page");
+		expect(weather.externalContent).toBe("tool-result");
+		expect(knowledgeBase.externalContent).toBe("rag-result");
+	});
+
+	it("leaves the tools without external output undeclared", () => {
+		expect(createCurrentTimeTool(createFakeClock()).externalContent).toBeUndefined();
+		expect(createCurrencyConvertTool().externalContent).toBeUndefined();
 	});
 });

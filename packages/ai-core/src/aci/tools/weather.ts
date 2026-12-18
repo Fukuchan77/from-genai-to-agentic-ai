@@ -140,6 +140,7 @@ export function createWeatherTool(
 		].join("\n"),
 		inputSchema: weatherInputSchema,
 		risk: "read-only",
+		externalContent: "tool-result",
 		execute: async ({ city }, context) => {
 			const target = findCity(city);
 			const response = await fetcher.fetch(openMeteoUrl(target.latitude, target.longitude), {
