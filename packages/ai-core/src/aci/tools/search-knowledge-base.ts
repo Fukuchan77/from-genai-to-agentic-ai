@@ -110,6 +110,7 @@ export function createSearchKnowledgeBaseTool(deps: {
 		].join("\n"),
 		inputSchema: searchInputSchema,
 		risk: "read-only",
+		externalContent: "rag-result",
 		execute: async ({ query, documentIds }, context) => {
 			let hits: readonly KnowledgeSearchHit[];
 			try {
