@@ -6,6 +6,7 @@ import { defineAciTool } from "../aci/define-tool";
 import { buildToolSet } from "../aci/tool-set";
 import { createCalculatorTool } from "../aci/tools/calculator";
 import type { GuardedToolSet } from "../aci/types";
+import { defineSystemPrompt } from "../context/system-prompt";
 import { PlatformError } from "../errors";
 import { createFakeClock } from "../ports/clock";
 import { describeTool } from "../testing/tool-description";
@@ -102,11 +103,22 @@ function untilAborted(signal: AbortSignal | undefined): Promise<never> {
 const clock = createFakeClock();
 const NO_TOOLS: GuardedToolSet = buildToolSet([], {}, { clock, toolTimeoutMs: 5_000 }).tools;
 
+/** A valid rendered prompt whose goal is `goal`; the roles' wording does not matter to these tests. */
+function prompt(goal: string) {
+	return defineSystemPrompt({
+		id: "test-role",
+		version: "1.0.0",
+		goal,
+		boundaries: ["Stay within the assigned role."],
+		priorities: ["Finish the assigned role's task."],
+	}).render();
+}
+
 function role(name: string, steps: readonly Step[], tools: GuardedToolSet = NO_TOOLS) {
 	const model = scripted(steps);
 	const definition: Role = {
 		name,
-		instructions: `You are the ${name}.`,
+		instructions: prompt(`You are the ${name}.`),
 		model: model.model,
 		tools,
 	};
@@ -234,7 +246,7 @@ describe("cooperateByRole", () => {
 		});
 		const failing: Role = {
 			name: "researcher",
-			instructions: "r",
+			instructions: prompt("r"),
 			model: new MockLanguageModelV4({
 				doGenerate: async () => {
 					throw outage;
@@ -252,7 +264,7 @@ describe("cooperateByRole", () => {
 		const unavailable = new PlatformError("provider-unavailable", "down");
 		const failing: Role = {
 			name: "researcher",
-			instructions: "r",
+			instructions: prompt("r"),
 			model: new MockLanguageModelV4({
 				doGenerate: async () => {
 					throw unavailable;
@@ -275,7 +287,12 @@ describe("cooperateByRole", () => {
 				return untilAborted(options.abortSignal);
 			},
 		});
-		const coder: Role = { name: "coder", instructions: "c", model: hanging, tools: NO_TOOLS };
+		const coder: Role = {
+			name: "coder",
+			instructions: prompt("c"),
+			model: hanging,
+			tools: NO_TOOLS,
+		};
 		const reviewer = role("reviewer", [{ text: "approved" }]);
 
 		const result = await run([researcher.definition, coder, reviewer.definition], {
@@ -306,7 +323,7 @@ describe("cooperateByRole", () => {
 				return untilAborted(options.abortSignal);
 			},
 		});
-		const slow: Role = { name: "slow", instructions: "s", model: hanging, tools: NO_TOOLS };
+		const slow: Role = { name: "slow", instructions: prompt("s"), model: hanging, tools: NO_TOOLS };
 		const next = role("next", [{ text: "x" }]);
 
 		const result = await run([slow, next.definition], { clock: fake });
@@ -476,7 +493,12 @@ describe("cooperateByRole", () => {
 					return untilAborted(options.abortSignal);
 				},
 			});
-			const aborted: Role = { name: "aborted", instructions: "a", model: hanging, tools: NO_TOOLS };
+			const aborted: Role = {
+				name: "aborted",
+				instructions: prompt("a"),
+				model: hanging,
+				tools: NO_TOOLS,
+			};
 			const abortedSeen: RoleOutput[] = [];
 			await run([aborted], {
 				signal: controller.signal,
@@ -488,7 +510,7 @@ describe("cooperateByRole", () => {
 			const fake = createFakeClock();
 			const slow: Role = {
 				name: "slow",
-				instructions: "s",
+				instructions: prompt("s"),
 				model: new MockLanguageModelV4({
 					doGenerate: async (options) => {
 						fake.advanceBy(BUDGET.maxDurationMs);
@@ -545,7 +567,7 @@ describe("cooperateByRole", () => {
 			const outage = new PlatformError("provider-unavailable", "down");
 			const failing: Role = {
 				name: "researcher",
-				instructions: "r",
+				instructions: prompt("r"),
 				model: new MockLanguageModelV4({
 					doGenerate: async () => {
 						throw outage;

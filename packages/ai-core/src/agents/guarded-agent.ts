@@ -1,6 +1,5 @@
 import {
 	APICallError,
-	type Instructions,
 	type LanguageModel,
 	type LanguageModelUsage,
 	type StepResult,
@@ -13,6 +12,7 @@ import type { FatalErrorCode, FatalLatch } from "../aci/fatal";
 import { fatalLatchOf } from "../aci/tool-set";
 import type { GuardedToolSet } from "../aci/types";
 import { ConfigError } from "../config/load";
+import type { RenderedSystemPrompt } from "../context/system-prompt";
 import { PlatformError, type PlatformErrorCode } from "../errors";
 import type { Clock } from "../ports/clock";
 import { createRunStopConditions } from "./stop-conditions";
@@ -86,7 +86,8 @@ export interface RunObserver {
 
 export interface GuardedAgentOptions<TOOLS extends ToolSet> {
 	readonly model: LanguageModel;
-	readonly instructions: Instructions;
+	/** Only `SystemPromptTemplate.render` produces one; a plain string is a type error. */
+	readonly instructions: RenderedSystemPrompt;
 	/** Only `buildToolSet` produces one; a raw `ToolSet` is a type error (constitution 6). */
 	readonly tools: GuardedToolSet<TOOLS>;
 	readonly limits: LoopLimits;

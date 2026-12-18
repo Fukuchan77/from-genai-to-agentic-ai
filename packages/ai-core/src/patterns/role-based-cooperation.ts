@@ -6,6 +6,7 @@ import {
 	type LoopLimits,
 	type StopReason,
 } from "../agents";
+import type { RenderedSystemPrompt } from "../context/system-prompt";
 import { PlatformError } from "../errors";
 import type { Clock } from "../ports/clock";
 import {
@@ -17,7 +18,7 @@ import {
 /** One role: its own instructions, model and tools (a research role may search, a reviewer may not). */
 export interface Role {
 	readonly name: string;
-	readonly instructions: string;
+	readonly instructions: RenderedSystemPrompt;
 	readonly model: LanguageModel;
 	readonly tools: GuardedToolSet;
 }
