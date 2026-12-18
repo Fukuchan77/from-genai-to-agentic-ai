@@ -5,7 +5,7 @@ import type { MCPTransport } from "@ai-sdk/mcp";
 import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { buildToolSet, FatalLatch, type ToolOutcome } from "../aci";
+import { buildToolSet, FatalLatch, type ToolOutcome, type ToolRisk } from "../aci";
 import { ConfigError } from "../config/load";
 import { createFilesServer, FILES_ERROR_META_KEY } from "../files/server";
 import { createFakeClock } from "../ports/clock";
@@ -45,6 +45,7 @@ function fixtureServer(tools: readonly FixtureTool[]): McpServer {
 }
 
 const READ_ONLY = { readOnlyHint: true };
+const WRITE = { readOnlyHint: false, destructiveHint: false };
 
 function configFor(
 	id: string,
@@ -239,20 +240,92 @@ describe("risk classes and the allow-list", () => {
 	];
 	const allowAll = ["reader", "writer", "remover", "silent", "liar", "ghost"];
 
-	it("keeps write, destructive and unannotated tools out and says why", async () => {
+	it("registers write, destructive and unannotated tools with their risk class", async () => {
 		const reg = await connect([configFor("fixture", allowAll)], { fixture: fixtureServer(tools) });
 		const byName = Object.fromEntries(
 			statusOf(reg, "fixture").tools.map((tool) => [tool.name, tool]),
 		);
 		expect(byName.reader).toMatchObject({ risk: "read-only", registered: true });
-		expect(byName.writer).toMatchObject({ risk: "write", registered: false });
+		expect(byName.writer).toMatchObject({ risk: "write", registered: true });
 		for (const name of ["remover", "silent", "liar"]) {
-			expect(byName[name]).toMatchObject({ risk: "destructive", registered: false });
+			expect(byName[name]).toMatchObject({ risk: "destructive", registered: true });
 		}
-		for (const name of ["writer", "remover", "silent", "liar"]) {
-			expect(byName[name]?.disabledReason).toContain("read-only");
+		for (const name of ["reader", "writer", "remover", "silent", "liar"]) {
+			expect(byName[name]?.disabledReason).toBeUndefined();
 		}
+	});
+
+	it("gives an agent only the read-only tools unless it asks for other classes", async () => {
+		const reg = await connect([configFor("fixture", allowAll)], { fixture: fixtureServer(tools) });
 		expect(reg.toolsFor("agent").map((tool) => tool.name)).toEqual(["reader"]);
+		expect(reg.toolsFor("agent", { risks: ["read-only"] }).map((tool) => tool.name)).toEqual([
+			"reader",
+		]);
+	});
+
+	it("returns exactly the tools whose class is in `risks`", async () => {
+		const reg = await connect([configFor("fixture", allowAll)], { fixture: fixtureServer(tools) });
+		const namesFor = (risks: readonly ToolRisk[]) =>
+			reg
+				.toolsFor("agent", { risks })
+				.map((tool) => tool.name)
+				.sort();
+		expect(namesFor(["write"])).toEqual(["writer"]);
+		expect(namesFor(["destructive"])).toEqual(["liar", "remover", "silent"]);
+		expect(namesFor(["read-only", "write"])).toEqual(["reader", "writer"]);
+		expect(namesFor(["read-only", "write", "destructive"])).toEqual([
+			"liar",
+			"reader",
+			"remover",
+			"silent",
+			"writer",
+		]);
+		expect(namesFor([])).toEqual([]);
+	});
+
+	it("rejects a risk class outside the vocabulary", async () => {
+		const reg = await connect([configFor("fixture", allowAll)], { fixture: fixtureServer(tools) });
+		expect(() => reg.toolsFor("agent", { risks: ["admin" as ToolRisk] })).toThrow(ConfigError);
+	});
+
+	it("never registers a tool the allow-list leaves out, whatever the classes asked for", async () => {
+		const reg = await connect([configFor("fixture", ["reader"])], {
+			fixture: fixtureServer(tools),
+		});
+		const everything = ["read-only", "write", "destructive"] as const;
+		expect(reg.toolsFor("agent", { risks: everything }).map((tool) => tool.name)).toEqual([
+			"reader",
+		]);
+		const byName = Object.fromEntries(
+			statusOf(reg, "fixture").tools.map((tool) => [tool.name, tool]),
+		);
+		expect(byName.writer).toMatchObject({ registered: false });
+		expect(byName.writer?.disabledReason).toContain("許可リスト");
+	});
+
+	it("declares the replies of every MCP tool as external content, whatever its class", async () => {
+		const reg = await connect([configFor("fixture", allowAll)], { fixture: fixtureServer(tools) });
+		const all = reg.toolsFor("agent", { risks: ["read-only", "write", "destructive"] });
+		expect(all).toHaveLength(5);
+		for (const aciTool of all) expect(aciTool.externalContent).toBe("mcp-response");
+	});
+
+	it("runs a write tool that was asked for, and returns its text", async () => {
+		const reg = await connect([configFor("fixture", allowAll)], { fixture: fixtureServer(tools) });
+		const outcome = await runTool(reg.toolsFor("agent", { risks: ["write"] }), "writer", {});
+		expect(outcome).toEqual({ ok: true, data: "writer done" });
+	});
+
+	it("keeps a name for the first server whatever the class, so a status never depends on the request", async () => {
+		const reg = await connect([configFor("first", ["same"]), configFor("second", ["same"])], {
+			first: fixtureServer([{ name: "same", annotations: WRITE, text: "from first" }]),
+			second: fixtureServer([{ name: "same", annotations: READ_ONLY, text: "from second" }]),
+		});
+		expect(statusOf(reg, "second").tools[0]).toMatchObject({ registered: false });
+		expect(statusOf(reg, "second").tools[0]?.disabledReason).toContain("同名");
+		expect(reg.toolsFor("agent")).toEqual([]);
+		const asked = reg.toolsFor("agent", { risks: ["write"] });
+		expect(await runTool(asked, "same", {})).toEqual({ ok: true, data: "from first" });
 	});
 
 	it("lists an allowed name the server does not expose as not registered", async () => {
@@ -353,6 +426,21 @@ describe("the 20-tool limit", () => {
 		expect(reg.toolsFor("agent", { allow: { many: names(19) }, reservedTools: 1 })).toHaveLength(
 			19,
 		);
+	});
+
+	it("does not count a tool of another class against a configuration that only reads", async () => {
+		const mixed: FixtureTool[] = [
+			...toolsFor(20),
+			{ name: "extra-writer", annotations: { readOnlyHint: false, destructiveHint: false } },
+		];
+		const reg = await connect([configFor("many", [...names(20), "extra-writer"])], {
+			many: fixtureServer(mixed),
+		});
+		expect(reg.toolsFor("agent")).toHaveLength(20);
+		expect(() => reg.toolsFor("agent", { risks: ["read-only", "write"] })).toThrow(/20/u);
+		expect(
+			reg.toolsFor("agent", { risks: ["read-only", "write"], allow: { many: names(19) } }),
+		).toHaveLength(19);
 	});
 
 	it("counts the tools of all servers together", async () => {

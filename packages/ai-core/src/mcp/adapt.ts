@@ -180,6 +180,8 @@ export function adaptMcpTool(
 			inputSchema: z.looseObject({}),
 			externalInputSchema: schema as JsonSchemaNode,
 			risk: options.risk,
+			// A server's reply is content from outside, whatever the tool's risk class.
+			externalContent: "mcp-response",
 			execute: async (input, { abortSignal, toolCallId }) => {
 				let result: unknown;
 				try {

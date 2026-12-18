@@ -308,6 +308,30 @@ describe("McpPanel think tool", () => {
 		);
 	});
 
+	it("leaves a registered write or destructive tool out of the default allow-list and the choices", () => {
+		const mixed = [
+			{
+				id: "files",
+				state: "connected",
+				tools: [
+					{ name: "listFiles", risk: "read-only", registered: true },
+					{ name: "writeFile", risk: "write", registered: true },
+					{ name: "deleteFile", risk: "destructive", registered: true },
+				],
+			},
+		] as unknown as readonly McpServerStatus[];
+		renderPanel({ initialServers: mixed });
+		expect(screen.queryByRole("checkbox", { name: "writeFile" })).toBeNull();
+		expect(screen.queryByRole("checkbox", { name: "deleteFile" })).toBeNull();
+
+		fireEvent.change(screen.getByLabelText("メッセージ"), { target: { value: "x" } });
+		fireEvent.click(screen.getByRole("button", { name: "送信" }));
+		expect(chat.sendMessage).toHaveBeenCalledWith(
+			{ text: "x" },
+			{ body: expect.objectContaining({ allow: { files: ["listFiles"] } }) },
+		);
+	});
+
 	it("keeps the default allow-list within the limit when the think tool takes a slot", () => {
 		const many = {
 			id: "files",

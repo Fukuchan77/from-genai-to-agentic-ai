@@ -4,7 +4,7 @@ import type { McpAllowList, McpServerStatus } from "@platform/ai-core/mcp";
 import { Button } from "@/components/ui/button";
 
 export interface AllowListEditorProps {
-	/** The servers as `GET /api/mcp/servers` reports them; only a loaded tool can be selected. */
+	/** The servers as `GET /api/mcp/servers` reports them; only a registered read-only tool can be selected. */
 	readonly servers: readonly McpServerStatus[];
 	/** Server ID → the tool names the next chat loads. */
 	readonly value: McpAllowList;
@@ -19,8 +19,11 @@ export interface AllowListEditorProps {
 
 const CHECKBOX_CLASS = "size-4 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2";
 
+/** The chat route takes read-only tools only, so a registered write or destructive tool is not offered. */
 function loadable(server: McpServerStatus): readonly string[] {
-	return server.tools.filter((tool) => tool.registered).map((tool) => tool.name);
+	return server.tools
+		.filter((tool) => tool.registered && tool.risk === "read-only")
+		.map((tool) => tool.name);
 }
 
 function countOf(value: McpAllowList): number {

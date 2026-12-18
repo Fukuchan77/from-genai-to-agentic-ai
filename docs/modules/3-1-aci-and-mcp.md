@@ -148,13 +148,13 @@ MCP のツールの失敗は、`adaptMcpTool` が同じ形に変えます。自�
 
 ### 書き込み系ツールを登録しない理由
 
-自作サーバーは `writeFile` と `deleteFile` も**公開します**が、エージェントには登録しません。理由は、書き込みと破壊的な操作に対する承認ゲート（HITL）が、マイルストーン4（004）で初めて実装されるからです。承認の無い状態で、モデルがファイルを書き換えたり消したりできる経路を作らない、という判断です。M3 のハンズオンとテストは、読み取り専用のツールだけで完結します。
+自作サーバーは `writeFile` と `deleteFile` も**公開します**が、既定の許可リストは読み取りの4ツールだけなので、この2つは登録されません（理由は「許可リストにありません」）。許可リストに足せば、レジストリは区分付き（`write` / `destructive`）で登録しますが、それでも `toolsFor` の `risks` の既定が `read-only` だけなので、エージェントには渡しません。理由は、書き込みと破壊的な操作は承認ゲート（HITL）を通して初めて渡せるからで、承認の無い状態で、モデルがファイルを書き換えたり消したりできる経路を作らない、という判断です。`/api/mcp/chat` は承認の画面を持たないので、従来どおり `read-only` だけを受け取ります。M3 のハンズオンとテストは、読み取り専用のツールだけで完結します。
 
 実装では、3つの層が重なります。
 
 1. **許可リスト**: `filesServerConfig` の許可リストに、読み取りの4ツールだけを入れる（`writeFile` / `deleteFile` は無い）。
-2. **リスク区分**: 許可リストに入っても、`read-only` でないツールは登録しない。注釈の無い外部ツールも `destructive` なので登録されない。
-3. **状態の説明**: 登録しなかったツールは、`registered: false` と理由を、`/api/mcp/servers` と `/mcp` の画面に出す。
+2. **リスク区分**: 許可リストに入った `read-only` でないツールは、リスク区分付きで登録されますが、`toolsFor` は既定では `read-only` のツールしか返しません。承認ゲートの無い `buildToolSet` も、`read-only` 以外は受け付けません。注釈の無い外部ツールも `destructive` として扱うので、既定ではエージェントに渡りません。
+3. **状態の説明**: 登録しなかったツール（許可リストに無いもの、同名のもの、説明文が規約に合わないもの）は、`registered: false` と理由を、`/api/mcp/servers` と `/mcp` の画面に出す。`/mcp` の画面は、登録済みでも `read-only` でないツールを選ばせない。
 
 `writeFile` と `deleteFile` の実装とテスト（`files/tools.test.ts`）は残してあり、004 で承認ゲートと一緒に有効にする想定です。
 
@@ -169,7 +169,7 @@ MCP のツールの失敗は、`adaptMcpTool` が同じ形に変えます。自�
 mise run dev          # http://localhost:3000/mcp を開く
 ```
 
-`files` サーバーが接続済みで、読み込まれたツールが `findAndReadFiles`、`listFiles`、`readFile`、`searchFiles` の4つであること、`writeFile`（`destructive`）が「登録されない」と理由つきで表示されることを確かめます。許可ルートは `MCP_FS_ROOT`（既定は `workspace/`）です。許可ルートの外のパスを読ませる例を実行すると、run が停止理由 `error` で止まり、ツールが再び呼ばれないことを確かめます。
+`files` サーバーが接続済みで、読み込まれたツールが `findAndReadFiles`、`listFiles`、`readFile`、`searchFiles` の4つであること、`writeFile`（`write`）が、許可リストに無いため「登録されない」と理由つきで表示されることを確かめます。許可ルートは `MCP_FS_ROOT`（既定は `workspace/`）です。許可ルートの外のパスを読ませる例を実行すると、run が停止理由 `error` で止まり、ツールが再び呼ばれないことを確かめます。
 
 ### 手順 2: 説明文と修正ガイドを自分のツールで確かめる
 
@@ -226,7 +226,7 @@ mise run dev          # /mcp の比較画面で、同じタスクを2つの方�
 - [ ] 許可リストにあるツールだけが、クライアントにロードされる <!-- test: packages/ai-core/src/mcp/allow-list.test.ts#makes the client load only the allowed tools, and never the others -->
 - [ ] 注釈の無いツールは `destructive` として扱う <!-- test: packages/ai-core/src/mcp/risk.test.ts#treats a tool without annotations as destructive -->
 - [ ] `readOnlyHint` が厳密に `true` のときだけ `read-only` と認める <!-- test: packages/ai-core/src/mcp/risk.test.ts#is read-only only when readOnlyHint is exactly true -->
-- [ ] 書き込み系・破壊的・注釈なしのツールは登録されず、理由が示される <!-- test: packages/ai-core/src/mcp/connect.test.ts#keeps write, destructive and unannotated tools out and says why -->
+- [ ] 書き込み系・破壊的・注釈なしのツールは区分付きで登録され、既定ではエージェントに渡されない <!-- test: packages/ai-core/src/mcp/connect.test.ts#gives an agent only the read-only tools unless it asks for other classes -->
 - [ ] 自作サーバーから読み取りの4ツールだけをロードし、書き込み・削除のツールはロードしない <!-- test: packages/ai-core/src/mcp/connect.test.ts#loads the four read-only tools and none of the write or delete tools -->
 - [ ] 21個のツールの構成は、一部だけロードせず、組み立ての時点で拒否される <!-- test: packages/ai-core/src/mcp/connect.test.ts#refuses a configuration of 21 tools when the registry is built, instead of loading some of them -->
 - [ ] 実行中に切断されたサーバーのツールは落とされ、サーバー名と原因がモデルに伝わる <!-- test: packages/ai-core/src/mcp/connect.test.ts#tells the model the server's name and cause, marks the server unavailable and drops its tools -->
@@ -297,7 +297,7 @@ mise run dev          # /mcp の比較画面で、同じタスクを2つの方�
 - **入力の検証失敗の文言を差し替えました。** `inputSchema` を `jsonSchema(() => zodSchema(schema).jsonSchema, { validate })` で包みます。生の `z.toJSONSchema` は `io: "input"` などの補正が無く、モデルに送る JSON Schema とカセットのキーが変わるため、AI SDK 自身の変換を使います。
 - **致命的エラーは `stopWhen` で止めます（S-1）。** 内部の abort は採りません。`stream` と UI ストリームが `abort` で終わり、`finish` が来なくなるためです。
 - **ラッチのあるときだけ、ツールを1件ずつ実行します。** AI SDK のループは、同じステップの残りのツール呼び出しを止めません。
-- **注釈が無い MCP ツールは `destructive` として登録しません。** 注釈はサーバーのヒントで、信頼の境界の外にあります。
+- **注釈が無い MCP ツールは `destructive` として扱い、既定ではエージェントに渡しません。** レジストリは区分付きで登録し、`toolsFor` の `risks`（既定は `read-only` だけ）に含まれる区分のツールだけを返します。注釈はサーバーのヒントで、信頼の境界の外にあります。
 - **`serverExternalPackages` に足したパッケージはありません。** `@ai-sdk/mcp` と `@modelcontextprotocol/server` は Turbopack のバンドルのまま、ビルドと実行が通りました。一方、最初のビルドは、`new URL("../files/stdio.ts", import.meta.url)` が「ファイル資産の参照」と扱われて失敗し、`resolve(dirname(fileURLToPath(import.meta.url)), …)` の形に直しました。Vitest はバンドラーを通らないため、単体テストでは検出できず、実サーバーのビルドだけが見つけました。
 - **自作サーバーは `.ts` 拡張子付きの import を使います。** Node の型除去で起動するためです（`tsconfig.base.json` の `allowImportingTsExtensions`）。
 

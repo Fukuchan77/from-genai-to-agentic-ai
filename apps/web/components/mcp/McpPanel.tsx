@@ -62,14 +62,14 @@ function PartView({ part }: { readonly part: Part }) {
 	return null;
 }
 
-/** Every loaded tool of every connected server, up to the room left under the tool limit. */
+/** Every registered read-only tool of every connected server, up to the room left under the tool limit. */
 function defaultAllow(servers: readonly McpServerStatus[], room: number): McpAllowList {
 	let left = Math.max(0, room);
 	const allow: Record<string, string[]> = {};
 	for (const server of servers) {
 		if (server.state !== "connected") continue;
 		const names = server.tools
-			.filter((tool) => tool.registered)
+			.filter((tool) => tool.registered && tool.risk === "read-only")
 			.map((tool) => tool.name)
 			.slice(0, left);
 		left -= names.length;
