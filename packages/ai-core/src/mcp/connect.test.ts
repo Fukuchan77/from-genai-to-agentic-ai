@@ -9,6 +9,8 @@ import { buildToolSet, FatalLatch, type ToolOutcome, type ToolRisk } from "../ac
 import { ConfigError } from "../config/load";
 import { createFilesServer, FILES_ERROR_META_KEY } from "../files/server";
 import { createFakeClock } from "../ports/clock";
+import { createApprovalGate } from "../safety/approval-gate";
+import { createMemoryAuditLog } from "../safety/audit-log";
 import { MCP_ERROR_META_KEY } from "./adapt";
 import { connectMcpServers, isDisconnectError, type McpRegistry } from "./connect";
 import { filesServerConfig } from "./github";
@@ -105,11 +107,20 @@ async function runTool(
 ): Promise<ToolOutcome<unknown>> {
 	const aciTool = tools.find((candidate) => candidate.name === name);
 	if (!aciTool) throw new Error(`no tool ${name}`);
-	const execute = aciTool.toTool({
-		clock: createFakeClock(),
-		toolTimeoutMs: 5_000,
-		fatal: latch,
-	}).execute;
+	const clock = createFakeClock();
+	const runtime = { clock, toolTimeoutMs: 5_000, fatal: latch };
+	// A tool that changes something runs only from a tool set built with an approval gate.
+	const execute =
+		aciTool.risk === "read-only"
+			? aciTool.toTool(runtime).execute
+			: buildToolSet(
+					[aciTool],
+					{},
+					{
+						...runtime,
+						gate: createApprovalGate({ clock, audit: createMemoryAuditLog() }).handle("run-1"),
+					},
+				).tools[name]?.execute;
 	if (!execute) throw new Error("must be executable");
 	return (await execute(input, {
 		toolCallId: "call-1",
