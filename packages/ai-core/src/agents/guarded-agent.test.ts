@@ -26,6 +26,7 @@ import { buildToolSet } from "../aci/tool-set";
 import { createCalculatorTool } from "../aci/tools/calculator";
 import type { AnyAciTool, GuardedToolSet } from "../aci/types";
 import { ConfigError } from "../config/load";
+import { defineSystemPrompt } from "../context/system-prompt";
 import { PlatformError } from "../errors";
 import { defineScenario } from "../mock/scenario";
 import { createScenarioModel } from "../mock/scenario-model";
@@ -95,12 +96,20 @@ function guardedTools(clock: FakeClock, tools: readonly AnyAciTool[] = [createCa
 	return buildToolSet(tools, {}, { clock, toolTimeoutMs: LIMITS.toolTimeoutMs }).tools;
 }
 
+const TEST_PROMPT = defineSystemPrompt({
+	id: "test-agent",
+	version: "1.0.0",
+	goal: "Answer the learner's question with the tools provided.",
+	boundaries: ["Do not call a tool that is not needed."],
+	priorities: ["Correctness comes before brevity."],
+}).render();
+
 function options(
 	overrides: Partial<GuardedAgentOptions<ToolSet>> & { clock: FakeClock },
 ): GuardedAgentOptions<ToolSet> {
 	return {
 		model: chatModel(),
-		instructions: "You are a test agent.",
+		instructions: TEST_PROMPT,
 		tools: guardedTools(overrides.clock),
 		limits: LIMITS,
 		signal: new AbortController().signal,
@@ -862,7 +871,7 @@ describe("createGuardedAgent: validation", () => {
 		const make = () =>
 			createGuardedAgent({
 				model: chatModel(),
-				instructions: "x",
+				instructions: TEST_PROMPT,
 				// @ts-expect-error a raw ToolSet skipped buildToolSet's risk check (constitution 6)
 				tools: raw,
 				limits: LIMITS,
@@ -908,5 +917,24 @@ describe("createGuardedAgent: provider options", () => {
 		for (const call of model.doStreamCalls) {
 			expect(call.providerOptions).toBeUndefined();
 		}
+	});
+
+	it("accepts only a rendered system prompt as instructions", () => {
+		const clock = createFakeClock();
+		const make = (instructions: GuardedAgentOptions<ToolSet>["instructions"]) =>
+			createGuardedAgent({
+				model: chatModel(),
+				instructions,
+				tools: guardedTools(clock),
+				limits: LIMITS,
+				clock,
+				signal: new AbortController().signal,
+			});
+		expectTypeOf(make).toBeFunction();
+		expectTypeOf<string>().not.toExtend<GuardedAgentOptions<ToolSet>["instructions"]>();
+		expectTypeOf(TEST_PROMPT).toExtend<GuardedAgentOptions<ToolSet>["instructions"]>();
+		// @ts-expect-error a plain string skipped the three-part structure and the external-content clause
+		make("You are a test agent.");
+		expect(() => make(TEST_PROMPT)).not.toThrow();
 	});
 });
