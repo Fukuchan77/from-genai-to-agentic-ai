@@ -546,6 +546,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | `web/app/api/mcp/chat/route.test.ts`、`web/e2e/real-server.spec.ts`、`web/e2e/fixtures/mcp-chat.sse`、`mcp-chat-error.sse`、`mcp-servers.json` | Modify | `writeFile` が `write`、`deleteFile` が `destructive` になった写像に期待値と生成 fixture を合わせる（どちらも `/api/mcp/chat` は拒否のまま） |
 | `docs/modules/3-1-aci-and-mcp.md`、`.sdd/steering/tech.md` | Modify | 写像の表と steering の記述を新しい写像に合わせる |
 | `ai-core/mcp/connect.ts`、`connect.test.ts` | Modify | write / destructive のツールも区分付きで登録し、`toolsFor` の `risks` で絞る |
+| `web/components/mcp/McpPanel.tsx`、`McpPanel.test.tsx`、`AllowListEditor.tsx`、`AllowListEditor.test.tsx` | Modify | 既定の許可リストと選択肢を、登録済みかつ `read-only` のツールに絞る（write / destructive が登録されても `/api/mcp/chat` へ送らない） |
 | `ai-core/mcp/github.ts`、`github.test.ts` | Modify | 書き込み用の接続設定（issue 作成ツール 1 件） |
 | `ai-core/mcp/adapt.ts`、`adapt.test.ts` | Modify | MCP ツールに `externalContent: "mcp-response"` を付ける |
 | `ai-core/mcp/index.ts` | Modify | 公開 API の更新 |

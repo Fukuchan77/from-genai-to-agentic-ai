@@ -2,6 +2,23 @@
 
 ## 実装ログ
 
+### 2026-12-18 12.2 の出荷の判定: **GO**（1 タスク。境界の拡張は学習者が承認）
+
+- 対象: 12.2。境界は `tasks.md` に書いた拡張後のものに収まっている（`ai-core/mcp/connect.ts`、`adapt.ts` と各テスト、`web/components/mcp/` の 4 ファイル、`docs/modules/3-1-aci-and-mcp.md`、`.sdd/steering/tech.md`）。
+- 検証: `mise run gate` が緑（ai-core 5510 件・skipped 4、web 1776 件、eval-suite 46 件、root 484 件、`docs:check` 247 件の参照）。`connect.test.ts` 40 件、`adapt.test.ts` 32 件、`McpPanel.test.tsx` 30 件、`AllowListEditor.test.tsx` 27 件が実行された。
+- 追跡表: 4.1、4.7、4.8、4.14 の Test と Commit を記入した。4.14 は 12.3（書き込み用の GitHub 接続）が残るので途中。
+- 審査（Codex、`.sdd/reviews/004-harness-evals-safety-ship-12.2-codex.md`）: MEDIUM 1 件が成立し、直した（モジュール文書が「許可リストに入った write / destructive は登録しない」と書き、`writeFile` を `destructive` と誤記していた）。文書を直して gate を再実行し、緑だった。実装のコミットは `1623fd2`。
+
+### 2026-12-18 12.2 の実装: **完了**（`/sdd-impl`、境界の拡張は学習者が承認）
+
+- 実装: `connect.ts` はすべての許可済みツールを区分付きで登録し、`toolsFor` の `risks`（既定 `["read-only"]`、範囲外の区分は `ConfigError`）で返す区分を絞る。名前の重複（`taken`）は区分によらず先着で決める。組み立て時の 20 個の上限は既定の区分だけを数え、`toolsFor` が実際に渡すツールで検査する。`adapt.ts` は全 MCP ツールに `externalContent: "mcp-response"` を付ける。
+- Web: `registered` が write / destructive でも真になるため、`McpPanel.tsx` の既定の許可リストと `AllowListEditor.tsx` の選択肢を `registered` かつ `read-only` に絞った（`/api/mcp/chat` は従来どおり read-only だけを受け取る）。自作サーバーの許可リストは読み取り 4 ツールだけなので、`writeFile` と `deleteFile` は引き続き「許可リストにありません」で `registered: false` となり、実サーバー E2E と生成 fixture は変わらない（審査の指摘のうち E2E が古くなるという部分は、実際には当たらなかった）。
+- テスト（RED → GREEN、`ai-core/src/mcp` 144 件、`web/components/mcp` 99 件）: 区分付きの登録、既定は read-only、`risks` ごとの絞り込み、範囲外の区分の拒否、許可リストの優先、`externalContent`、write ツールの実行、先着の名前、上限の数え方、UI の 2 件。古い「登録しない」テストは、新しい契約のテストに置き換えた（read-only だけを渡す性質は `gives an agent only the read-only tools…` が守る）。
+- PROVE（`_Prove:_` の 4 変異 + UI の 2 変異、すべて検出）: write を登録時に捨てる → 6 件失敗（`expected { name: 'writer', risk: 'write', … } to match object { risk: 'write', registered: true }`）。`risks` の既定を全区分にする → 3 件失敗（`expected [ 'reader', 'writer', 'remover', … ] to deeply equal [ 'reader' ]`）。`risks` を無視する → 4 件失敗。`externalContent` を付けない → 2 件失敗（`expected undefined to be 'mcp-response'`）。`AllowListEditor` の risk の絞り込みを外す → 2 件失敗。`McpPanel` の既定の許可リストの絞り込みを外す → 1 件失敗（`expected "vi.fn()" to be called with arguments`）。ファイルは復元済み。
+- 検証: `mise run gate` の結果は次の「検証」の行に記す。途中で `docs:check` が、名前を変えたテストを指す文書の参照で赤になったので、`docs/modules/3-1-aci-and-mcp.md` の参照と説明、`.sdd/steering/tech.md` を直した。
+- 審査（Codex、`.sdd/reviews/004-harness-evals-safety-12.2-codex.md`）: MEDIUM 1 件が成立（UI が write / destructive を選ばせる）。学習者が境界を Web の UI まで広げる案を選び、直した。
+- 検証: `mise run gate` が緑（ai-core 5510 件・skipped 4、web 1776 件、eval-suite 46 件、root 484 件、`docs:check` 247 件）。境界の拡張後の修正は 2 か所の絞り込みだけで、PROVE の変異で検出できることを確かめたので、Codex の再審査はしていない（`/sdd-ship` が作業ツリー全体を審査する）。
+
 ### 2026-12-17 12.1 の再実装: **完了**（`/sdd-impl`、保留していた worktree の差分を最新の HEAD に載せ直した）
 
 - 元の差分は `git diff HEAD --binary` で退避してから適用した。テストだけを先に適用して RED（6 件失敗）を確かめ、次に `risk.ts` を適用して GREEN（`src/mcp/` の 7 ファイル 135 件）にした。

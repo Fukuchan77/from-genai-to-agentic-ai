@@ -33,6 +33,8 @@
   実装は worktree `.sdd-fleet/004-harness-evals-safety-12.1` に未コミットで残してある（消さない）。
 - 出荷の審査で学習者が承認した変更（2026-12-17）: 12.1 の境界に `web/app/api/mcp/chat/route.test.ts`、`web/e2e/real-server.spec.ts`、`web/e2e/fixtures/mcp-chat.sse`、`mcp-chat-error.sse`、`mcp-servers.json`、`docs/modules/3-1-aci-and-mcp.md`、`.sdd/steering/tech.md` を加えた
   （`writeFile` の区分が `write` に変わると、Web の MCP ルートのテスト、生成 fixture、写像を説明する文書と steering の記述が古くなるため。同じ変更の中で直さないと gate が赤になる）。上の「12.1 は 12.2 と一緒に確定する」は、この変更で 12.1 単独の出荷になった。
+- 実装中に学習者が承認した変更（2026-12-18）: 12.2 の境界に `web/components/mcp/McpPanel.tsx`、`McpPanel.test.tsx`、`AllowListEditor.tsx`、`AllowListEditor.test.tsx`、`docs/modules/3-1-aci-and-mcp.md`、`.sdd/steering/tech.md` を加えた
+  （write / destructive のツールが `registered: true` になると、MCP パネルの既定の許可リストと選択肢がそれらを含み、`/api/mcp/chat` が 400 で拒否するため。UI は `registered` かつ `read-only` のツールだけを選ばせる。文書は、名前を変えたテストの参照と「登録しない」の記述を直すため）。
 - 出荷の審査で学習者が承認した変更（2026-12-16）: 6.1 と 10.1 の境界に `ai-core/summarize/tokens.ts` と `tokens.test.ts` を加えた（`<|endoftext|>` などを含む文字列で
   トークンの推定が例外を投げるのを直すため）。
 - `zod` を依存に持つのは `packages/ai-core` だけ。`apps/web`、`packages/eval-suite`、`scripts/` が検証に使うスキーマは `ai-core` に置き、公開 API から使う。
@@ -477,8 +479,8 @@ _Traces:_ REQ-004, C10
   _Traces:_ REQ-004, C10
   _Done when:_ `riskFromAnnotations(annotations)` が、注釈なし・不正な値 → `destructive`、`readOnlyHint === true` かつ `destructiveHint !== true` → `read-only`、`readOnlyHint !== true` かつ `destructiveHint === false` → `write`、それ以外 → `destructive` を返し、自作のファイルサーバーの `writeFile` の注釈（`{ readOnlyHint: false, destructiveHint: false }`）が `write` になる
   _Prove:_ 注釈なしは破壊的 → 注釈なしを `read-only` にする; 不正な値は破壊的 → `readOnlyHint: "true"`（文字列）を `read-only` と見なす; 読み取り専用の写像 → `destructiveHint` の確認を外す（`{ readOnlyHint: true, destructiveHint: true }` が `read-only` になる）; 書き込みの写像 → `write` の分岐を外す（`destructive` になる）; 既定は破壊的 → `destructiveHint` の欠落を `false` と見なす（MCP の仕様の既定 `true` に反する）
-- [ ] 12.2 (P) write / destructive のツールの区分付き登録と外部コンテンツの宣言
-  _Boundary:_ `ai-core/mcp/connect.ts`, `ai-core/mcp/connect.test.ts`, `ai-core/mcp/adapt.ts`, `ai-core/mcp/adapt.test.ts`
+- [x] 12.2 (P) write / destructive のツールの区分付き登録と外部コンテンツの宣言
+  _Boundary:_ `ai-core/mcp/connect.ts`, `ai-core/mcp/connect.test.ts`, `ai-core/mcp/adapt.ts`, `ai-core/mcp/adapt.test.ts`, `web/components/mcp/McpPanel.tsx`, `web/components/mcp/McpPanel.test.tsx`, `web/components/mcp/AllowListEditor.tsx`, `web/components/mcp/AllowListEditor.test.tsx`, `docs/modules/3-1-aci-and-mcp.md`, `.sdd/steering/tech.md`
   _Depends:_ 12.1, 8.2
   _Requirements:_ 4.1, 4.7, 4.8, 4.14
   _Traces:_ REQ-004, C10
