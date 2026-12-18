@@ -146,7 +146,7 @@ _Traces:_ REQ-001, REQ-004, C1, C5
   _Done when:_ `createGuardedAgent` を呼ぶ 4 本のルートが `@platform/ai-core/context` のテンプレート（または ai-core 側で定義済みのテンプレート）の `render()` を渡し、各 `route.test.ts` が緑のままである
   _Prove:_ none（呼び出し側の型の追従で、新しい振る舞いを持たない。3 区分の強制は 3.5 の型が証明する）
 - [ ] 3.5 (P) `createGuardedAgent` の `instructions` を `RenderedSystemPrompt` に限定する
-  _Boundary:_ `ai-core/agents/guarded-agent.ts`, `ai-core/agents/guarded-agent.test.ts`
+  _Boundary:_ `ai-core/agents/guarded-agent.ts`, `ai-core/agents/guarded-agent.test.ts`, `ai-core/patterns/role-based-cooperation.ts`, `ai-core/patterns/role-based-cooperation.test.ts`
   _Depends:_ 3.2, 3.3, 3.4
   _Requirements:_ 1.8
   _Traces:_ REQ-001, C5
@@ -316,7 +316,7 @@ _Traces:_ REQ-001, REQ-004, C6
   _Done when:_ `defineAciTool` が任意の `externalContent?: ExternalContentKind` と `outboundTextFields?: readonly string[]` を受け付けて保持し、`externalContent` が語彙外なら、`outboundTextFields` が入力スキーマに存在しない欄か文字列でない欄を挙げたら定義時に `ConfigError` を投げ、`risk` の必須は従来どおりで、`ToolRuntime` に `gate?`、`mode?: "normal" | "read-only"`、`safety?`、`disclosure?` の型が、`AciToolContext` に `approvalId?: string`（承認を経て実行されたときだけ入る）が加わる
   _Prove:_ 宣言の保持 → `externalContent` を定義から落とす; 語彙外の拒否 → 種類の検査を外す; 存在しない欄の拒否 → `outboundTextFields` の存在検査を外す; 文字列でない欄の拒否 → 型の検査を外す
 - [ ] 8.2 (P) リスク区分の関門、読み取り専用モード、`toTool` の実行時の印
-  _Boundary:_ `ai-core/aci/tool-set.ts`, `ai-core/aci/tool-set.test.ts`, `ai-core/aci/define-tool.ts`, `ai-core/aci/define-tool.test.ts`, `ai-core/files/tools.test.ts`
+  _Boundary:_ `ai-core/aci/tool-set.ts`, `ai-core/aci/tool-set.test.ts`, `ai-core/aci/define-tool.ts`, `ai-core/aci/define-tool.test.ts`, `ai-core/files/tools.test.ts`, `ai-core/mcp/connect.test.ts`
   _Depends:_ 8.1, 7.4
   _Requirements:_ 4.1, 4.6, 4.8
   _Traces:_ REQ-004, C6
