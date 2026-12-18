@@ -3,9 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FatalLatch } from "../aci/fatal";
-import type { AnyAciTool, ToolOutcome } from "../aci/types";
+import { buildToolSet } from "../aci/tool-set";
+import type { AnyAciTool, ToolOutcome, ToolRuntime } from "../aci/types";
 import { DEFAULT_TOOLS } from "../config/defaults";
 import { createFakeClock } from "../ports/clock";
+import { createApprovalGate } from "../safety/approval-gate";
+import { createMemoryAuditLog } from "../safety/audit-log";
 import { createFileTools } from "./tools";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu;
@@ -52,11 +55,21 @@ async function call(name: string, input: unknown, toolList = tools): Promise<Cal
 	const aciTool = toolList.find((candidate) => candidate.name === name);
 	if (!aciTool) throw new Error(`no tool named ${name}`);
 	const latch = new FatalLatch();
-	const execute = aciTool.toTool({
-		clock: createFakeClock(),
-		toolTimeoutMs: 5_000,
-		fatal: latch,
-	}).execute;
+	const clock = createFakeClock();
+	const runtime: ToolRuntime = { clock, toolTimeoutMs: 5_000, fatal: latch };
+	// A tool that changes something runs only from a tool set built with an approval gate; a
+	// read-only tool is converted directly.
+	const execute =
+		aciTool.risk === "read-only"
+			? aciTool.toTool(runtime).execute
+			: buildToolSet(
+					[aciTool],
+					{},
+					{
+						...runtime,
+						gate: createApprovalGate({ clock, audit: createMemoryAuditLog() }).handle("run-1"),
+					},
+				).tools[name]?.execute;
 	if (!execute) throw new Error(`${name} must be executable`);
 	const outcome = (await execute(input, {
 		toolCallId: "call-1",
@@ -336,6 +349,28 @@ describe("findAndReadFiles (the high-level tool)", () => {
 });
 
 describe("writeFile and deleteFile", () => {
+	it("are not converted outside a tool set that has an approval gate", () => {
+		for (const name of ["writeFile", "deleteFile"]) {
+			const aciTool = tools.find((candidate) => candidate.name === name);
+			expect(() => aciTool?.toTool({ clock: createFakeClock(), toolTimeoutMs: 5_000 })).toThrow(
+				/buildToolSet/u,
+			);
+		}
+	});
+
+	it("are left out of a read-only tool set and listed as disabled", () => {
+		const { tools: set, disabled } = buildToolSet(
+			tools,
+			{},
+			{ clock: createFakeClock(), toolTimeoutMs: 5_000, mode: "read-only" },
+		);
+		expect(Object.keys(set)).toEqual(["listFiles", "readFile", "searchFiles", "findAndReadFiles"]);
+		expect(disabled.map((entry) => [entry.name, entry.reason])).toEqual([
+			["writeFile", "read-only-mode"],
+			["deleteFile", "read-only-mode"],
+		]);
+	});
+
 	it("creates a new file inside the root and overwrites an existing one", async () => {
 		const target = join(root, "docs", "new.txt");
 		textOf(await call("writeFile", { path: target, content: "first" }));
