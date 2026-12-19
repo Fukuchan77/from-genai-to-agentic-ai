@@ -96,7 +96,7 @@ _Traces:_ REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, C18
   _Traces:_ REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, C18
   _Done when:_ `loadPlatformConfig` が `context: { compactionRatio, toolOutputMaxTokens }`、`tracing`、`harness: { image, maxSessions, verifyTimeoutMs }`、`evals: { trials, budgetTokens, saturationRuns }`、`approval: { idleTimeoutMs, auditPath }` を返し、未設定時は plan の既定値（`CONTEXT_COMPACTION_RATIO` `0.7`、`TOOL_OUTPUT_MAX_TOKENS` `2000`、`TRACE_ENABLED` `false`、`TRACE_RECORD_CONTENT` `true`、`HARNESS_IMAGE` `agentic-ai-harness:local`、`HARNESS_MAX_SESSIONS` `10`、`HARNESS_VERIFY_TIMEOUT_MS` `60000`、`EVAL_TRIALS` `3`、`EVAL_BUDGET_TOKENS` `200000`、`EVAL_SATURATION_RUNS` `3`、`APPROVAL_IDLE_TIMEOUT_MS` `600000`、`APPROVAL_AUDIT_PATH` `var/audit/approvals.jsonl`）になる。`CONTEXT_COMPACTION_RATIO` は「0 < x < 1」の外を `ConfigError` で拒む。`TRACE_ENABLED=false` なら `tracing` は `{ enabled: false }` だけになる。有効時の `url` の既定は `${LANGFUSE_BASE_URL}/api/public/otel/v1/traces`、`TRACE_EXPORTER_HEADERS`（`k=v,k=v`）は指定時に既定ヘッダーを置き換え（既定は S-3 で実測した認証方式のヘッダーと `x-langfuse-ingestion-version: 4`。組み立てはここだけで行う）、`secretValues` に Langfuse の鍵の値が入る。`FEATURE_REQUIREMENTS` に `"trace-langfuse": ["LANGFUSE_BASE_URL", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"]` がある。`TracingConfig` 型（`{ enabled: false } | { enabled: true; url; headers; recordContent; serviceName; secretValues }`）は `config/` で定義し、`observability/` が再公開する。`.env.example` に 14 個の環境変数が既定値と説明付きで載り、`load.test.ts` の「`.env.example` と `ENV_KEYS` の一致」が緑である
   _Prove:_ 既定値 → `HARNESS_MAX_SESSIONS` の既定を `5` にする; 比率の範囲 → 検証を `x <= 1` に緩める; 無効時に `{ enabled: false }` だけ → 無効時も `url` を組み立てて返す; URL の既定 → パスの `/v1/traces` を落とす; 既定ヘッダー → `x-langfuse-ingestion-version` を落とす; `.env.example` の一致 → `.env.example` から `HARNESS_IMAGE` を外す; ヘッダーの置き換え → 指定時も既定ヘッダーを残してマージする; `secretValues` → 秘密鍵の値を入れない; 機能要件 → `trace-langfuse` から `LANGFUSE_SECRET_KEY` を外す
-- [ ] 2.2 (P) turbo の環境変数の受け渡し
+- [x] 2.2 (P) turbo の環境変数の受け渡し
   _Boundary:_ `turbo.json`
   _Depends:_ 2.1
   _Requirements:_ 5.6
@@ -145,7 +145,7 @@ _Traces:_ REQ-001, REQ-004, C1, C5
   _Traces:_ REQ-001, C1
   _Done when:_ `createGuardedAgent` を呼ぶ 4 本のルートが `@platform/ai-core/context` のテンプレート（または ai-core 側で定義済みのテンプレート）の `render()` を渡し、各 `route.test.ts` が緑のままである
   _Prove:_ none（呼び出し側の型の追従で、新しい振る舞いを持たない。3 区分の強制は 3.5 の型が証明する）
-- [ ] 3.5 (P) `createGuardedAgent` の `instructions` を `RenderedSystemPrompt` に限定する
+- [x] 3.5 (P) `createGuardedAgent` の `instructions` を `RenderedSystemPrompt` に限定する
   _Boundary:_ `ai-core/agents/guarded-agent.ts`, `ai-core/agents/guarded-agent.test.ts`, `ai-core/patterns/role-based-cooperation.ts`, `ai-core/patterns/role-based-cooperation.test.ts`
   _Depends:_ 3.2, 3.3, 3.4
   _Requirements:_ 1.8
@@ -315,7 +315,7 @@ _Traces:_ REQ-001, REQ-004, C6
   _Traces:_ REQ-004, C6
   _Done when:_ `defineAciTool` が任意の `externalContent?: ExternalContentKind` と `outboundTextFields?: readonly string[]` を受け付けて保持し、`externalContent` が語彙外なら、`outboundTextFields` が入力スキーマに存在しない欄か文字列でない欄を挙げたら定義時に `ConfigError` を投げ、`risk` の必須は従来どおりで、`ToolRuntime` に `gate?`、`mode?: "normal" | "read-only"`、`safety?`、`disclosure?` の型が、`AciToolContext` に `approvalId?: string`（承認を経て実行されたときだけ入る）が加わる
   _Prove:_ 宣言の保持 → `externalContent` を定義から落とす; 語彙外の拒否 → 種類の検査を外す; 存在しない欄の拒否 → `outboundTextFields` の存在検査を外す; 文字列でない欄の拒否 → 型の検査を外す
-- [ ] 8.2 (P) リスク区分の関門、読み取り専用モード、`toTool` の実行時の印
+- [x] 8.2 (P) リスク区分の関門、読み取り専用モード、`toTool` の実行時の印
   _Boundary:_ `ai-core/aci/tool-set.ts`, `ai-core/aci/tool-set.test.ts`, `ai-core/aci/define-tool.ts`, `ai-core/aci/define-tool.test.ts`, `ai-core/files/tools.test.ts`, `ai-core/mcp/connect.test.ts`
   _Depends:_ 8.1, 7.4
   _Requirements:_ 4.1, 4.6, 4.8
@@ -329,7 +329,7 @@ _Traces:_ REQ-001, REQ-004, C6
   _Traces:_ REQ-001, REQ-004, C6
   _Done when:_ `buildToolSet` が各ツールの**モデルへ渡す出力**（SDK の `toModelOutput`）に、`runtime.disclosure` があれば段階的開示を、`runtime.safety` があり `externalContent` を宣言したツールでは開示後の出力に区切りを、この順で掛ける。検査（開示前の全体に対して行う）・記録・taint の `ingest` は `toolCallId` ごとに 1 回だけで、`toModelOutput` が複数回呼ばれても記録と警告は増えない。UI ストリームのツール部品の `output` は従来の構造化された `{ ok, data }` のまま変わらない（既存のカードが描画できる）。ツール集合の `inspectInput` が`outboundTextFields` に挙げた入力の欄を `inspectText` で調べた結果を承認方針へ返し、違反があれば承認要求を出さずにツール結果のエラー（理由付き）でモデルへ返し、承認後に入力を書き換えない（実行される引数は承認した引数と一致する）。`aci/index.ts` が追加した型と関数を公開する
   _Prove:_ 開示を先に → 区切りを先に掛けて開示する（抜粋から終了タグが切れる）; 区切りと taint → 外部コンテンツのツールの出力を `ingest` に通さない; 検査は全体に → 開示後の抜粋だけを検査する（抜粋の外にあるパターンが見逃される）; 1 回だけの取り込み → `toModelOutput` が呼ばれるたびに `ingest` する（記録が二重になる）; UI の出力は構造化のまま → `execute` の戻り値を区切った文字列にする; 入力の違反の検出 → `inspectInput` が常に空配列を返す; 違反は承認要求の前に拒否 → 違反があっても承認要求を出す; 入力を書き換えない → 実行前に入力を `sanitizeText` で書き換える; 公開 → `aci/index.ts` から `ToolRuntime` を外す（`index.test.ts` の `import type` が型検査で落ちる）
-- [ ] 8.4 (P) 既存ツールの `externalContent` の宣言
+- [x] 8.4 (P) 既存ツールの `externalContent` の宣言
   _Boundary:_ `ai-core/aci/tools/web-search.ts`, `ai-core/aci/tools/weather.ts`, `ai-core/aci/tools/search-knowledge-base.ts`, `ai-core/aci/tools/tools.test.ts`
   _Depends:_ 8.1
   _Requirements:_ 4.7, 4.8
@@ -556,7 +556,7 @@ _Traces:_ REQ-005, C17
   _Traces:_ REQ-005, C17
   _Done when:_ `createRedactingProcessor(next, { secretValues, recordContent })` が、すべてのスパンの属性から `secretValues` の値と認証情報の形（7.3 の `redactCredentialShapes`）を除いてから `next` に渡し、`recordContent: false` のときは本文の属性（`gen_ai.input.messages`、`gen_ai.output.messages`、`gen_ai.system_instructions`、`gen_ai.tool.call.arguments`、`gen_ai.tool.call.result` と旧形式の `ai.prompt*`・`ai.response.*`・`ai.toolCall.args` / `ai.toolCall.result`）を落とし、`recordContent: true` では本文が残って秘密情報だけが消える
   _Prove:_ 秘密の値の除去 → `secretValues` の照合を外す; 認証情報の形の除去 → `redactCredentialShapes` を通さない; 本文の除去 → `gen_ai.tool.call.arguments` を除去の一覧から外す; 旧形式の除去 → `ai.prompt*` の前方一致を外す; 記録するときは残す → `recordContent` によらず本文を落とす
-- [ ] 14.2 (P) トレースの起動と無効時の無動作
+- [x] 14.2 (P) トレースの起動と無効時の無動作
   _Boundary:_ `ai-core/observability/tracing.ts`, `ai-core/observability/tracing.test.ts`
   _Depends:_ 1.3, 2.1, 14.1
   _Requirements:_ 5.3, 5.6
@@ -598,7 +598,7 @@ _Depends:_ 5.2, 7.4, 9.2, 11.5, 13.1, 13.3, 13.4, 14.4
 _Requirements:_ 4.2, 4.3, 4.4, 4.5, 4.6, 4.8, 4.9, 4.11, 4.12, 4.15, 5.3
 _Traces:_ REQ-004, REQ-005, C12
 
-- [ ] 15.1 (P) 承認待ちの run の状態、残り予算、判断の待ち合わせ
+- [x] 15.1 (P) 承認待ちの run の状態、残り予算、判断の待ち合わせ
   _Boundary:_ `ai-core/safety/pending-run.ts`, `ai-core/safety/pending-run.test.ts`
   _Depends:_ 7.4
   _Requirements:_ 4.2, 4.3, 4.5
@@ -682,7 +682,7 @@ _Traces:_ REQ-002, C13
   _Traces:_ REQ-002, C13
   _Done when:_ `docker/harness/Dockerfile` が digest で固定した `node:26-slim` に `git` を入れ、非 root のユーザーで動き、`mise run harness:build` が `${HARNESS_IMAGE:-agentic-ai-harness:local}` の名前でイメージを作る（既存の `sandbox:build` と `DOCKER_SANDBOX_IMAGE` と同じ形）（Docker がある環境で実行し、出力を記録する。ない環境では未実行と記録する）
   _Prove:_ none（イメージ定義とタスク定義で、振る舞いは 16.5 の `*.container.test.ts` が実機で証明する）
-- [ ] 16.5 (P) Docker の長寿命ワークスペース
+- [x] 16.5 (P) Docker の長寿命ワークスペース
   _Boundary:_ `ai-core/sandbox/docker/workspace.ts`, `ai-core/sandbox/docker/workspace.test.ts`, `ai-core/sandbox/docker/workspace.container.test.ts`
   _Depends:_ 16.1, 16.2, 16.4
   _Requirements:_ 2.10, 2.12

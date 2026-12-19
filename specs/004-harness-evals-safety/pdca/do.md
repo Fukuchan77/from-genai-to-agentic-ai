@@ -2,6 +2,27 @@
 
 ## 実装ログ
 
+### 2026-12-19 第 4 波の出荷の判定: **GO**（7 タスク: 2.2、3.5、8.2、8.4、14.2、15.1、16.5）
+
+- 検証: `mise run gate` が緑（root 484 件、ai-core 5639 件・skipped 4、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 247 件）。`spec-refs.sh --base f9081b1` の違反なし。境界は `tasks.md` に書いた拡張後のものに収まっている。
+- 追跡表: 1.8、2.10、2.12、4.1、4.2、4.3、4.5、4.6、4.7、4.8、5.3、5.6 の Test と Commit を記入した。2.10 と 2.12 は実機の Docker 往復が未検証（Docker が動いていない）。
+- 審査（Codex、`.sdd/reviews/004-harness-evals-safety-ship-w4-codex.md`）: HIGH 1 件と MEDIUM 1 件。
+  - HIGH（8.2 の `toTool` の印と承認ゲートのハンドルを、同じプロセスのコードが偽造できる）: 学習者が現状の設計を受け入れた。印は `definedTools` と同じく `globalThis` の共有 WeakSet で、プロセス内のコードは信頼する前提。モジュール私有にすると、複数コピーの `ai-core` の間で印を共有できなくなる。
+  - MEDIUM（14.2 の有効 → 無効の切り替えで既存のエクスポートが止まらない）: 成立。ただし設定は起動時に 1 回だけ読むので、今の呼び出し元では起きない。フォローアップ。
+
+### 2026-12-19 第 4 波の実装: **完了**（`/sdd-autopilot` の wave、2.2・3.5・8.2・8.4・14.2・15.1・16.5 の 7 タスク）
+
+- 境界: 8.2 は `mcp/connect.test.ts` を、3.5 は `patterns/role-based-cooperation.ts` と同 `.test.ts` を含むように広げた（学習者が承認、`tasks.md` は `docs(spec)` コミット `11f96d9` で記録）。統合後の全体で境界外の変更はない。
+- 2.2: `turbo.json` の `test`、`test:coverage`、`//#test` の `env` に M4 の 14 変数を足した（`1156fbf`）。`_Prove:_` は「none」。
+- 3.5: `createGuardedAgent` の `instructions` を `RenderedSystemPrompt` に限定し、`Role.instructions` も同じ型にした（`9e3fa40`）。PROVE: `RenderedSystemPrompt | string` に戻す → `guarded-agent.test.ts(936,3): TS2578 Unused '@ts-expect-error' directive` と `(934,30): TS2554` で型検査が落ちる（vitest は型を検査しないため、そちらは 45 件緑のまま。`_Prove:_` の「型検査が落ちる」に当たる）。
+- 8.2: 区分付きの関門、読み取り専用モード、`toTool` の印（`e6d1950`）。テストの runTool ヘルパー（境界の拡張分）は `b34c40d`。PROVE: ゲートを無視 → 5 件失敗、ゲートがあっても拒否 → 25 件失敗、読み取り専用で `mode` を無視 → 5 件失敗、除外理由 → 4 件失敗、`riskOf` を常に `read-only` → 2 件失敗、承認 ID を渡さない → 2 件失敗、印なしの変換の検査を外す → 5 件失敗、読み取り専用の直接変換に印を要求 → 97 件失敗。
+- 8.4: 3 ツールに `externalContent` を宣言（`540dea1`）。PROVE: Web 検索の宣言を外す → `expected undefined to be 'web-page'`、天気 → `expected undefined to be 'tool-result'`、知識ベース `rag-result` → `tool-result` に変える → `expected 'tool-result' to be 'rag-result'`。
+- 14.2: `startTracing` の無効時の無動作と有効時の構成（`2fba308`）。PROVE: 8 変異をすべて検出（無効時のエクスポーター作成、`telemetry()` の戻り値、`service.name`、secret 除去の挟み込み、URL、ヘッダー、1 回だけの登録、`recordContent`）。
+- 15.1: 承認待ちの run の状態、判断の記録、残り予算、停止理由（`1419417`）。PROVE: 6 変異をすべて検出（未知の ID、二重の判断、全件判定、残りトークン、承認待ちの時間、0 以下の停止理由）。
+- 16.5: Docker の長寿命ワークスペース（`7bc6c7b`）。PROVE: 10 変異を疑似 Engine の単体テストで検出（イメージ名、ネットワーク、非 root、読み取り専用、`HOME`、PID 上限、ラベル、タイムアウト、1 ファイルの取り出し、中断）、イメージ無しのスキップは判定の変異で検出。
+- 未検証（実機）: Docker が動いていないため、`workspace.container.test.ts` は skip のみ。実機の git / node 往復、`HOME` による `git commit`、タイムアウトの実動、ラベル削除は未確認。`mise run harness:build` と `mise run test:container` が必要。
+- 検証: `mise run gate` が緑（root 484 件、ai-core 5639 件・skipped 4、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 247 件）。`spec-refs.sh --base f9081b1` の違反なし。
+
 ### 2026-12-18 12.2 の出荷の判定: **GO**（1 タスク。境界の拡張は学習者が承認）
 
 - 対象: 12.2。境界は `tasks.md` に書いた拡張後のものに収まっている（`ai-core/mcp/connect.ts`、`adapt.ts` と各テスト、`web/components/mcp/` の 4 ファイル、`docs/modules/3-1-aci-and-mcp.md`、`.sdd/steering/tech.md`）。
@@ -231,6 +252,10 @@
 
 審査で成立し、後のタスクへ引き継ぐもの:
 
+- 14.2: `startTracing({ enabled: false })` が有効なプロバイダーを止めない。14.3 か 14.4 で、無効への切り替え時に既存のグローバル登録を解除するか、切り替えを禁じる。
+- 8.2: `RiskAwareToolSet` と `asRiskAware` は `aci/index.ts` から公開していない。8.3 か承認ゲートを束ねるコードが使うか、型を広げる。`files/tools.ts` の `createFileTools` の doc コメントは「承認ゲートが実装されるまで write を拒む」と古いまま。
+- 14.2: plan の `TelemetrySettings` は `ai` 7.1.5 では `TelemetryOptions`、`createRedactingProcessor` の引数は `{ secretValues, recordContent }`。plan の記述が古い。
+- 16.5: コンテナの `timeout` と `sleep`、`sh` はイメージに入っている前提。実機で未確認（`mise run harness:build` と `mise run test:container`）。
 - 2.1: `TOOL_OUTPUT_MAX_TOKENS` を正の整数に限る（`discloseToolOutput` は負数と `NaN` を検査しない）。
 - 11.3: ほかの scope の記憶が多いときも `limit` 件返ることをテストする。
 - 16.5: 出力が上限を超えたときの `execStart` の早期の完了の扱いを決める。
