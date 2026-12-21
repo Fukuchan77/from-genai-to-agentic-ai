@@ -2,6 +2,22 @@
 
 ## 実装ログ
 
+### 2026-12-21 第 6 波の実装: **一部完了**（`/sdd-autopilot` の wave、9.1・13.4・17.6・19.1 の 4 タスク。統合は 13.4・17.6 の 2 タスク）
+
+- 境界: 統合した 2 タスクとも `tasks.md` の `_Boundary:_` に収まっている（枝ごとの変更ファイルを確認）。
+- 13.4: `createGithubIssueTool(registry)`。区分を `destructive` に固定し、`outboundTextFields: ["title", "body"]`、入力は `method: "create"` に固定した厳格なスキーマで、`update` と update だけの欄を MCP の呼び出しの前に拒否する（`1fbeab3`）。PROVE: 写像の区分をそのまま使う → `expected 'write' to be 'destructive'` など 3 件失敗; `title` を外す → 失敗; トークンなしの早期 return を外す → `TypeError` で失敗（空のツールを返す変異ではなく早期 return の削除で代用）; `method: z.string()` → 疑似サーバーが呼ばれて失敗。worker の gate は負荷（load average 約 139）による触っていないテストの時間切れで exit 1 が 2 回。触ったテストは緑、落ちたファイルは単独で緑。統合後の gate で緑を確認した。
+- 17.6: Worker の `markFeaturePassing`、`createSessionEnd`（`activeTools: []` の合図）、`createHarnessToolRuntime`（`toolTimeoutMs` を検証の上限 + 30 秒以上にする）（`9c21459`）。PROVE: 入力に `passes` → 失敗; 存在の検査を外す → 失敗; `passes` の検査を外す → 失敗; 件数の検査を外す → 2 件失敗; 検証なしで `true` → 13 件失敗; 失敗時に空の結果 → 2 件失敗; コミットの `exec` を外す → 8 件失敗; コミットの失敗で `passes` を戻す → 3 件失敗; 完了の追記を外す → 2 件失敗; `toolTimeoutMs` を 15 秒のまま → 3 件失敗; `abortSignal` を確かめない → 4 件失敗; 合図を出さない → 2 件失敗。
+- 9.1（統合せず、枝 `fleet/004-harness-evals-safety/9.1` の `c36f1a1` を保持）: gate は緑だが、`_Done when:_` の「ツール集合を作ったゲートと `approval` のゲートが別物なら `ConfigError`」が未実装で、その PROVE がない。`buildToolSet` はゲートをツールのクロージャの中にしか持たず、境界外の `aci/tool-set.ts`（`WeakMap` と `gateHandleOf`）と `aci/index.ts` の変更が要る。境界の扱いは学習者の判断を待つ。
+- 19.1（統合せず、worktree に未コミットで保持）: 境界内の 4 ファイルの変更と PROVE 3 件はそろうが、`ResearchEventKind` に `injection-warning` を足すと、境界外の `apps/web/components/research/AgentInspector.tsx` の `KIND_LABELS`（全種類を要する `Record`）で web の型検査が TS2741 になる。境界の扱いは学習者の判断を待つ。
+- 検証: 統合後の `mise run gate` が緑（root 484 件、ai-core 5848 件・skipped 4（基準 5775 件 + 新規 73 件）、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 247 件）。`spec-refs.sh --base d1d5357` の違反なし。
+
+後のタスクへ引き継ぐもの（第 6 波）:
+
+- 13.4: 戻り値は `{ status: "ready", tool } | { status: "disabled", reason, message }`。`reason` は `token-missing`（`github` の接続がない）、`server-unavailable`、`tool-unavailable`。モデルに見せるツール名は `GITHUB_ISSUE_TOOL_NAME = "createGithubIssue"`。内部では 1 ツールの `buildToolSet` を作って呼び、致命的なエラーは外側のラッチへ投げ直す。返信ツールと違い、承認 ID がないときの拒否はない（タスクが求めていない）。`safety/index.ts` からの公開は 15.6 が行う。
+- 17.6: Worker の `createHarnessTools` は `verification: { featureList, scripts, progressLog, verifyTimeoutMs, sessionEnd }` が必須（ないと `RangeError`、Initializer に渡しても `RangeError`）。`sessionEnd.prepareStep()` を 17.8 がエージェントに渡す（`createGuardedAgent` の `prepareStep` は 9.2）。17.8 はツール集合を `createHarnessToolRuntime` の runtime から作る。検証前の復元で書き換えたテストを見つけると、`markFeaturePassing` が進捗ログに `Tampering` を記録する（17.8 は二重に記録しない）。コミットの失敗は進捗ログに専用の記録がないため「次の候補」の行で残す。失敗した検証はセッションの 1 件を消費しない。セッションの前に `progressLog.beginSession()` を呼ぶ。
+- 9.1: SDK は拒否した呼び出しを自動の承認要求（`isAutomatic: true`）→ `approved: false` → `tool-output-denied` として流す。`tool-approval-request` を扱う側は自動のものを飛ばす。`approval.onRequested` は未配線（15.x）。`approval` がないと `asRiskAware(tools)` を呼ぶので、`buildToolSet` で作っていないツール集合は `ConfigError` になる。
+- 19.1: 要旨の記録の `source` は arXiv の ID からツール名に変わり、記録は論文ごとから呼び出しごとになる。`createResearchTools` の `externalContent` オプションはなくなる。子の run ごとに `RunSafety` を持つ。
+
 ### 2026-12-21 第 5 波の出荷の判定: **GO**（5 タスク: 8.3、11.4、12.3、16.6、17.5）
 
 - 検証: `mise run gate` が緑（root 484 件、ai-core 5775 件・skipped 4、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 通過）。`spec-refs.sh --base bb6a690` の違反なし。5 タスクとも境界に収まっている。

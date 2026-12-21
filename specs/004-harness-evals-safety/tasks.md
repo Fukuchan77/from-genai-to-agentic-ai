@@ -528,7 +528,7 @@ _Traces:_ REQ-004, C11
   _Traces:_ REQ-004, C11
   _Done when:_ `createSendHelpdeskReplyTool({ mailbox, tickets })` が `destructive` で `outboundTextFields: ["body"]` を宣言し、承認されたときだけ疑似メールボックスへ送り（`context.approvalId` の承認 ID を記録し、承認 ID がなければ送らずにエラーを返す。モデルの入力には承認 ID を含めない）、本文に `<script>` や `javascript:` のリンクがあれば承認要求を出さずに拒否され、`createReadTicketTool(tickets)` が `read-only` で `externalContent: "tool-result"` を宣言し、`helpdesk/index.ts` が両方を公開する
   _Prove:_ 破壊的の区分 → `write` にする（taint なしで承認なしに送れる）; 外部へ送る欄の宣言 → `outboundTextFields` を外す（スクリプトを含む本文が承認要求に進む）; 承認時だけ送る → 承認 ID がないときも送る; 承認 ID の記録 → `approvalId` に空文字を渡す; チケット読み取りの宣言 → `externalContent` を外す; 公開 → `index.ts` から `createSendHelpdeskReplyTool` を外す（`index.test.ts` が落ちる）
-- [ ] 13.4 (P) GitHub の issue 作成ツール
+- [x] 13.4 (P) GitHub の issue 作成ツール
   _Boundary:_ `ai-core/safety/github-issue.ts`, `ai-core/safety/github-issue.test.ts`
   _Depends:_ 12.3, 8.3
   _Requirements:_ 4.1, 4.11, 4.15
@@ -748,7 +748,7 @@ _Traces:_ REQ-002, C14
   _Traces:_ REQ-002, C14
   _Done when:_ `createHarnessTools({ role, ... })` が `readFile`・`listFiles`（`read-only`）、`writeFile`・`runCommand`（`write`、コンテナ内だけ、argv）を返し、どのツールも `externalContent` を宣言しない。`writeFile` は両方の役割で `.git/` を、Worker では加えて `feature_list.json` と `tests/` を拒否してツール結果で理由を返し、`..` や `./` を含む別表記でも拒否が効く
   _Prove:_ コンテナ内だけ → `writeFile` を `WorkspaceSession` でなくホストへ書く（疑似ワークスペースの履歴に現れない）; 外部コンテンツを宣言しない → `readFile` に `file-content` を宣言する; `.git/` の拒否 → Initializer で `.git/` の検査を外す; 機能リストの拒否 → `feature_list.json` の検査を外す; 検証テストの拒否 → `tests/` の検査を外す; 別表記の拒否 → パスの正規化を外す
-- [ ] 17.6 (P) 検証に基づく `markFeaturePassing`
+- [x] 17.6 (P) 検証に基づく `markFeaturePassing`
   _Boundary:_ `ai-core/harness/tools.ts`, `ai-core/harness/tools.test.ts`
   _Depends:_ 17.3, 17.4, 17.5
   _Requirements:_ 2.3, 2.4, 2.5
