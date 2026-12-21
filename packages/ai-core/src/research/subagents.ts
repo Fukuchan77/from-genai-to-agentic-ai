@@ -6,6 +6,7 @@ import type { AciTool, AciToolContext, AnyAciTool } from "../aci/types";
 import {
 	AGENT_RUN_ERROR_MESSAGE,
 	type AgentRunSummary,
+	createExternalContentLog,
 	createGuardedAgent,
 	type ExternalContentLog,
 	type LoopLimits,
@@ -19,6 +20,7 @@ import {
 } from "../context/system-prompt";
 import { PlatformError } from "../errors";
 import type { Clock } from "../ports/clock";
+import { createRunSafety } from "../safety/external-content";
 import type { ArxivClient } from "./arxiv/client";
 import type { ArxivPaper } from "./arxiv/types";
 import type { Budget } from "./budget";
@@ -50,7 +52,14 @@ const EVENT_TASK_CHARACTERS = 200;
 
 /** Who an Agent Inspector event belongs to. */
 export type ResearchAgentName = "supervisor" | SubagentKind;
-export type ResearchEventKind = "call" | "tool" | "summary" | "card" | "error";
+export type ResearchEventKind =
+	| "call"
+	| "tool"
+	| "summary"
+	| "card"
+	| "error"
+	/** Text from outside looked like an injection; `detail` has `kind`, `source` and `kinds`. */
+	| "injection-warning";
 
 export interface ResearchEvent {
 	readonly agent: ResearchAgentName;
@@ -293,7 +302,6 @@ export function createSubagent(
 		};
 		const research = createResearchTools({
 			client: dependencies.client,
-			externalContent: dependencies.externalContent?.forAgent(kind),
 			onFailure: (error) => {
 				if (error instanceof PlatformError && error.code === "source-unavailable") arxivDown = true;
 			},
@@ -315,10 +323,26 @@ export function createSubagent(
 				Math.min(base.maxTotalTokens, Math.floor(budget.remainingTokens())),
 			),
 		};
+		// One guard per child run. Its log is this agent's view of the run's, so the intake is
+		// recorded once, by the guard, and stamped with the sub-agent's name.
+		const safety = createRunSafety({
+			log: (dependencies.externalContent ?? createExternalContentLog()).forAgent(kind),
+			onWarning: (warning) =>
+				emit({
+					agent: kind,
+					kind: "injection-warning",
+					// The kinds only: the excerpts are the abstract's own words.
+					detail: {
+						kind: warning.kind,
+						source: warning.source,
+						kinds: [...new Set(warning.findings.map((finding) => finding.kind))],
+					},
+				}),
+		});
 		const { tools } = buildToolSet(
 			task.tools(research),
 			{},
-			{ clock, toolTimeoutMs: limits.toolTimeoutMs },
+			{ clock, toolTimeoutMs: limits.toolTimeoutMs, safety },
 		);
 		const guarded = createGuardedAgent({
 			model: dependencies.model,
