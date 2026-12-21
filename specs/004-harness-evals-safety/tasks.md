@@ -322,7 +322,7 @@ _Traces:_ REQ-001, REQ-004, C6
   _Traces:_ REQ-004, C6
   _Done when:_ `buildToolSet` が write / destructive のツールを `runtime.gate` があるときだけ受け付け（なければ従来どおり `ConfigError`）、`mode: "read-only"` では write / destructive を `disabled`（`reason: "read-only-mode"`）にしてモデルに渡すツール集合から外し、組み立てたツール集合が `riskOf(name)` を提供し、承認を経て実行されるツールの `context.approvalId` に `runtime.gate` から引いた承認 ID を入れる。`externalContent` の宣言があるのに `runtime.safety` がないときの `ConfigError` は、既存の呼び出し側の配線が終わる 20.13 で有効にする（それまで gate を緑に保つため、ここでは拒まない）。`AciTool.toTool` は `buildToolSet` のモジュール内の印なしに write / destructive のツールを変換せず（`ConfigError`）、read-only のツールは従来どおり直接変換できる。印を外から渡す手段はない。`files/tools.test.ts` の `writeFile` / `deleteFile` の実行は、`createApprovalGate`（`createMemoryAuditLog`）を持つ runtime で `buildToolSet` を通したツールの `execute` から行う
   _Prove:_ ゲートなしの拒否 → `gate` の有無を見ずに受け付ける; ゲート付きで受け付け → ゲートがあっても `ConfigError` を投げる（旧規則のまま）; 読み取り専用で除外 → `mode` を無視する; 除外の理由 → 理由を `unavailable` にする; 区分の提供 → `riskOf` が常に `read-only` を返す; 承認 ID の受け渡し → `context.approvalId` を入れない; 印なしの変換の拒否 → `toTool` の印の検査を外す; read-only の直接変換 → read-only でも印を要求する（既存の read-only ツールのテストが落ちる）
-- [ ] 8.3 (P) 出力のラップの順序と、外部へ送る入力の検査
+- [x] 8.3 (P) 出力のラップの順序と、外部へ送る入力の検査
   _Boundary:_ `ai-core/aci/tool-set.ts`, `ai-core/aci/tool-set.test.ts`, `ai-core/aci/index.ts`, `ai-core/aci/index.test.ts`
   _Depends:_ 8.2, 6.2, 5.1
   _Requirements:_ 1.5, 4.7, 4.8, 4.10, 4.11
@@ -434,7 +434,7 @@ _Traces:_ REQ-001, C4
   _Traces:_ REQ-001, C4
   _Done when:_ `createSemanticMemoryStore(db, { clock })` の `remember({ scope, body, embedding })` が保存し、`recall({ scope, embedding, limit })` が同じ `scope` の記憶だけをコサイン類似度の高い順に最大 `limit` 件返し、`body` が 2,000 文字を超える入力と 768 次元でない埋め込みを検証エラーにする（`mock` の決定論的な埋め込みで検査する）
   _Prove:_ 類似度順 → 並びを `created_at` 順にする; scope の分離 → `scope` の条件を外す; 件数の上限 → `limit` を無視する; 本文の検証 → 長さの検証を外す; 次元の検証 → 次元の検証を外す
-- [ ] 11.4 (P) メモリのツール
+- [x] 11.4 (P) メモリのツール
   _Boundary:_ `ai-core/context/memory/tools.ts`, `ai-core/context/memory/tools.test.ts`
   _Depends:_ 11.2, 11.3, 8.2
   _Requirements:_ 1.4, 1.7, 4.1
@@ -486,7 +486,7 @@ _Traces:_ REQ-004, C10
   _Traces:_ REQ-004, C10
   _Done when:_ レジストリが write / destructive の MCP ツールも区分付きで登録し、`toolsFor(agentId, { risks })` が `risks`（既定 `["read-only"]`）に含まれる区分のツールだけを返し、`adapt.ts` が MCP ツールに `externalContent: "mcp-response"` を付ける。`/api/mcp/chat` の呼び出しは変えず、従来どおり `read-only` だけを受け取る
   _Prove:_ 区分付きの登録 → write のツールを登録時に捨てる; 既定は read-only → `risks` の既定を全区分にする（MCP チャットに write が渡る）; 区分での絞り込み → `risks` を無視する; 外部コンテンツの宣言 → `externalContent` を付けない
-- [ ] 12.3 (P) 書き込み用の GitHub 接続と `mcp` の公開 API
+- [x] 12.3 (P) 書き込み用の GitHub 接続と `mcp` の公開 API
   _Boundary:_ `ai-core/mcp/github.ts`, `ai-core/mcp/github.test.ts`, `ai-core/mcp/index.ts`, `ai-core/mcp/index.test.ts`
   _Depends:_ 12.2, 1.3
   _Requirements:_ 4.15
@@ -689,7 +689,7 @@ _Traces:_ REQ-002, C13
   _Traces:_ REQ-002, C13
   _Done when:_ Docker 実装がイメージ名を引数で受け取り（既定値を自分では持たない）、`create` がそのイメージで、ネットワーク `none`、非 root、読み取り専用のルート、`/work` の名前なしボリューム、`HOME=/work/home`、`GIT_CONFIG_NOSYSTEM=1`、CPU・メモリ・PID の上限、`sandbox:clean` の対象のラベルを持つコンテナの仕様を Engine に送り（`workspace.test.ts` が疑似 Engine で仕様を検査する）、`exec` が `timeoutMs` を超えたら実行を止めて `timedOut: true` を返し、`exportFile` が `getArchive` で 1 ファイルを返し、`close` と `signal` の中断がコンテナを破棄する。`workspace.container.test.ts`（`mise run test:container`）が実機で `git init`・`git commit`・`node --test`・`git bundle create` の往復と、外部への通信ができないことを確かめ、Docker かハーネス用イメージがなければ理由（`mise run harness:build` の案内）付きでスキップする
   _Prove:_ イメージ名の受け渡し → 引数を無視して `agentic-ai-harness:local` に固定する; ネットワーク `none` → `NetworkMode` を既定にする; 非 root → `User` を外す; 読み取り専用のルート → `ReadonlyRootfs` を外す; `HOME` → `HOME` を渡さない（実機で `git commit` が失敗する）; リソース上限 → `PidsLimit` を外す; ラベル → ラベルを付けない; タイムアウト → `timeoutMs` を無視する（長いコマンドが返らない）; 1 ファイルの取り出し → `exportFile` がディレクトリの tar を返す; 中断で破棄 → `signal` の中断でコンテナを残す; イメージなしでスキップ → イメージの有無を見ずに走らせる（イメージのない環境で失敗する）
-- [ ] 16.6 (P) 実行環境の可否の判定と `sandbox` の公開 API
+- [x] 16.6 (P) 実行環境の可否の判定と `sandbox` の公開 API
   _Boundary:_ `ai-core/sandbox/select-workspace.ts`, `ai-core/sandbox/select-workspace.test.ts`, `ai-core/sandbox/index.ts`, `ai-core/sandbox/index.test.ts`
   _Depends:_ 16.3, 16.5
   _Requirements:_ 2.13
@@ -741,7 +741,7 @@ _Traces:_ REQ-002, C14
   _Traces:_ REQ-002, C14
   _Done when:_ `createProgressLog()` がセッションごとの見出しの下に、退行（機能 ID）、完了（機能 ID と内容）、次の作業候補、改ざん（機能リスト・検証テスト）、自動拒否の件数とツール名を追記した Markdown を返し、自動拒否の引数を一切載せない
   _Prove:_ 退行の記録 → 退行の行を出さない; 完了と次の候補 → 次の候補を出さない; 改ざんの記録 → 改ざんの行を出さない; 引数を載せない → 自動拒否の行にツールの入力を足す
-- [ ] 17.5 (P) 役割ごとのハーネスのツールと書き込みの制限
+- [x] 17.5 (P) 役割ごとのハーネスのツールと書き込みの制限
   _Boundary:_ `ai-core/harness/tools.ts`, `ai-core/harness/tools.test.ts`
   _Depends:_ 8.2, 16.3, 17.1
   _Requirements:_ 2.6, 2.10

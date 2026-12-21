@@ -2,6 +2,24 @@
 
 ## 実装ログ
 
+### 2026-12-21 第 5 波の実装: **完了**（`/sdd-autopilot` の wave、8.3・11.4・12.3・16.6・17.5 の 5 タスク）
+
+- 境界: 5 タスクとも `tasks.md` の `_Boundary:_` に収まっている（統合後に枝ごとの変更ファイルを確認）。
+- 8.3: 出力の開示 → 区切り → taint の順の `toModelOutput`、外部へ送る入力の `inspectInput`（`3a653e0`）。`aci/index.ts` から `asRiskAware`、`RiskAwareToolSet`、`ApprovalGateHandle` を公開した（`bind({ tools })` が `buildToolSet` の結果を受けるため）。PROVE: 開示より先に区切る → 閉じタグの切断で失敗; `ingest` を通さない → 5 件失敗; 抜粋だけ検査 → 2 件失敗; 毎回 `ingest` → 記録が 3 件で失敗; `execute` が区切った文字列を返す → 構造化の結果の検査で失敗; `inspectInput` が常に `[]` → 8 件失敗; 入力を書き換える → 失敗; `ToolRuntime` の公開を外す → `tsc` が TS2305。「承認要求の前に拒否」の変異は判定が境界外の `safety/approval-policy.ts` にあるため文字どおりには掛けられず、境界内の近い変異（write ツールの検査を飛ばす）で 6 件失敗を確認した。
+- 11.4: 固定 scope のノートと長期記憶のツール `createNoteTools`・`createSemanticMemoryTools`（`352760c`）。PROVE: `writeNote` を `read-only` → 3 件失敗; 入力に `scope` を許す → 2 件失敗; `recall` が埋め込まずに固定ベクトル → 3 件失敗; ヘルパーが `buildToolSet` を経ずに `toTool` → write ツールの実行がすべて失敗。
+- 12.3: 書き込み用の GitHub 接続 `githubWriteServerConfig`（`issue_write` だけを許可、`X-MCP-Readonly` を送らない）と `mcp` の公開（`b686c54`）。PROVE: 書き込み設定に `X-MCP-Readonly` → 失敗; 許可リストを空 → 失敗; トークン無しで設定を返す → 失敗; 読み取り設定から `X-MCP-Readonly` を外す → 2 件失敗; 公開を外す → 失敗。
+- 16.6: `selectWorkspaceSandbox`（Docker 到達かつイメージありで `docker`、それ以外は案内付きの `disabled`）と `sandbox` の公開 API（`626afa3`）。PROVE: 両条件を `reachable` だけに → 失敗; Docker 起動の案内を空 → 失敗; `harness:build` を案内から外す → 失敗; 疑似ワークスペースの公開を外す → 失敗。
+- 17.5: 役割ごとのハーネスのツール `createHarnessTools`（`readFile`、`listFiles`、`writeFile`、`runCommand`）と書き込みの制限（`132b572`）。PROVE: ホストへ書く → 8 件失敗; `readFile` に `externalContent` → 2 件失敗; `.git` の拒否を Worker だけに → 2 件失敗; `feature_list.json` の拒否を外す → 2 件失敗; `tests/` の拒否を外す → 2 件失敗; `..` の正規化を外す → 5 件失敗。
+- 検証: 統合後の `mise run gate` が緑（root 484 件、ai-core 5775 件・skipped 4（基準 5642 件 + 新規 133 件）、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 通過）。`spec-refs.sh --base bb6a690` の違反なし。
+
+後のタスクへ引き継ぐもの（第 5 波）:
+
+- 8.3: `ToolRuntime.disclosure.store` の型は `ToolOutputStore` のままで、外部ツールには `forOrigin` を持つ `ReadableToolOutputStore` が要る（構築時の `ConfigError` で検査）。`types.ts` の持ち主が型を狭める。`tool-set.ts` の `serializeOutput` は `context/disclosure.ts` の非公開の直列化の複製。失敗の結果（`ok: false`）は区切らず taint もしない。同じステップ内の 2 つの呼び出しは互いの出力で taint されない（9.x が考慮する）。`files/tools.ts` の `createFileTools` の doc コメントは古いまま。
+- 11.4: `recall` は `{ text, similarity, savedAt }` を返し、`limit` は必須。ツールは `externalContent` を宣言しない。`context/index.ts` への再公開は 11.6 が行う。
+- 12.3: S-2（実際の `tools/list` の `issue_write`）は `GITHUB_TOKEN` が無く未実測。`issue_write` は `method: "update"` も持つが、設定はツール名でしか絞れない。`method` を `create` に固定する本当の制限は 13.4 側に要る。読み取りと書き込みの設定は同じサーバー ID `github` を使う。
+- 16.6: ポートの型（`WorkspaceSandboxProvider` など）は `sandbox/index.ts` から再公開していない（`ports/` にある）。
+- 17.5: `runCommand` の既定のタイムアウトは 10 秒。17.6 と `run-harness` は `commandTimeoutMs` を `toolTimeoutMs`（既定 15 秒）以下にする。`listFiles` は `ls -1Ap` を `exec` する。`runCommand` 経由では `feature_list.json` と `tests/` に書けるが、検証前のホストの正本からの復元が第 2 の線になる。
+
 ### 2026-12-19 第 4 波の出荷の判定: **GO**（7 タスク: 2.2、3.5、8.2、8.4、14.2、15.1、16.5）
 
 - 検証: `mise run gate` が緑（root 484 件、ai-core 5639 件・skipped 4、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 247 件）。`spec-refs.sh --base f9081b1` の違反なし。境界は `tasks.md` に書いた拡張後のものに収まっている。
