@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { type AnyAciTool, defineAciTool, ToolExecutionError } from "../aci";
+import type { ToolRuntime } from "../aci/types";
 import type { WorkspaceSession } from "../ports/workspace-sandbox";
+import type { CanonicalFeatureList, Feature } from "./feature-list";
+import type { ProgressLog } from "./progress-log";
+import type { CanonicalVerificationScripts } from "./verification-scripts";
+import { verifyFeature } from "./verify";
 
 // The tools the harness's own agents (Initializer and Worker) use. Everything they do happens in
 // the workspace session: files go through its port and commands through its argv `exec`, so the
@@ -24,11 +29,62 @@ export const HARNESS_COMMAND_OUTPUT_TAIL_CHARS = 4_000;
 /** The default time limit of one `runCommand` (and of one `ls`). */
 export const HARNESS_DEFAULT_COMMAND_TIMEOUT_MS = 10_000;
 
+/**
+ * Time the tool limit keeps beyond the verification limit for what follows a passing verification:
+ * two file writes and the `git add` and `git commit` runs (10 s each at most).
+ */
+export const HARNESS_TOOL_TIMEOUT_MARGIN_MS = 30_000;
+
+const WORKSPACE_FEATURE_LIST = `${WORKSPACE_ROOT}/${FEATURE_LIST_FILE}`;
+const WORKSPACE_PROGRESS_LOG = `${WORKSPACE_ROOT}/progress.md`;
+const COMMIT_SUBJECT_MAX_CHARS = 100;
+const NEXT_CANDIDATE_LIMIT = 3;
+const GIT_IDENTITY = ["-c", "user.name=harness", "-c", "user.email=harness@localhost"] as const;
+
 const MAX_PATH_CHARS = 1_000;
 const MAX_ARGV_ITEMS = 64;
 const MAX_ARG_CHARS = 4_000;
 
 export type HarnessRole = "initializer" | "worker";
+
+/**
+ * Says that the Worker's feature is done and its session must stop. `prepareStep` is what the
+ * agent loop calls before each step: once a feature passed, it turns every tool off, so the model
+ * can only answer in text and the loop ends as completed.
+ */
+export interface HarnessSessionEnd {
+	readonly ended: boolean;
+	end(): void;
+	prepareStep(): { readonly activeTools: [] } | undefined;
+}
+
+export function createSessionEnd(): HarnessSessionEnd {
+	let ended = false;
+	return {
+		get ended() {
+			return ended;
+		},
+		end() {
+			ended = true;
+		},
+		prepareStep() {
+			return ended ? { activeTools: [] } : undefined;
+		},
+	};
+}
+
+/** What `markFeaturePassing` needs from the harness; it lives on the host, not in the workspace. */
+export interface HarnessVerification {
+	/** The host's feature list; `passes` changes only through this. */
+	readonly featureList: CanonicalFeatureList;
+	/** The host's copies of the verification tests, written back before each verification. */
+	readonly scripts: CanonicalVerificationScripts;
+	readonly progressLog: ProgressLog;
+	/** Time limit of one verification run. */
+	readonly verifyTimeoutMs: number;
+	/** Told when a feature passed, so the session can stop. */
+	readonly sessionEnd: HarnessSessionEnd;
+}
 
 export interface CreateHarnessToolsOptions {
 	readonly role: HarnessRole;
@@ -36,6 +92,34 @@ export interface CreateHarnessToolsOptions {
 	readonly session: WorkspaceSession;
 	/** Limit for one `runCommand`. Defaults to `HARNESS_DEFAULT_COMMAND_TIMEOUT_MS`. */
 	readonly commandTimeoutMs?: number | undefined;
+	/** Required for the worker (it gets `markFeaturePassing`), refused for the initializer. */
+	readonly verification?: HarnessVerification | undefined;
+}
+
+function isPositiveFinite(value: unknown): value is number {
+	return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+/**
+ * The runtime the harness's tool set is built with. One verification may run for
+ * `verifyTimeoutMs`, which is longer than the usual tool limit; with the usual limit a slow but
+ * passing verification would time out in the tool and its result be thrown away. The tool limit
+ * is raised to the verification limit plus the commit margin and never lowered.
+ */
+export function createHarnessToolRuntime(
+	runtime: ToolRuntime,
+	verifyTimeoutMs: number,
+): ToolRuntime {
+	if (!isPositiveFinite(verifyTimeoutMs)) {
+		throw new RangeError("verifyTimeoutMs は正の有限な数にしてください。");
+	}
+	return {
+		...runtime,
+		toolTimeoutMs: Math.max(
+			runtime.toolTimeoutMs,
+			Math.ceil(verifyTimeoutMs) + HARNESS_TOOL_TIMEOUT_MARGIN_MS,
+		),
+	};
 }
 
 type Resolved =
@@ -132,6 +216,20 @@ function headOf(text: string, limit: number): { readonly text: string; readonly 
 function assertValidOptions(options: CreateHarnessToolsOptions): number {
 	if (options.role !== "initializer" && options.role !== "worker") {
 		throw new RangeError("role は initializer か worker にしてください。");
+	}
+	if (options.role === "worker" && options.verification === undefined) {
+		throw new RangeError("worker には verification（markFeaturePassing の検証の材料）が必要です。");
+	}
+	if (options.role === "initializer" && options.verification !== undefined) {
+		throw new RangeError(
+			"initializer には markFeaturePassing がないため verification は渡せません。",
+		);
+	}
+	if (
+		options.verification !== undefined &&
+		!isPositiveFinite(options.verification.verifyTimeoutMs)
+	) {
+		throw new RangeError("verifyTimeoutMs は正の有限な数にしてください。");
 	}
 	const commandTimeoutMs = options.commandTimeoutMs ?? HARNESS_DEFAULT_COMMAND_TIMEOUT_MS;
 	if (
@@ -321,19 +419,153 @@ function runCommandTool(session: WorkspaceSession, commandTimeoutMs: number): An
 	});
 }
 
+const markInputSchema = z.strictObject({
+	featureId: z
+		.string()
+		.min(1)
+		.max(40)
+		.describe("合格を記録する機能の ID（feature_list.json の id）。この 1 つだけを渡す"),
+});
+
+/** One line of at most `limit` characters; blanks collapse and a surrogate pair is never cut. */
+function oneLine(text: string, limit: number): string {
+	return headOf(text.replace(/\s+/gu, " ").trim(), limit).text.trimEnd();
+}
+
+function markFeaturePassingTool(
+	session: WorkspaceSession,
+	verification: HarnessVerification,
+): AnyAciTool {
+	const { featureList, scripts, progressLog, verifyTimeoutMs, sessionEnd } = verification;
+	// One feature per session. `claimed` is taken before the first await, so two calls made in the
+	// same step cannot both verify; it is released unless the feature passed.
+	let claimed = false;
+
+	async function git(args: readonly string[], abortSignal: AbortSignal): Promise<boolean> {
+		abortSignal.throwIfAborted();
+		const run = await session.exec(["git", ...args], {
+			cwd: WORKSPACE_ROOT,
+			timeoutMs: HARNESS_DEFAULT_COMMAND_TIMEOUT_MS,
+		});
+		return run.exitCode === 0 && !run.timedOut;
+	}
+
+	async function writeText(path: string, text: string): Promise<void> {
+		await session.writeFile(path, new TextEncoder().encode(text));
+	}
+
+	/** Puts the host's feature list and progress log into the workspace and commits everything. */
+	async function commit(feature: Feature, abortSignal: AbortSignal): Promise<boolean> {
+		try {
+			// `restoreContent` is the canonical list as file text; the empty copy is only a way to ask.
+			await writeText(WORKSPACE_FEATURE_LIST, featureList.compareWithCopy("").restoreContent);
+			await writeText(WORKSPACE_PROGRESS_LOG, progressLog.render());
+			if (!(await git(["add", "-A"], abortSignal))) return false;
+			const subject = oneLine(
+				`Complete ${feature.id}: ${feature.description}`,
+				COMMIT_SUBJECT_MAX_CHARS,
+			);
+			return await git([...GIT_IDENTITY, "commit", "-m", subject], abortSignal);
+		} catch (error) {
+			if (abortSignal.aborted) throw error;
+			return false;
+		}
+	}
+
+	return defineAciTool({
+		name: "markFeaturePassing",
+		description: [
+			"1 つの機能の検証テストをハーネスが実行し、成功したときだけその機能を合格として記録してコミットする。合格を宣言する手段はこのツールだけで、テストの結果は変えられない。",
+			"使うとき: 選んだ機能の実装が終わり、その検証テストに通るはずのとき。1 回のセッションで合格にできる機能は 1 つだけで、成功するとセッションは終わる。",
+			"使わないとき: 実装の途中でテストを試すとき（runCommand で node --test を使う）。すでに合格の機能、feature_list.json にない機能、2 つ目の機能に使うとき。",
+			'例: featureId="parse-input"',
+		].join("\n"),
+		inputSchema: markInputSchema,
+		risk: "write",
+		execute: async ({ featureId }, { abortSignal }) => {
+			abortSignal.throwIfAborted();
+			const feature = featureList.snapshot().features.find((item) => item.id === featureId);
+			if (feature === undefined) {
+				throw new ToolExecutionError(
+					"その ID の機能は feature_list.json に存在しません。readFile で feature_list.json を読み、id を確かめてください。",
+				);
+			}
+			if (feature.passes) {
+				throw new ToolExecutionError(
+					"その機能はすでに合格しています。passes が false の機能から 1 つ選んでください。",
+				);
+			}
+			if (claimed || sessionEnd.ended) {
+				throw new ToolExecutionError(
+					"このセッションで合格にできる機能は 1 つだけです。別の機能の検証が進行中か、すでに合格を記録しました。",
+				);
+			}
+			claimed = true;
+			let passed = false;
+			try {
+				const result = await verifyFeature(session, feature, verifyTimeoutMs, scripts);
+				// The tool may have timed out, or the run been stopped, while the verification ran.
+				// The verdict then belongs to a call nobody is waiting for: record nothing.
+				abortSignal.throwIfAborted();
+				if (result.tampered) {
+					progressLog.recordTampering({ kind: "verification-test", featureId: feature.id });
+				}
+				if (!result.passed) {
+					return {
+						marked: false,
+						featureId: feature.id,
+						outcome: result.outcome,
+						summary: result.summary,
+					};
+				}
+				passed = true;
+				featureList.setPasses(feature.id, true);
+				sessionEnd.end();
+				progressLog.recordCompletion({ featureId: feature.id, summary: feature.description });
+				const nextCandidates = featureList
+					.snapshot()
+					.features.filter((item) => !item.passes)
+					.slice(0, NEXT_CANDIDATE_LIMIT);
+				progressLog.recordNextCandidates(
+					nextCandidates.map((item) => `${item.id}: ${item.description}`),
+				);
+				const committed = await commit(feature, abortSignal);
+				if (!committed) {
+					// The verification, not the commit, is what makes the feature pass: passes stays true.
+					progressLog.recordNextCandidates([
+						`The commit of ${feature.id} failed: commit the changes again with git`,
+					]);
+					await writeText(WORKSPACE_PROGRESS_LOG, progressLog.render()).catch(() => undefined);
+				}
+				return {
+					marked: true,
+					featureId: feature.id,
+					committed,
+					nextCandidates: nextCandidates.map((item) => item.id),
+				};
+			} finally {
+				if (!passed) claimed = false;
+			}
+		},
+	});
+}
+
 /**
  * The harness tools of one role: `readFile` and `listFiles` (`read-only`), `writeFile` and
- * `runCommand` (`write`, inside the workspace only; commands are argv, never a shell string).
+ * `runCommand` (`write`, inside the workspace only; commands are argv, never a shell string), and,
+ * for the Worker, `markFeaturePassing` (`write`; the only way `passes` becomes true).
  * `writeFile` refuses `.git` for both roles and, for the Worker, also `feature_list.json` and
  * `tests/`; the refusal is a tool result that says why.
  */
 export function createHarnessTools(options: CreateHarnessToolsOptions): readonly AnyAciTool[] {
 	const commandTimeoutMs = assertValidOptions(options);
-	const { role, session } = options;
-	return [
+	const { role, session, verification } = options;
+	const tools = [
 		readFileTool(session),
 		listFilesTool(session, commandTimeoutMs),
 		writeFileTool(role, session),
 		runCommandTool(session, commandTimeoutMs),
 	];
+	if (verification !== undefined) tools.push(markFeaturePassingTool(session, verification));
+	return tools;
 }
