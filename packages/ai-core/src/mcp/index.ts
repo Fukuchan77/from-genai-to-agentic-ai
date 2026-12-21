@@ -32,10 +32,13 @@ export {
 	FILES_SERVER_ID,
 	filesServerConfig,
 	GITHUB_ENDPOINT,
+	GITHUB_ISSUE_WRITE_INPUTS,
+	GITHUB_ISSUE_WRITE_TOOL,
 	GITHUB_READ_ONLY_TOOLS,
 	GITHUB_SERVER_ID,
 	GITHUB_TOOL_INPUTS,
 	githubServerConfig,
+	githubWriteServerConfig,
 } from "./github";
 export {
 	MCP_COMPARE_TASK_IDS,

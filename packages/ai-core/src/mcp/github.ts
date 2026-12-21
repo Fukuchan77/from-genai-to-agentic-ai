@@ -69,6 +69,43 @@ const GITHUB_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze({
 	].join("\n"),
 });
 
+/**
+ * The one write tool the write connection loads. The hosted server documents issue creation and update
+ * as a single `issue_write` tool whose `method` selects the action; this name comes from that
+ * documentation, not a live `tools/list` (no token was available). A server that exposes no tool of this
+ * name leaves the allow-list unmatched and nothing is registered.
+ */
+export const GITHUB_ISSUE_WRITE_TOOL = "issue_write";
+
+/** The input names the override description of the write tool mentions (documented, not yet confirmed). */
+export const GITHUB_ISSUE_WRITE_INPUTS: readonly string[] = Object.freeze([
+	"method",
+	"owner",
+	"repo",
+	"title",
+	"body",
+	"labels",
+	"assignees",
+	"milestone",
+	"type",
+	"issue_number",
+	"state",
+	"state_reason",
+	"duplicate_of",
+]);
+
+const GITHUB_WRITE_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze({
+	[GITHUB_ISSUE_WRITE_TOOL]: [
+		"GitHub のリポジトリに issue を作成する（書き込み。承認が必要）。",
+		"使うとき: owner と repo で指すリポジトリに、title と body を持つ新しい issue を作りたいとき。method は必ず create にする。labels、assignees、milestone、type は任意。",
+		"使わないとき: 既存の issue を更新・閉じるとき（issue_number、state、state_reason、duplicate_of は update 用で、このツールでは使わない）、issue を読むとき（issue_read を使う）。",
+		"例: method=create, owner=octocat, repo=Hello-World, title=ログイン画面でエラーになる, body=再現手順を書く",
+	].join("\n"),
+});
+
+const GITHUB_WRITE_AUTH_MESSAGE =
+	"GitHub が認証を拒否しました。環境変数 GITHUB_TOKEN の値と、issues の書き込み権限（classic トークンの repo スコープ、または fine-grained トークンの Issues: Read and write）を確認してください。";
+
 const GITHUB_AUTH_MESSAGE =
 	"GitHub が認証を拒否しました。環境変数 GITHUB_TOKEN の値と、読み取り専用の権限を確認してください。";
 
@@ -82,8 +119,8 @@ const GITHUB_AUTH_MESSAGE =
 export function githubServerConfig(env: {
 	readonly GITHUB_TOKEN?: string | undefined;
 }): McpServerConfig | { readonly reason: "token-missing" } {
-	const token = env.GITHUB_TOKEN?.trim();
-	if (token === undefined || token === "") return { reason: "token-missing" };
+	const token = trimmedToken(env);
+	if (token === undefined) return { reason: "token-missing" };
 	return {
 		id: GITHUB_SERVER_ID,
 		transport: {
@@ -96,6 +133,37 @@ export function githubServerConfig(env: {
 		trustErrorMeta: false,
 		fatalMessages: { "auth-failed": GITHUB_AUTH_MESSAGE },
 	};
+}
+
+/**
+ * The same hosted server for the one write the platform offers, creating an issue. It sends no
+ * `X-MCP-Readonly` header (the server hides every write tool in that mode) and its allow-list holds
+ * only the issue tool. The tool can also update an issue; the platform's gate, not this
+ * configuration, limits the `method` it is called with. Without a token there is no
+ * configuration.
+ */
+export function githubWriteServerConfig(env: {
+	readonly GITHUB_TOKEN?: string | undefined;
+}): McpServerConfig | { readonly reason: "token-missing" } {
+	const token = trimmedToken(env);
+	if (token === undefined) return { reason: "token-missing" };
+	return {
+		id: GITHUB_SERVER_ID,
+		transport: {
+			kind: "http",
+			url: GITHUB_ENDPOINT,
+			headers: { Authorization: `Bearer ${token}` },
+		},
+		allow: [GITHUB_ISSUE_WRITE_TOOL],
+		descriptions: GITHUB_WRITE_DESCRIPTIONS,
+		trustErrorMeta: false,
+		fatalMessages: { "auth-failed": GITHUB_WRITE_AUTH_MESSAGE },
+	};
+}
+
+function trimmedToken(env: { readonly GITHUB_TOKEN?: string | undefined }): string | undefined {
+	const token = env.GITHUB_TOKEN?.trim();
+	return token === undefined || token === "" ? undefined : token;
 }
 
 // Not `new URL("../files/stdio.ts", import.meta.url)`: Turbopack treats that form as a file asset
