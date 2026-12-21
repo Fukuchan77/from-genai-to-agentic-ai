@@ -10,7 +10,13 @@ import * as aci from "./index";
 
 describe("aci public API", () => {
 	it("exports the tool set builder with the accessors that bind a tool set to an approval gate", () => {
-		for (const name of ["buildToolSet", "asRiskAware", "fatalLatchOf", "defineAciTool"]) {
+		for (const name of [
+			"buildToolSet",
+			"asRiskAware",
+			"fatalLatchOf",
+			"gateHandleOf",
+			"defineAciTool",
+		]) {
 			expect(typeof (aci as Record<string, unknown>)[name], name).toBe("function");
 		}
 	});

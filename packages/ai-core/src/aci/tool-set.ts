@@ -9,6 +9,7 @@ import { assertValidToolRuntime, isDefinedAciTool, sealRuntimeForToolSet } from 
 import type { FatalLatch } from "./fatal";
 import type {
 	AnyAciTool,
+	ApprovalGateHandle,
 	BuiltToolSet,
 	DisabledTool,
 	GuardedToolSet,
@@ -101,6 +102,17 @@ const latchOfToolSet = new WeakMap<object, FatalLatch>();
  */
 export function fatalLatchOf(tools: GuardedToolSet): FatalLatch | undefined {
 	return latchOfToolSet.get(tools);
+}
+
+// Per module copy, like `latchOfToolSet`.
+const gateOfToolSet = new WeakMap<object, ApprovalGateHandle>();
+
+/**
+ * The approval gate handle a tool set was built with (`runtime.gate`), so `createGuardedAgent` can
+ * check that the approval it is given belongs to the same gate and run instead of trusting the caller.
+ */
+export function gateHandleOf(tools: GuardedToolSet): ApprovalGateHandle | undefined {
+	return gateOfToolSet.get(tools);
 }
 
 const LATCH_REFUSAL_SUMMARY =
@@ -380,6 +392,7 @@ export function buildToolSet(
 	// Frozen so that a raw tool cannot be added to an already checked set.
 	const guarded = Object.freeze(registered) as ToolSet as GuardedToolSet;
 	if (runtime.fatal !== undefined) latchOfToolSet.set(guarded, runtime.fatal);
+	if (runtime.gate !== undefined) gateOfToolSet.set(guarded, runtime.gate);
 	return Object.freeze({ tools: guarded, disabled: Object.freeze(disabled) });
 }
 
