@@ -1,7 +1,9 @@
 import {
 	APICallError,
 	createAgentUIStream,
+	InvalidToolApprovalSignatureError,
 	type LanguageModel,
+	type ModelMessage,
 	simulateReadableStream,
 	type ToolSet,
 	tool,
@@ -22,7 +24,7 @@ import { z } from "zod";
 import { M1_2_SCENARIOS } from "../../fixtures/scenarios/m1-2";
 import { defineAciTool } from "../aci/define-tool";
 import { FatalLatch, FatalToolError } from "../aci/fatal";
-import { buildToolSet } from "../aci/tool-set";
+import { asRiskAware, buildToolSet } from "../aci/tool-set";
 import { createCalculatorTool } from "../aci/tools/calculator";
 import type { AnyAciTool, GuardedToolSet } from "../aci/types";
 import { ConfigError } from "../config/load";
@@ -31,6 +33,9 @@ import { PlatformError } from "../errors";
 import { defineScenario } from "../mock/scenario";
 import { createScenarioModel } from "../mock/scenario-model";
 import { createFakeClock, type FakeClock } from "../ports/clock";
+import { createApprovalGate } from "../safety/approval-gate";
+import { createMemoryAuditLog } from "../safety/audit-log";
+import { createRunSafety } from "../safety/external-content";
 import { describeTool } from "../testing/tool-description";
 import {
 	AGENT_RUN_ERROR_MESSAGE,
@@ -42,6 +47,7 @@ import {
 	MAX_AGENT_TOOLS,
 	type RunObserver,
 } from "./guarded-agent";
+import { createExternalContentLog } from "./observer";
 
 const LIMITS: LoopLimits = {
 	maxSteps: 10,
@@ -936,5 +942,307 @@ describe("createGuardedAgent: provider options", () => {
 		// @ts-expect-error a plain string skipped the three-part structure and the external-content clause
 		make("You are a test agent.");
 		expect(() => make(TEST_PROMPT)).not.toThrow();
+	});
+});
+
+const APPROVAL_SECRET = new Uint8Array(32).fill(7);
+
+const DELETE_SCENARIO = defineScenario({
+	id: "guarded/approval-delete",
+	turns: [
+		{
+			match: { purpose: "chat", lastUserTextIncludes: "削除", stepIndex: 0 },
+			respond: { toolCalls: [{ toolName: "deleteNote", input: { id: "A" } }] },
+		},
+		{
+			match: { purpose: "chat", toolResultFor: "deleteNote" },
+			respond: { text: "削除しました。" },
+		},
+	],
+});
+
+/** A destructive tool that records every id it actually deletes. */
+function deleteNoteTool(executed: string[]): AnyAciTool {
+	return defineAciTool({
+		name: "deleteNote",
+		description: describeTool("Deletes one note."),
+		inputSchema: z.object({ id: z.string().describe("ノートの ID") }),
+		risk: "destructive",
+		execute: ({ id }) => {
+			executed.push(id);
+			return { deleted: id };
+		},
+	});
+}
+
+function writeNoteTool(): AnyAciTool {
+	return defineAciTool({
+		name: "writeNote",
+		description: describeTool("Writes one note."),
+		inputSchema: z.object({ text: z.string().describe("本文") }),
+		risk: "write",
+		execute: ({ text }) => ({ written: text }),
+	});
+}
+
+/** A gate with a fixed signing key, a tool set built with that gate, and the run's binding. */
+function approvalSetup(
+	options: { interactive?: boolean; tools?: readonly AnyAciTool[]; secret?: Uint8Array } = {},
+) {
+	const clock = createFakeClock(1_000);
+	const gate = createApprovalGate({
+		clock,
+		audit: createMemoryAuditLog(),
+		secret: options.secret ?? APPROVAL_SECRET,
+	});
+	const executed: string[] = [];
+	const built = buildToolSet(
+		options.tools ?? [deleteNoteTool(executed), createCalculatorTool()],
+		{},
+		{ clock, toolTimeoutMs: LIMITS.toolTimeoutMs, gate: gate.handle("run-1") },
+	);
+	const tools = built.tools;
+	const approval = gate.bind({
+		runId: "run-1",
+		tools: asRiskAware(tools),
+		safety: createRunSafety({ log: createExternalContentLog() }),
+		interactive: options.interactive ?? true,
+	});
+	return { clock, gate, executed, tools, approval };
+}
+
+function approvalAgent(setup: ReturnType<typeof approvalSetup>, extra: object = {}) {
+	return createGuardedAgent({
+		model: createScenarioModel({ purpose: "chat", scenarios: [DELETE_SCENARIO] }),
+		instructions: TEST_PROMPT,
+		tools: setup.tools,
+		approval: setup.approval,
+		limits: LIMITS,
+		clock: setup.clock,
+		signal: new AbortController().signal,
+		...extra,
+	});
+}
+
+type StreamPart = { readonly type: string } & Record<string, unknown>;
+
+async function collectParts(
+	guarded: GuardedAgent,
+	messages: ModelMessage[],
+): Promise<StreamPart[]> {
+	const result = await guarded.agent.stream({ messages, abortSignal: guarded.abortSignal });
+	const parts: StreamPart[] = [];
+	for await (const part of result.fullStream) parts.push(part as StreamPart);
+	return parts;
+}
+
+/** Approval requests a learner has to answer; the SDK also reports a denial as an automatic one. */
+function learnerRequests(parts: readonly StreamPart[]): StreamPart[] {
+	return parts.filter((part) => part.type === "tool-approval-request" && part.isAutomatic !== true);
+}
+
+const USER_DELETE: ModelMessage = { role: "user", content: "ノートを削除してください" };
+
+/** The history a client keeps after an approval request: the call, the request and the answer. */
+function resumeHistory(
+	parts: readonly StreamPart[],
+	tamper: (request: {
+		approvalId: string;
+		toolCallId: string;
+		signature: string;
+		input: unknown;
+	}) => {
+		signature: string;
+		input: unknown;
+	} = (request) => request,
+): ModelMessage[] {
+	const request = parts.find((part) => part.type === "tool-approval-request") as
+		| (StreamPart & {
+				approvalId: string;
+				signature: string;
+				toolCall: { toolCallId: string; toolName: string; input: unknown };
+		  })
+		| undefined;
+	if (request === undefined) throw new Error("the run issued no approval request");
+	const changed = tamper({
+		approvalId: request.approvalId,
+		toolCallId: request.toolCall.toolCallId,
+		signature: request.signature,
+		input: request.toolCall.input,
+	});
+	return [
+		USER_DELETE,
+		{
+			role: "assistant",
+			content: [
+				{
+					type: "tool-call",
+					toolCallId: request.toolCall.toolCallId,
+					toolName: request.toolCall.toolName,
+					input: changed.input,
+				},
+				{
+					type: "tool-approval-request",
+					approvalId: request.approvalId,
+					toolCallId: request.toolCall.toolCallId,
+					signature: changed.signature,
+				},
+			],
+		},
+		{
+			role: "tool",
+			content: [{ type: "tool-approval-response", approvalId: request.approvalId, approved: true }],
+		},
+	];
+}
+
+describe("createGuardedAgent: approval", () => {
+	it("stops without running a destructive tool and hands out a signed approval request", async () => {
+		const setup = approvalSetup();
+		const guarded = approvalAgent(setup);
+
+		const parts = await collectParts(guarded, [USER_DELETE]);
+
+		expect(setup.executed).toEqual([]);
+		expect(learnerRequests(parts)).toHaveLength(1);
+		expect(learnerRequests(parts)[0]).toMatchObject({
+			approvalId: expect.any(String),
+			signature: expect.stringMatching(/^[A-Za-z0-9_-]{20,}$/u),
+		});
+		expect(parts.some((part) => part.type === "tool-result")).toBe(false);
+		const summary = await guarded.done;
+		expect(summary.steps).toBe(1);
+		expect(summary.error).toBeUndefined();
+	});
+
+	it("runs the tool once when the history comes back unchanged with an approval", async () => {
+		const setup = approvalSetup();
+		const first = await collectParts(approvalAgent(setup), [USER_DELETE]);
+
+		const resumed = await collectParts(approvalAgent(setup), resumeHistory(first));
+
+		expect(setup.executed).toEqual(["A"]);
+		expect(resumed.some((part) => part.type === "tool-result")).toBe(true);
+	});
+
+	it("does not run the tool when the signature was changed, and ends with the SDK's error", async () => {
+		const setup = approvalSetup();
+		const first = await collectParts(approvalAgent(setup), [USER_DELETE]);
+		const guarded = approvalAgent(setup);
+
+		const parts = await collectParts(
+			guarded,
+			resumeHistory(first, (request) => ({
+				signature: `${request.signature.slice(0, -4)}AAAA`,
+				input: request.input,
+			})),
+		);
+
+		expect(setup.executed).toEqual([]);
+		const error = parts.find((part) => part.type === "error");
+		expect(InvalidToolApprovalSignatureError.isInstance(error?.error)).toBe(true);
+		expect((await guarded.done).stopReason).toBe("error");
+	});
+
+	it("does not run the tool when the approved input was changed", async () => {
+		const setup = approvalSetup();
+		const first = await collectParts(approvalAgent(setup), [USER_DELETE]);
+
+		const parts = await collectParts(
+			approvalAgent(setup),
+			resumeHistory(first, (request) => ({ signature: request.signature, input: { id: "B" } })),
+		);
+
+		expect(setup.executed).toEqual([]);
+		const error = parts.find((part) => part.type === "error");
+		expect(InvalidToolApprovalSignatureError.isInstance(error?.error)).toBe(true);
+	});
+
+	it("does not run the tool when the approval was signed with another key", async () => {
+		const first = await collectParts(approvalAgent(approvalSetup()), [USER_DELETE]);
+		const other = approvalSetup({ secret: new Uint8Array(32).fill(9) });
+
+		const parts = await collectParts(approvalAgent(other), resumeHistory(first));
+
+		expect(other.executed).toEqual([]);
+		expect(parts.some((part) => part.type === "error")).toBe(true);
+	});
+
+	it("refuses the call without a learner and does not run the tool", async () => {
+		const setup = approvalSetup({ interactive: false });
+
+		const parts = await collectParts(approvalAgent(setup), [USER_DELETE]);
+
+		expect(setup.executed).toEqual([]);
+		expect(learnerRequests(parts)).toEqual([]);
+		expect(parts.find((part) => part.type === "tool-approval-response")).toMatchObject({
+			approved: false,
+		});
+		expect(parts.some((part) => part.type === "tool-output-denied")).toBe(true);
+	});
+
+	it("denies a call when the policy itself throws", async () => {
+		const setup = approvalSetup();
+		const throwing = {
+			...setup.approval,
+			policy: () => {
+				throw new Error("policy broke: /secret/path");
+			},
+		};
+
+		const parts = await collectParts(approvalAgent({ ...setup, approval: throwing }), [
+			USER_DELETE,
+		]);
+
+		expect(setup.executed).toEqual([]);
+		expect(learnerRequests(parts)).toEqual([]);
+		expect(parts.some((part) => part.type === "tool-output-denied")).toBe(true);
+		expect(JSON.stringify(parts)).not.toContain("/secret/path");
+	});
+
+	it("keeps the step limit with an approval set", async () => {
+		const setup = approvalSetup({ tools: [createCalculatorTool()] });
+		const guarded = createGuardedAgent({
+			model: chatModel(),
+			instructions: TEST_PROMPT,
+			tools: setup.tools,
+			approval: setup.approval,
+			limits: { ...LIMITS, maxSteps: 1 },
+			clock: setup.clock,
+			signal: new AbortController().signal,
+		});
+
+		await collectParts(guarded, [{ role: "user", content: "計算してください" }]);
+
+		expect((await guarded.done).stopReason).toBe("step-limit");
+	});
+});
+
+describe("createGuardedAgent: approval binding check", () => {
+	it.each([
+		["write", () => writeNoteTool()],
+		["destructive", () => deleteNoteTool([])],
+	] as const)("rejects a tool set with a %s tool and no approval", (_risk, make) => {
+		const setup = approvalSetup({ tools: [make(), createCalculatorTool()] });
+
+		expect(() =>
+			createGuardedAgent({
+				model: chatModel(),
+				instructions: TEST_PROMPT,
+				tools: setup.tools,
+				limits: LIMITS,
+				clock: setup.clock,
+				signal: new AbortController().signal,
+			}),
+		).toThrow(ConfigError);
+	});
+
+	it("accepts a read-only tool set without an approval", () => {
+		const clock = createFakeClock(1_000);
+		expect(() => createGuardedAgent(options({ clock }))).not.toThrow();
+	});
+
+	it("accepts a tool set with a destructive tool when an approval is given", () => {
+		expect(() => approvalAgent(approvalSetup())).not.toThrow();
 	});
 });

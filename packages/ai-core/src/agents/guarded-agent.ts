@@ -9,12 +9,14 @@ import {
 	type ToolSet,
 } from "ai";
 import type { FatalErrorCode, FatalLatch } from "../aci/fatal";
-import { fatalLatchOf } from "../aci/tool-set";
+import { asRiskAware, fatalLatchOf } from "../aci/tool-set";
 import type { GuardedToolSet } from "../aci/types";
 import { ConfigError } from "../config/load";
 import type { RenderedSystemPrompt } from "../context/system-prompt";
 import { PlatformError, type PlatformErrorCode } from "../errors";
 import type { Clock } from "../ports/clock";
+import type { ApprovalBinding } from "../safety/approval-gate";
+import type { ApprovalDecision } from "../safety/approval-policy";
 import { createRunStopConditions } from "./stop-conditions";
 import { type AbortCause, deriveStopReason, type StopReason } from "./stop-reason";
 
@@ -92,6 +94,13 @@ export interface GuardedAgentOptions<TOOLS extends ToolSet> {
 	readonly tools: GuardedToolSet<TOOLS>;
 	readonly limits: LoopLimits;
 	readonly clock: Clock;
+	/**
+	 * The run's approval gate binding (`ApprovalGate.bind`). A tool set with a `write` or
+	 * `destructive` tool needs it: without one the agent cannot be created. The agent hands the
+	 * binding's policy and signing key to the SDK, which stops the loop at a call that needs the
+	 * learner's approval and checks the signature of a resumed approval.
+	 */
+	readonly approval?: ApprovalBinding | undefined;
 	/** The caller's abort (`request.signal` in a Route Handler). */
 	readonly signal: AbortSignal;
 	readonly observers?: readonly RunObserver[] | undefined;
@@ -177,6 +186,40 @@ function assertToolCount(tools: ToolSet): void {
 	}
 }
 
+/** A tool set with a `write` or `destructive` tool must come with the run's approval binding. */
+function assertApprovalBinding(tools: GuardedToolSet, approval: ApprovalBinding | undefined): void {
+	if (approval !== undefined) return;
+	const aware = asRiskAware(tools);
+	const risky = Object.keys(tools).find((name) => aware.riskOf(name) !== "read-only");
+	if (risky !== undefined) {
+		throw new ConfigError(
+			`ツール「${risky}」は write / destructive のツールです。承認ゲートの結合（approval）なしではエージェントを作れません。`,
+		);
+	}
+}
+
+const POLICY_FAILURE_REASON = "The approval policy could not decide, so the call was denied.";
+
+/**
+ * The SDK's per-call approval function. The binding's decision (`not-applicable`,
+ * `user-approval` or a denial) is already in the SDK's status shape and passes through unchanged:
+ * `user-approval` makes the SDK stop without running the tool. A policy that throws denies the
+ * call, so a broken policy never lets a tool run.
+ */
+function toolApprovalFrom(
+	approval: ApprovalBinding,
+): (options: {
+	readonly toolCall: { readonly toolName: string; readonly input: unknown };
+}) => ApprovalDecision {
+	return ({ toolCall }) => {
+		try {
+			return approval.policy(toolCall.toolName, toolCall.input);
+		} catch {
+			return { type: "denied", reason: POLICY_FAILURE_REASON };
+		}
+	};
+}
+
 function runErrorCode(error: unknown): AgentRunErrorCode {
 	if (error instanceof PlatformError) return error.code;
 	if (APICallError.isInstance(error)) return "provider-unavailable";
@@ -233,6 +276,7 @@ export function createGuardedAgent<TOOLS extends ToolSet>(
 ): GuardedAgent<TOOLS> {
 	assertValidLimits(options.limits);
 	assertToolCount(options.tools);
+	assertApprovalBinding(options.tools, options.approval);
 	// The latch is the one the tool set was built with (`runtime.fatal`): one instance, no mismatch.
 	const fatal = fatalLatchOf(options.tools);
 	if (fatal?.error !== undefined) {
@@ -335,6 +379,12 @@ export function createGuardedAgent<TOOLS extends ToolSet>(
 			? stopWhen
 			: [...stopWhen, latchTripped(fatal)]) satisfies StopCondition<TOOLS>[],
 		...(options.providerOptions ? { providerOptions: options.providerOptions } : {}),
+		...(options.approval
+			? {
+					toolApproval: toolApprovalFrom(options.approval),
+					experimental_toolApprovalSecret: options.approval.secret,
+				}
+			: {}),
 		onStepEnd,
 		onEnd: () => {
 			finalise();
