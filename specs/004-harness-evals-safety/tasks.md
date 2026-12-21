@@ -350,7 +350,7 @@ _Depends:_ 1.3, 3.5, 8.3
 _Requirements:_ 1.1, 4.2, 4.8, 5.1
 _Traces:_ REQ-001, REQ-004, REQ-005, C5
 
-- [ ] 9.1 (P) 承認ゲートの受け入れと SDK への写像、結合の検査
+- [x] 9.1 (P) 承認ゲートの受け入れと SDK への写像、結合の検査
   _Boundary:_ `ai-core/agents/guarded-agent.ts`, `ai-core/agents/guarded-agent.test.ts`, `ai-core/aci/tool-set.ts`, `ai-core/aci/tool-set.test.ts`, `ai-core/aci/index.ts`, `ai-core/aci/index.test.ts`（ゲートの同一性の比較に、ツール集合を作ったゲートを取り出す `gateHandleOf` が要るため）
   _Depends:_ 3.5, 8.2, 8.3, 1.3
   _Requirements:_ 4.2, 4.3, 4.8, 4.12
@@ -875,7 +875,7 @@ _Depends:_ 3.3, 5.1, 8.3, 14.5
 _Requirements:_ 4.7, 4.8, 4.10, 4.11
 _Traces:_ REQ-004, C8, C9, C19
 
-- [ ] 19.1 (P) リサーチの arXiv の取り込みへの `RunSafety` の配線と警告イベント
+- [x] 19.1 (P) リサーチの arXiv の取り込みへの `RunSafety` の配線と警告イベント
   _Boundary:_ `ai-core/research/supervisor.ts`, `ai-core/research/subagents.ts`, `ai-core/research/subagents.test.ts`, `ai-core/research/tools.ts`, `ai-core/research/tools.test.ts`, `web/components/research/AgentInspector.tsx`（`KIND_LABELS` が全種類のラベルを要するため、新しい種類のラベルだけ）
   _Depends:_ 3.3, 8.3
   _Requirements:_ 4.7, 4.8, 4.10
