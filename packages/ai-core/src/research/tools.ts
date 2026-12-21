@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { defineAciTool, ToolExecutionError } from "../aci/define-tool";
 import type { AciTool } from "../aci/types";
-import type { ExternalContentLog } from "../agents/observer";
 import type { ArxivClient } from "./arxiv/client";
 import { ARXIV_ID_PATTERN, type ArxivPaper } from "./arxiv/types";
 
@@ -80,8 +79,6 @@ export interface ResearchToolDependencies {
 	 * citations are checked against.
 	 */
 	readonly onPapers?: ((papers: readonly ArxivPaper[]) => void) | undefined;
-	/** Where the run is told that arXiv text entered it: the ID only, never the text. */
-	readonly externalContent?: ExternalContentLog | undefined;
 	/**
 	 * The papers this run's search fetched. `getPaperAbstract` reads only from these when given, so a
 	 * paper another run left in the shared cache cannot enter the report's set (W5 review F-5).
@@ -125,14 +122,7 @@ export function createResearchTools(dependencies: ResearchToolDependencies): {
 	readonly searchArxiv: AciTool<SearchArxivInput, PaperSearchResult>;
 	readonly getPaperAbstract: AciTool<GetPaperAbstractInput, PaperAbstract>;
 } {
-	const { client, onPapers, externalContent, onCall, onFailure, knownPapers, onRead } =
-		dependencies;
-
-	function recorded(papers: readonly ArxivPaper[]): void {
-		for (const paper of papers) {
-			externalContent?.record({ kind: "arxiv-abstract", source: paper.arxivId });
-		}
-	}
+	const { client, onPapers, onCall, onFailure, knownPapers, onRead } = dependencies;
 
 	const searchArxiv = defineAciTool<SearchArxivInput, PaperSearchResult>({
 		name: SEARCH_ARXIV_TOOL_NAME,
@@ -144,6 +134,8 @@ export function createResearchTools(dependencies: ResearchToolDependencies): {
 		].join("\n"),
 		inputSchema: searchInputSchema,
 		risk: "read-only",
+		// Abstracts are text arXiv authors wrote: the tool set delimits and checks them, and logs the intake.
+		externalContent: "arxiv-abstract",
 		execute: async ({ query, maxResults }, context) => {
 			onCall?.({ tool: SEARCH_ARXIV_TOOL_NAME, detail: query });
 			let papers: readonly ArxivPaper[];
@@ -157,7 +149,6 @@ export function createResearchTools(dependencies: ResearchToolDependencies): {
 				throw error;
 			}
 			if (papers.length === 0) return { query, papers: [], notice: NO_PAPER_NOTICE };
-			recorded(papers);
 			onPapers?.(papers);
 			return {
 				query,
@@ -178,6 +169,7 @@ export function createResearchTools(dependencies: ResearchToolDependencies): {
 		].join("\n"),
 		inputSchema: abstractInputSchema,
 		risk: "read-only",
+		externalContent: "arxiv-abstract",
 		execute: async ({ arxivId }) => {
 			onCall?.({ tool: GET_PAPER_ABSTRACT_TOOL_NAME, detail: arxivId });
 			const id = arxivId.replace(/v\d+$/u, "");
@@ -193,7 +185,6 @@ export function createResearchTools(dependencies: ResearchToolDependencies): {
 					},
 				);
 			}
-			recorded([paper]);
 			onRead?.(paper);
 			return summaryOf(paper, paper.summary, Number.POSITIVE_INFINITY);
 		},

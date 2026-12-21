@@ -31,6 +31,7 @@ const KIND_LABELS: Readonly<Record<ResearchEventKind, string>> = {
 	summary: "要約",
 	card: "論文",
 	error: "エラー",
+	"injection-warning": "警告",
 };
 
 /** The Japanese name of an agent (or a ledger role); an unknown name is shown as it is. */
