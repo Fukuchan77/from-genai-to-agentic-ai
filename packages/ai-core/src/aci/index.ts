@@ -32,6 +32,7 @@ export {
 	asRiskAware,
 	buildToolSet,
 	fatalLatchOf,
+	gateHandleOf,
 	type RiskAwareToolSet,
 	toolAvailabilityFromConfig,
 } from "./tool-set";

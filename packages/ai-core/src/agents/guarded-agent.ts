@@ -9,7 +9,7 @@ import {
 	type ToolSet,
 } from "ai";
 import type { FatalErrorCode, FatalLatch } from "../aci/fatal";
-import { asRiskAware, fatalLatchOf } from "../aci/tool-set";
+import { asRiskAware, fatalLatchOf, gateHandleOf } from "../aci/tool-set";
 import type { GuardedToolSet } from "../aci/types";
 import { ConfigError } from "../config/load";
 import type { RenderedSystemPrompt } from "../context/system-prompt";
@@ -188,12 +188,30 @@ function assertToolCount(tools: ToolSet): void {
 
 /** A tool set with a `write` or `destructive` tool must come with the run's approval binding. */
 function assertApprovalBinding(tools: GuardedToolSet, approval: ApprovalBinding | undefined): void {
-	if (approval !== undefined) return;
+	if (approval !== undefined) {
+		assertSameGate(tools, approval);
+		return;
+	}
 	const aware = asRiskAware(tools);
 	const risky = Object.keys(tools).find((name) => aware.riskOf(name) !== "read-only");
 	if (risky !== undefined) {
 		throw new ConfigError(
 			`ツール「${risky}」は write / destructive のツールです。承認ゲートの結合（approval）なしではエージェントを作れません。`,
+		);
+	}
+}
+
+/**
+ * The approval must come from the gate and run the tool set was built with: a binding of another
+ * gate decides with another ledger and key, so approvals would never match the tools' consumption.
+ * A tool set built without a gate has nothing to differ from.
+ */
+function assertSameGate(tools: GuardedToolSet, approval: ApprovalBinding): void {
+	const built = gateHandleOf(tools) as { gate?: unknown; runId?: unknown } | undefined;
+	if (built === undefined) return;
+	if (built.gate !== approval.handle.gate || built.runId !== approval.handle.runId) {
+		throw new ConfigError(
+			"approval のゲートと実行が、ツール集合を組み立てたときの runtime.gate と一致しません。同じゲートの同じ実行のハンドルで組み立ててください。",
 		);
 	}
 }

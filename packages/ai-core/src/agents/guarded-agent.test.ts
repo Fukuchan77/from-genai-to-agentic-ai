@@ -1242,6 +1242,47 @@ describe("createGuardedAgent: approval binding check", () => {
 		expect(() => createGuardedAgent(options({ clock }))).not.toThrow();
 	});
 
+	it("rejects an approval from a different gate than the one that built the tool set", () => {
+		const setup = approvalSetup();
+		const other = approvalSetup();
+
+		expect(() => approvalAgent({ ...setup, approval: other.approval })).toThrow(ConfigError);
+	});
+
+	it("rejects an approval bound to a different run of the same gate", () => {
+		const setup = approvalSetup();
+		const otherRun = setup.gate.bind({
+			runId: "run-2",
+			tools: asRiskAware(setup.tools),
+			safety: createRunSafety({ log: createExternalContentLog() }),
+			interactive: true,
+		});
+
+		expect(() => approvalAgent({ ...setup, approval: otherRun })).toThrow(ConfigError);
+	});
+
+	it("rejects an approval when the tool set's gate handle names no gate or run", () => {
+		const clock = createFakeClock(1_000);
+		const bare = buildToolSet(
+			[deleteNoteTool([])],
+			{},
+			{ clock, toolTimeoutMs: LIMITS.toolTimeoutMs, gate: { approvalIdOf: () => undefined } },
+		).tools;
+		const setup = approvalSetup();
+
+		expect(() => approvalAgent({ ...setup, tools: bare })).toThrow(ConfigError);
+	});
+
+	it("names the gate mismatch without echoing the run id", () => {
+		const setup = approvalSetup();
+		const other = approvalSetup();
+
+		const attempt = () => approvalAgent({ ...setup, approval: other.approval });
+
+		expect(attempt).toThrow(/ゲート/u);
+		expect(attempt).not.toThrow(/run-1/u);
+	});
+
 	it("accepts a tool set with a destructive tool when an approval is given", () => {
 		expect(() => approvalAgent(approvalSetup())).not.toThrow();
 	});

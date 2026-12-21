@@ -12,7 +12,7 @@ import { createRunSafety, type InjectionWarning } from "../safety/external-conte
 import { describeTool } from "../testing/tool-description";
 import { defineAciTool } from "./define-tool";
 import { FatalLatch, FatalToolError } from "./fatal";
-import { asRiskAware, buildToolSet, toolAvailabilityFromConfig } from "./tool-set";
+import { asRiskAware, buildToolSet, gateHandleOf, toolAvailabilityFromConfig } from "./tool-set";
 import type {
 	AciTool,
 	AciToolContext,
@@ -1266,5 +1266,39 @@ describe("buildToolSet: inspectInput", () => {
 
 		expect(outcome).toEqual({ ok: true, data: { input, approvalId: undefined } });
 		expect(input).toEqual({ body: SCRIPT, title: "<b>t</b>" });
+	});
+});
+
+describe("gateHandleOf", () => {
+	it("returns the gate handle the tool set was built with", () => {
+		const { runtime } = gatedRuntime();
+
+		const { tools } = buildToolSet([recordingTool("destructive", [])], {}, runtime);
+
+		expect(gateHandleOf(tools)).toBe(runtime.gate);
+	});
+
+	it("returns nothing for a tool set built without a gate", () => {
+		const { tools } = buildToolSet(
+			[recordingTool("read-only", [])],
+			{},
+			{
+				clock: createFakeClock(),
+				toolTimeoutMs: 1_000,
+			},
+		);
+
+		expect(gateHandleOf(tools)).toBeUndefined();
+	});
+
+	it("keeps two tool sets apart", () => {
+		const first = gatedRuntime();
+		const second = gatedRuntime();
+
+		const a = buildToolSet([recordingTool("write", [])], {}, first.runtime).tools;
+		const b = buildToolSet([recordingTool("write", [])], {}, second.runtime).tools;
+
+		expect(gateHandleOf(a)).toBe(first.runtime.gate);
+		expect(gateHandleOf(b)).toBe(second.runtime.gate);
 	});
 });
