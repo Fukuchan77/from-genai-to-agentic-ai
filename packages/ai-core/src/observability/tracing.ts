@@ -39,17 +39,32 @@ const DISABLED_HANDLE: TracingHandle = Object.freeze({
 // when a later `startTracing` replaces the provider.
 let telemetryRegistered = false;
 let activeProvider: NodeTracerProvider | undefined;
+// Export gates of every provider started and not yet shut down, the replaced ones included: a
+// disabled start closes them all, because a replaced provider still holds buffered spans.
+const openExportGates = new Set<{ open: boolean }>();
 
 /**
  * Starts trace export when the config enables it. While disabled nothing is created: no provider,
  * no exporter, no registration, so `@opentelemetry/api` stays a no-op and no connection is tried.
+ * A disabled start after an enabled one detaches the global tracer and context at once and closes
+ * the exporter of every provider not yet shut down: spans still buffered then are discarded, not
+ * sent, because nothing may reach the collector once tracing is off. The earlier handles'
+ * `shutdown` still releases their providers.
  * Every span goes through the redacting processor before it reaches the exporter.
  */
 export function startTracing(config: TracingConfig, deps: StartTracingDeps = {}): TracingHandle {
-	if (!config.enabled) return DISABLED_HANDLE;
+	if (!config.enabled) {
+		for (const gate of openExportGates) gate.open = false;
+		openExportGates.clear();
+		if (activeProvider !== undefined) disableGlobals();
+		return DISABLED_HANDLE;
+	}
 
-	const exporter =
-		deps.exporter ?? new OTLPTraceExporter({ url: config.url, headers: { ...config.headers } });
+	const gate = { open: true };
+	const exporter = gatedExporter(
+		deps.exporter ?? new OTLPTraceExporter({ url: config.url, headers: { ...config.headers } }),
+		gate,
+	);
 	const processor = createRedactingProcessor(new BatchSpanProcessor(exporter), {
 		secretValues: config.secretValues,
 		recordContent: config.recordContent,
@@ -64,6 +79,7 @@ export function startTracing(config: TracingConfig, deps: StartTracingDeps = {})
 	// `register` also installs the context manager that makes nested spans children of the active one.
 	provider.register();
 	activeProvider = provider;
+	openExportGates.add(gate);
 
 	if (!telemetryRegistered) {
 		registerTelemetry(new OpenTelemetry());
@@ -81,6 +97,7 @@ export function startTracing(config: TracingConfig, deps: StartTracingDeps = {})
 		}),
 		shutdown: () => {
 			stopping ??= provider.shutdown().finally(() => {
+				openExportGates.delete(gate);
 				if (activeProvider === provider) disableGlobals();
 			});
 			return stopping;
@@ -92,4 +109,23 @@ function disableGlobals(): void {
 	trace.disable();
 	context.disable();
 	activeProvider = undefined;
+}
+
+/**
+ * Passes batches to `inner` while the gate is open. Once closed, a batch is reported as exported
+ * without being sent, so the batch processor drops it instead of retrying.
+ */
+function gatedExporter(inner: SpanExporter, gate: { readonly open: boolean }): SpanExporter {
+	return {
+		export(spans, done) {
+			if (!gate.open) {
+				// 0 is `ExportResultCode.SUCCESS`; `@opentelemetry/core` is not a direct dependency.
+				done({ code: 0 });
+				return;
+			}
+			inner.export(spans, done);
+		},
+		shutdown: () => inner.shutdown(),
+		forceFlush: () => inner.forceFlush?.() ?? Promise.resolve(),
+	};
 }

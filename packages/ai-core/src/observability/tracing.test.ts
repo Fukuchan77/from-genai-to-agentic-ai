@@ -233,6 +233,47 @@ describe("startTracing", () => {
 			expect(mocks.registerTelemetry).not.toHaveBeenCalled();
 		});
 
+		it("stops exporting spans started after a disabled start replaces an enabled one", async () => {
+			const { startTracing } = await loadTracing();
+			const { exporter, spans } = recordingExporter();
+			const first = startTracing(enabledConfig(), { exporter });
+
+			const disabled = startTracing({ enabled: false });
+			trace.getTracer("probe").startSpan("after-disabled").end();
+			await first.shutdown();
+
+			expect(disabled.enabled).toBe(false);
+			expect(spans).toHaveLength(0);
+		});
+
+		it("discards spans still buffered when a disabled start replaces an enabled one", async () => {
+			const { startTracing } = await loadTracing();
+			const { exporter, spans } = recordingExporter();
+			const first = startTracing(enabledConfig(), { exporter });
+			trace.getTracer("probe").startSpan("buffered-before-disable").end();
+
+			startTracing({ enabled: false });
+			await first.shutdown();
+
+			expect(spans).toHaveLength(0);
+		});
+
+		it("discards spans buffered by an earlier replaced provider when tracing is disabled", async () => {
+			const { startTracing } = await loadTracing();
+			const first = recordingExporter();
+			const second = recordingExporter();
+			const firstHandle = startTracing(enabledConfig(), { exporter: first.exporter });
+			trace.getTracer("probe").startSpan("buffered-in-first").end();
+			const secondHandle = startTracing(enabledConfig(), { exporter: second.exporter });
+
+			startTracing({ enabled: false });
+			await firstHandle.shutdown();
+			await secondHandle.shutdown();
+
+			expect(first.spans).toHaveLength(0);
+			expect(second.spans).toHaveLength(0);
+		});
+
 		it("can be shut down repeatedly and flushes buffered spans once", async () => {
 			const { startTracing } = await loadTracing();
 			const { exporter, spans } = recordingExporter();
