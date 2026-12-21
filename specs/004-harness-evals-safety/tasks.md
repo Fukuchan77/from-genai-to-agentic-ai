@@ -533,8 +533,8 @@ _Traces:_ REQ-004, C11
   _Depends:_ 12.3, 8.3
   _Requirements:_ 4.1, 4.11, 4.15
   _Traces:_ REQ-004, C11
-  _Done when:_ `createGithubIssueTool(registry)` が書き込み用の接続から issue 作成ツールを取り出し、注釈の写像が `write` を示しても区分を `destructive` に固定し（写像と固定のうち厳しい方）、`outboundTextFields: ["title", "body"]` を宣言し、トークンがなければ `disabled`（理由 `token-missing`）を返す。テストは疑似 MCP クライアントで行う
-  _Prove:_ 破壊的に固定 → 注釈の写像の結果をそのまま使う（`write` になる）; 外部へ送る欄 → `title` を外す; トークンなしで無効 → トークンなしでも空のツールを返す
+  _Done when:_ `createGithubIssueTool(registry)` が書き込み用の接続から issue 作成ツールを取り出し、注釈の写像が `write` を示しても区分を `destructive` に固定し（写像と固定のうち厳しい方）、`outboundTextFields: ["title", "body"]` を宣言し、入力を `method: "create"` に固定した厳格なスキーマで検証して `method: "update"`（と update だけの欄）を MCP の呼び出しの前に拒否し（`issue_write` は作成と更新を兼ね、接続の許可リストはツール名でしか絞れないため）、トークンがなければ `disabled`（理由 `token-missing`）を返す。テストは疑似 MCP クライアントで行う
+  _Prove:_ 破壊的に固定 → 注釈の写像の結果をそのまま使う（`write` になる）; 外部へ送る欄 → `title` を外す; トークンなしで無効 → トークンなしでも空のツールを返す; 作成だけに固定 → `method` の検証を外す（`update` の入力で疑似 MCP クライアントが呼ばれる）
 
 ### Implementation Notes
 
