@@ -2,6 +2,28 @@
 
 ## 実装ログ
 
+### 2026-12-22 第 8 波の実装: **完了**（`/sdd-autopilot` の wave、9.3・10.3・13.5・17.7・25.1 の 5 タスク）
+
+- 境界: 5 タスクとも `tasks.md` の `_Boundary:_` に収まっている（枝ごとの変更ファイルを確認）。
+- 9.3: `GuardedAgent.onError` が、存在しないツール名と不正な入力のエラーでは確定せず、固定文を返す（`8db2cb7`）。RED: 13 件失敗（`steps: 0, stopReason: "error"`）。PROVE: 名前のエラーでも確定する → 7 件失敗; 入力のエラーでも確定する → 5 件失敗; 元のエラーの文をそのまま返す → 6 件失敗; すべてのエラーで確定しない → 9 件失敗。worker の gate は 1 回目が負荷による `safety/sanitize.test.ts` の時間の検査で exit 1、2 回目で exit 0。
+- 10.3: `createCompactionStep`、`composePrepareSteps`（`01976b0`）。plan の引数に `keepRecentExchanges`（既定 4）と `signal` を足した。RED: モジュールなし。PROVE: 要約せず元のメッセージを返す → 9 件失敗; `failed` を `onRecord` に渡さない → 4 件失敗; 後の関数が元のメッセージを受け取る → 1 件失敗; `activeTools` を落とす → 4 件失敗; `createGuardedAgent` に `prepareStep` を渡さない → 3 件失敗。
+- 13.5: MCP の呼び出しを `runIrreversible` で包み、内側の時間の上限と中断を外した（`c4e8122`、`22f381f`）。RED: 6 件失敗。PROVE: `runIrreversible` で包まない → 8 件失敗; 内側に外側の中断シグナルを渡す → 6 件失敗; 始める前の中断の検査を外す → 2 件失敗（境界外の `aci/define-tool.ts` に一時的に掛けて戻した）。実行中の中断で待つのをやめることを検査していた 13.4 のテスト 1 件は、このタスクで逆にする挙動なので外した。
+- 17.7: `runInitializer`、`INITIALIZER_PROMPT`、`WORKER_PROMPT`（`a0b9c0e`）。RED: スタブに対して 39 件失敗。PROVE: `progress.md` の存在を確かめない → 8 件失敗; `passes` の強制をやめる → 1 件失敗（強制の本体は境界外の `parseFeatureList` なので、呼び出し側で打ち消した）; 正本を記録しない → 2 件失敗; 再生成を 0 回にする → 18 件失敗; 2 回目の失敗でも成功を返す → 17 件失敗。
+- 25.1: 外部コンテンツの宣言の網羅テスト（`5588cd9`）。テストだけのタスクで RED はない。PROVE: `web-search` の宣言を外す → 該当の行が失敗; ハーネスの `readFile` に `file-content` を宣言する → 該当の行が失敗; 列挙を固定の配列にする → 新しいツールを足しても本体の検査は緑のままで、「足したツールを数える」検査が失敗（計 12 件）。変異なしでツールを足す → 新しいファイル、既存のファイルとも失敗。
+- 検証: 統合後の `mise run gate` が緑（root 484 件、ai-core 6122 件・skipped 4（基準 5980 件 + 新規 142 件）、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 247 件）。`spec-refs.sh --base ee1ecd1` の違反なし。
+
+後のタスクへ引き継ぐもの（第 8 波）:
+
+- **17.2（出荷済み）の不具合、未修正**: `harness/verification-scripts.ts` の `restore` は相対パス `tests/<id>.test.mjs` を渡すが、Docker のワークスペースは `/work/` で始まらないパスを拒否する。実際の Docker では書き戻しが必ず失敗し、`verifyFeature` と `markFeaturePassing` が `VerificationScriptError` になる。疑似ワークスペースは相対パスも受け付けるのでテストで検出できない。17.8 の前に直す。
+- **10.2 / 10.3**: 1 つの質問の長いツールループは圧縮されない。1.1 の「閾値を超えた時」を満たさない場合が残る。
+- **E2B の外向き通信**: `apps/web/lib/server/platform.ts` は `allowInternetAccess` を渡さず、既定の許可のまま。`runPython` の説明は「接続できない」としている。`tech.md` は M4 で再検討すると定めるが、担当のタスクがない。
+- 25.1: リサーチのサブエージェントの 3 ツールは、arXiv の要旨から作った要約を区切りなしで Supervisor に返し、taint も立てない（Supervisor は読み取り専用の 3 ツールしか持たない）。`readNotes` と `recall` も宣言していない。どちらも理由を表に書いた。
+- 17.7 → 17.10: `runInitializer({ requirements, session, model, limits, gate, clock, signal, providerOptions?, observers? })` は `initialized`（`featureList`、`scripts`、`runs`）か `initializer-failed`（`problems`、`runs`）を返す。中断は `signal.reason` で reject するので、`aborted` への変換は 17.10 が行う。`git init` と最初のコミットはしない（コミットがないと `git bundle create` が失敗する）。
+- 17.7 → 17.8: `WORKER_PROMPT` は、機能リスト・進捗ログ・git の履歴が依頼に含まれる前提。
+- 10.3 → 11.5: run の時間切れでも要約器を止めるには、呼び出し側が `signal` を合成して渡す。閾値はメッセージだけを数え、指示とツールの定義は含まない。
+- 9.3 → 14.3、18.3: 失敗した呼び出しを含むステップも `onStepEnd` に届く。その `input` は生の文字列のことがあり、`toolsCalled` にはモデルが作った名前が入る。承認済みの呼び出しが再検証で失敗したときは、SDK がエラーを文字列にするため、今も `error` で早く確定する。
+- 13.5: 応答しないサーバーは run を待たせ続ける（同じ集合の後のツール呼び出しも待つ）。
+
 ### 2026-12-22 第 7 波の再出荷の判定: **GO**（3 タスク: 9.2、13.1、13.3）
 
 - 検証: `mise run gate` が緑（root 484 件、ai-core 5980 件・skipped 4、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 247 件）。`spec-refs.sh --base afe4046` の違反なし。境界は広げた後のものに収まっている。gate は Codex と同時に走らせた 2 回、触っていない `safety/sanitize.test.ts` の時間の比の検査（4 倍の入力で 9 倍までの時間を期待）だけで落ち、単独では 2 回とも緑だった。

@@ -368,7 +368,7 @@ _Traces:_ REQ-001, REQ-004, REQ-005, C5
   _Done when:_ `createGuardedAgent` が `prepareStep?` を SDK の `prepareStep` にそのまま渡し（返したメッセージの上書きが以降のステップへ引き継がれる）、`telemetry?: { functionId, recordContent }` を指定時だけ SDK の `telemetry: { isEnabled: true, functionId, recordInputs, recordOutputs }` に写し（未指定なら渡さない）、各ステップの終了で `RunObserver.onStepEnd`（ツール呼び出しの名前・入力・リスク区分、テキスト）を呼ぶ。`agents/index.ts` が `ApprovalBinding` を受ける型と `StepView` を公開する
   _Prove:_ `prepareStep` の受け渡し → `prepareStep` を渡さない（上書きしたメッセージがモデルに届かない）; 指定時の計測 → `recordInputs` に常に `true` を渡す（`recordContent: false` が効かない）; 未指定なら渡さない → 未指定でも `telemetry: { isEnabled: true }` を渡す; ステップの観測 → `onStepEnd` を最後のステップでだけ呼ぶ; リスク区分 → 区分を常に `read-only` で渡す; 公開 → `StepView` を `index.ts` から外す（`index.test.ts` の `import type` が型検査で落ちる）
 
-- [ ] 9.3 (P) UI ストリームのツールエラーで実行サマリを確定しない
+- [x] 9.3 (P) UI ストリームのツールエラーで実行サマリを確定しない
   _Boundary:_ `ai-core/agents/guarded-agent.ts`, `ai-core/agents/guarded-agent.test.ts`
   _Depends:_ 9.2
   _Requirements:_ 5.1
@@ -380,6 +380,7 @@ _Traces:_ REQ-001, REQ-004, REQ-005, C5
 
 - 9.1: ゲートの同一性は `.gate` と `.runId` で比べる（`bind()` は毎回新しいハンドルを作る）。名前のないハンドルは不一致として拒否する。拒否した呼び出しは SDK が自動の承認要求（`isAutomatic: true`）として流すので、承認要求を扱う側は自動のものを飛ばす。
 - 9.2: `prepareStep` の `messages` の上書きは以降のステップへ引き継がれるが、`activeTools` はそのステップだけに効く。`prepareStep` には run の中断シグナルが渡らない。集合にない名前のツール呼び出しは `destructive` として観測者に渡す。
+- 9.3: UI ストリームの `onError` で確定しないのは `NoSuchToolError` と `InvalidToolInputError`（SDK の `isInstance` で判定）だけ。`execute` の例外はストリームのエラーと区別できないので、今までどおり確定する。
 
 ---
 
@@ -404,7 +405,7 @@ _Traces:_ REQ-001, REQ-004, C2
   _Traces:_ REQ-001, REQ-004, C2
   _Done when:_ `compactMessages({ messages, thresholdTokens, keepRecentExchanges, summarizer, signal? })` が、閾値以下なら `skipped`、超えたら `splitMessages` でツールのやり取りを分断しない境界で古い側を `CompactionSummary`（`openIssues`、`decisions`、`keyValues`、`summary`）に要約し、`createSummaryMessage` で置き換えて `compacted` と `CompactionRecord`（`beforeTokens`、`afterTokens`、`reductionRatio = 1 - after / before`、`summarizedMessages`）を返す。要約メッセージは未解決事項・決定事項・重要な値を本文に保持し、古い側に外部コンテンツのツール結果が含まれれば本文を `<external-content kind="compaction-summary">` で包む。要約の失敗（例外・中断）と `validateModelMessages` の組の不整合は、入力のメッセージを変えずに `failed` と理由を返す。分割しても古い側が空なら `skipped`。システムプロンプト（`instructions`）は入力のメッセージ配列に含まれず、要約されない。`createModelSummarizer(model)` は `generateValidated` で `CompactionSummary` を得る
   _Prove:_ 閾値以下は何もしない → 閾値の比較を外して常に要約する; 組を分断しない → `splitMessages` の代わりに件数の半分で切る（ツール呼び出しと結果が分かれ、検査が落ちる）; 重要な値の保持 → 要約メッセージから `keyValues` を落とす; 未解決事項・決定事項の保持 → `openIssues` を落とす; 記録の削減率 → `reductionRatio` を `after / before` にする; 外部コンテンツの要約を包む → 包みをやめる; 要約の失敗で原状維持 → 失敗時に古い側を捨てたメッセージを返す; 組の不整合で失敗扱い → `validateModelMessages` の呼び出しを外す; 古い側が空なら skipped → 空の要約で `compacted` を返す; モデルの要約器 → `generateValidated` でなく `generateText` の生テキストを使う（スキーマ外の出力が通る）
-- [ ] 10.3 (P) Compaction の `prepareStep` と合成
+- [x] 10.3 (P) Compaction の `prepareStep` と合成
   _Boundary:_ `ai-core/context/compaction-step.ts`, `ai-core/context/compaction-step.test.ts`
   _Depends:_ 10.2, 9.2
   _Requirements:_ 1.1, 1.3, 1.6
@@ -415,6 +416,7 @@ _Traces:_ REQ-001, REQ-004, C2
 ### Implementation Notes
 
 - 10.1: 画像などのバイナリは 1 件 1,024 トークンの固定値で数える（base64 を文字として数えない）。未知の部品も同じ固定値で数え、0 にしない。
+- 10.3: 最新のユーザーの発言から後は要約しない（`splitMessages` の既定）。1 つの質問の長いツールループは閾値を超えても `skipped` になる。要約器の中断は `signal` で渡す。合成では `activeTools` は積集合、`providerOptions` はプロバイダーごとに合わせ、ほかは後の値を採る。
 
 ---
 
@@ -548,7 +550,7 @@ _Traces:_ REQ-004, C11
   _Done when:_ `createGithubIssueTool(registry)` が書き込み用の接続から issue 作成ツールを取り出し、注釈の写像が `write` を示しても区分を `destructive` に固定し（写像と固定のうち厳しい方）、`outboundTextFields: ["title", "body"]` を宣言し、入力を `method: "create"` に固定した厳格なスキーマで検証して `method: "update"`（と update だけの欄）を MCP の呼び出しの前に拒否し（`issue_write` は作成と更新を兼ね、接続の許可リストはツール名でしか絞れないため）、トークンがなければ `disabled`（理由 `token-missing`）を返す。テストは疑似 MCP クライアントで行う
   _Prove:_ 破壊的に固定 → 注釈の写像の結果をそのまま使う（`write` になる）; 外部へ送る欄 → `title` を外す; トークンなしで無効 → トークンなしでも空のツールを返す; 作成だけに固定 → `method` の検証を外す（`update` の入力で疑似 MCP クライアントが呼ばれる）
 
-- [ ] 13.5 (P) 始めた issue 作成を時間切れと報告しない
+- [x] 13.5 (P) 始めた issue 作成を時間切れと報告しない
   _Boundary:_ `ai-core/safety/github-issue.ts`, `ai-core/safety/github-issue.test.ts`
   _Depends:_ 13.3, 13.4
   _Requirements:_ 4.15
@@ -562,6 +564,7 @@ _Traces:_ REQ-004, C11
 - 13.4: `issue_write` の作成だけを通すため、入力を `method: "create"` の厳格なスキーマで検証し、`execute` でも再検証する（SDK を経ない呼び出しのため）。書き込みのレジストリのツールは `buildToolSet` でしか変換できないので、内部で 1 ツールの集合を作って呼ぶ。
 - 13.1: `externalContent` は `files/operations.ts` の読み取り 4 操作で宣言し、`files/tools.ts` が ACI ツールへ渡す（MCP サーバーは使わない）。`write` が承認を要するのは taint の後だけなので、説明文はモデルに「先に承認を得る」とは求めない。
 - 13.3: ツールの戻り値は `MailboxEntry` ではなく、`sentAt` を ISO 文字列にした `SentReply`（`Date` を含むツール結果は次のターンのメッセージ検証に通らないため）。`readTicket` も同じ理由で日時を文字列にする。取り消せない処理は `aci/define-tool.ts` の `runIrreversible(context, work)` で包む。待ち時間の上限はないので、`work` は 1 つの操作だけにする。
+- 13.5: 内側のツール集合には、発火しない時間の上限だけを渡し、中断シグナルを渡さない。送信した後の失敗は、作成されたかどうかがわからないので、すべて「自動で再試行せず学習者に確認してもらう」と案内する。
 
 ---
 
@@ -778,7 +781,7 @@ _Traces:_ REQ-002, C14
   _Traces:_ REQ-002, C14
   _Done when:_ Worker に `markFeaturePassing({ featureId })`（`write`、入力は機能 ID だけ）が加わり、存在しない ID、`passes` が `true` の機能、同じセッションの 2 件目を拒否し、ハーネス側で検証を実行して成功したときだけ正本の `passes` を `true` にし、コミットし（コミットの失敗は進捗ログに記録して `passes` は保つ）、進捗ログに完了と次の候補を追記し、以後のステップのツールを空にする合図（`activeTools: []`）を出す。検証の上限（`HARNESS_VERIFY_TIMEOUT_MS`、既定 60 秒）は既存のツールの時間上限（`AGENT_TOOL_TIMEOUT_MS`、既定 15 秒。ツール側の `timeoutMs` は短くしかできない）より長いため、ハーネス用の runtime を作る関数が `toolTimeoutMs` を「検証の上限 + コミットの余裕」以上にする。ツールの時間切れか中断の後に検証が終わっても、`passes` の更新とコミットを行わない。検証の失敗とタイムアウトでは `passes` を変えず、失敗したテストの出力をツール結果で返す
   _Prove:_ 入力は機能 ID だけ → 入力スキーマに `passes` を足して使う; 存在しない ID の拒否 → 存在の検査を外す; 合格済みの拒否 → `passes` の検査を外す; 2 件目の拒否 → セッションの件数の検査を外す; 検証の成功時だけ更新 → 検証を呼ばずに `true` にする; 失敗の内容を返す → 失敗時に空の結果を返す; コミット → コミットの `exec` を外す; コミットの失敗で `passes` を保つ → コミットの失敗で `passes` を戻す; 進捗の追記 → 完了の追記を外す; 検証の上限まで待つ → runtime の `toolTimeoutMs` を既定の 15 秒のままにする（15 秒を超えて成功する検証がツールの時間切れになる）; 時間切れの後は更新しない → `abortSignal` を確かめずに `passes` を更新する; ツールを空にする → 合図を出さない
-- [ ] 17.7 (P) Initializer の run
+- [x] 17.7 (P) Initializer の run
   _Boundary:_ `ai-core/harness/prompts.ts`, `ai-core/harness/initializer.ts`, `ai-core/harness/initializer.test.ts`
   _Depends:_ 17.2, 17.4, 17.5, 9.2
   _Requirements:_ 2.1, 2.10
@@ -815,6 +818,7 @@ _Traces:_ REQ-002, C14
 - 17.1: 同じキーを繰り返す写しは `unparsable` として報告する。
 - 17.2: 正本はメモリだけに置き、バイトを返す手段はない。`restoreBeforeVerify` は読んでから必ず書き戻し、読めない・書けない場合は改ざんとして扱う。書き戻しの失敗は `VerificationScriptError`。17.7 が登録し、17.3 と 17.8 が使う。`restoreAll`（セッション開始時の退行検証用）を足した。
 - 17.6: 同じステップ内の 2 つの呼び出しが両方検証しないよう、最初の `await` の前に枠を取る。検証の失敗はセッションの 1 件を消費しない。検証前の復元で見つけた改ざんは `markFeaturePassing` が進捗ログに記録する。
+- 17.7: モデルとワークスペースのエラー、中断は reject し、成果物の不備だけを再生成の対象にする。上限は機能 50 件、成果物 64 KiB、要件 20,000 文字。Docker のワークスペースは `/work/` で始まる絶対パスだけを受け付け、疑似ワークスペースは相対パスも受け付ける。
 
 ---
 
@@ -1216,7 +1220,7 @@ _Depends:_ 6.2, 8.4, 11.4, 12.2, 13.1, 13.3, 13.4, 17.6, 19.1, 20.12, 20.13, 23.
 _Requirements:_ 4.7, 4.8
 _Traces:_ REQ-004, C6, C22
 
-- [ ] 25.1 (P) 外部コンテンツの宣言の網羅テスト
+- [x] 25.1 (P) 外部コンテンツの宣言の網羅テスト
   _Boundary:_ `ai-core/safety/external-content-declarations.test.ts`
   _Depends:_ 6.2, 8.4, 11.4, 12.2, 13.1, 13.3, 13.4, 17.6, 19.1
   _Requirements:_ 4.7, 4.8
@@ -1233,4 +1237,4 @@ _Traces:_ REQ-004, C6, C22
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 25.1: `defineAciTool` の呼び出しをソースの構文木から数え、表と照合する。別名、受け渡し、AI SDK の `tool` の直接の利用は失敗にする。`apps/web` と `packages/eval-suite` は走査しない（今は ACI ツールの定義がない）。
