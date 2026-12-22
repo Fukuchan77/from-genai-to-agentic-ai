@@ -249,7 +249,7 @@ flowchart TD
   - `verifyFeature(session, feature, timeoutMs): Promise<VerifyResult>`、`createProgressLog()`、`writeExport(params: { exportDir: string; fileName: string; bytes: Uint8Array }): Promise<string>`（エクスポート先の直下の 1 ファイルだけを書く）
   - `INITIALIZER_PROMPT`、`WORKER_PROMPT: SystemPromptTemplate`
   - ハーネスのツールは `externalContent` を宣言しない（コンテナ内でハーネス自身のエージェントが作ったファイルと出力は外部コンテンツに含めない。research ADR-2）。したがって Worker の run は taint せず、write のツールは承認なしで動く
-- **Owns**: 機能リストの正本（ホスト）、検証テストの正本（Initializer が作った各 `tests/<id>.test.mjs` の内容と SHA-256 をホストが保持し、退行検証と `markFeaturePassing` の検証の直前に必ず書き戻す）、退行検証、1 セッション 1 機能の強制、コミットと進捗ログ、最大セッション数、エクスポート。
+- **Owns**: 機能リストの正本（ホスト）、最初のセッションの前に各検証テストが成功しないことの確認、検証テストの正本（Initializer が作った各 `tests/<id>.test.mjs` の内容と SHA-256 をホストが保持し、退行検証と `markFeaturePassing` の検証の直前に必ず書き戻す）、退行検証、1 セッション 1 機能の強制、コミットと進捗ログ、最大セッション数、エクスポート。
 - **Does NOT own**: コンテナの作成と破棄（C13）、停止条件（C5）。
 - **ホストへの書き込み**: エクスポート先の 1 ファイルだけ（2.9）。非対話の承認ゲートの監査はメモリ上の実装（`createMemoryAuditLog`）にだけ記録し、プロセスの終了で消える。`HarnessReport` と進捗ログには自動拒否の件数とツール名だけを載せ、引数は載せない（進捗ログはコミット・エクスポートされるため。原則 7 の例外 (a) の条件を満たさない場所に引数を置かない）。トレースはネットワーク送信でファイルを書かない。
 - **種別**: ワークフロー（`runHarness`）+ 各セッションはエージェント。
@@ -718,6 +718,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 
 - Docker に届かない、またはイメージがない → 起動せず、`mise run harness:build` と Docker の起動を案内して `sandbox-unavailable` で終わる（2.13）
 - Initializer の機能リストがスキーマに合わない、検証スクリプトがない → 1 回だけ再生成を求め、なお失敗なら `initializer-failed`（2.1）
+- 検証テストが機能の実装前に成功する（中身のないテスト、Initializer による先回りの実装）→ 受け入れる前にコンテナ内で各テストを 1 回実行して見つけ、成果物の不備として同じ 1 回の再生成の対象にする（2.1、2.3）。制約: 自分の結果を細工するテスト（最初は失敗し、残した状態で次に成功するもの）と、import の失敗だけで落ちる assert のないテストは見つけられない
 - Initializer の機能リストに `passes: true` が含まれる → ハーネスが `false` に書き換える（2.1）
 - セッション開始時の退行（検証が失敗）→ `passes` を `false` に戻し、進捗ログに退行として記録（2.2）
 - `markFeaturePassing` の検証が失敗 / タイムアウト → `passes` を変えず、失敗したテストの出力（末尾を上限まで）をツール結果で返す（2.3、2.4）

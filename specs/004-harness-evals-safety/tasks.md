@@ -40,6 +40,9 @@
 - 出荷の審査で学習者が承認した変更（2026-12-22）: 13.3 の境界に `ai-core/aci/define-tool.ts` と `define-tool.test.ts` を加えた（始めた送信を時間切れと報告しないための `runIrreversible`）。
   13.1 は、変更系の 2 ツールがリンクを通るパスを拒否する。既存の不具合を直す 9.3 を足し、14.3 と 18.3 をその後に置いた。plan の C11 の戻り値を `SentReply` に直した。
   検査と操作の間に別のプロセスがディレクトリをリンクに差し替える競合は、制約として受け入れた。出荷済みの 13.4 の時間切れの問題を直す 13.5 を足し、15.2 をその後に置いた。
+- 出荷の審査で学習者が承認した変更（2026-12-22、第 8 波）: 17.7 は、実装前に成功する検証テストを不備として再生成の対象にする（plan の C14 とエラー処理に追記）。
+  出荷済みの 17.2 の相対パスの不具合を直す 17.11 を足して第 8 波で出荷し、17.8 をその後に置いた。1 つの質問の長いツールループを要約する 10.4 を足し、11.5 をその後に置いた
+  （境界の `plan.md` は C2 に規則を書くため）。E2B の外向き通信を遮断する 16.7 を足した。
 - `zod` を依存に持つのは `packages/ai-core` だけ。`apps/web`、`packages/eval-suite`、`scripts/` が検証に使うスキーマは `ai-core` に置き、公開 API から使う。
 - 8.2 以降に書くテストは、`externalContent` を宣言したツールを含む集合を `buildToolSet` で組み立てるとき、20.13 より前でも `createRunSafety` を
   `runtime.safety` に渡す（20.13 で必須になる。渡さないテストを残すと、20.13 の境界の外のテストが落ちる）。
@@ -386,7 +389,7 @@ _Traces:_ REQ-001, REQ-004, REQ-005, C5
 
 ## 10. Compaction
 
-_Boundary:_ `ai-core/context/token-budget.ts`, `ai-core/context/token-budget.test.ts`, `ai-core/context/compaction.ts`, `ai-core/context/compaction.test.ts`, `ai-core/context/compaction-step.ts`, `ai-core/context/compaction-step.test.ts`, `ai-core/summarize/tokens.ts`, `ai-core/summarize/tokens.test.ts`
+_Boundary:_ `ai-core/context/token-budget.ts`, `ai-core/context/token-budget.test.ts`, `ai-core/context/compaction.ts`, `ai-core/context/compaction.test.ts`, `ai-core/context/compaction-step.ts`, `ai-core/context/compaction-step.test.ts`, `ai-core/summarize/tokens.ts`, `ai-core/summarize/tokens.test.ts`, `specs/004-harness-evals-safety/plan.md`
 _Depends:_ 4.2, 9.2
 _Requirements:_ 1.1, 1.2, 1.3, 1.6, 1.9, 4.7, 4.8
 _Traces:_ REQ-001, REQ-004, C2
@@ -412,6 +415,13 @@ _Traces:_ REQ-001, REQ-004, C2
   _Traces:_ REQ-001, C2, C5
   _Done when:_ `createCompactionStep({ entry, summarizer, ratio?, onRecord? })` が `prepareStep` として閾値を超えたステップで要約済みのメッセージを返し、すべての結果（`skipped` / `compacted` / `failed`）を `onRecord` に渡し、`composePrepareSteps(...steps)` が前の関数の結果（メッセージと `activeTools`）を次へ引き継いで合成する。小さい `contextWindow` のモデル項目と `mock` のモデルで、`createGuardedAgent` の run の中で Compaction が発火し、以後のステップのモデル呼び出しに要約済みのメッセージが届く
   _Prove:_ 閾値超過で置き換え → 要約結果を返さず元のメッセージを返す; 記録の通知 → `failed` を `onRecord` に渡さない; 合成の引き継ぎ → 後の関数が前の関数のメッセージでなく元のメッセージを受け取る; `activeTools` の引き継ぎ → 合成で `activeTools` を落とす; run の中の発火 → `createGuardedAgent` に `prepareStep` を渡さない（9.2 の写像を外すのと同じ効果。モデルの呼び出し記録に要約が現れない）
+- [ ] 10.4 (P) 1 つの質問の長いツールループの Compaction
+  _Boundary:_ `ai-core/context/compaction.ts`, `ai-core/context/compaction.test.ts`, `ai-core/context/compaction-step.ts`, `ai-core/context/compaction-step.test.ts`, `specs/004-harness-evals-safety/plan.md`
+  _Depends:_ 10.3
+  _Requirements:_ 1.1, 1.2, 1.3, 1.9
+  _Traces:_ REQ-001, C2
+  _Done when:_ 古いターンの要約だけでは閾値を下回らないとき（古いターンがない場合を含む）、最新のユーザーの発言の本文と直近の `keepRecentExchanges` 件のやり取りを原文のまま残し、同じターンのそれより古いツールのやり取りを要約に置き換える。ツール呼び出しと結果、承認要求と応答の組を分断しない。同じターンで 2 回目に閾値を超えたときは、前の要約の内容を引き継ぐ。外部コンテンツを含めば要約を区切りで包む。要約する古いやり取りがなければ `skipped`。`createGuardedAgent` の 1 つの質問の run で、ツールを呼び続けて閾値を超えると Compaction が発火し、以後のモデル呼び出しに質問の本文と要約が届く。plan の C2 にこの規則を書く
+  _Prove:_ 同じターンの要約 → 今までの分割だけを使う; 質問の本文の保持 → 最新のユーザーの発言も要約に入れる; 組の保持 → やり取りの途中で切る; 前の要約の引き継ぎ → 2 回目の要約の入力から前の要約を落とす; 直近の保持 → `keepRecentExchanges` を無視して全部要約する
 
 ### Implementation Notes
 
@@ -457,7 +467,7 @@ _Traces:_ REQ-001, C4
   _Prove:_ リスク区分 → `writeNote` を `read-only` にする（区分の検査が落ちる）; scope の固定 → 入力に `scope` を受け付けて使う; 埋め込みの注入 → `recall` が問い合わせを埋め込まずに固定ベクトルで検索する; ゲート経由の実行 → テストが write のツールを `toTool` で直接呼ぶ（8.2 の印で `ConfigError` になる）
 - [ ] 11.5 (P) メモリ種別の設定からの組み立て
   _Boundary:_ `ai-core/context/memory/agent-memory.ts`, `ai-core/context/memory/agent-memory.test.ts`
-  _Depends:_ 11.4, 10.3
+  _Depends:_ 11.4, 10.3, 10.4
   _Requirements:_ 1.1, 1.4, 1.7
   _Traces:_ REQ-001, C4
   _Done when:_ `createAgentMemory({ scope, kinds, compaction? }, deps)` が、`short-term` で Compaction の `prepareStep` を、`state` でノートの 2 ツールを、`semantic` で `remember` / `recall` を返し、指定しない種別のツールを含めず、`semantic` に `db` か `embedding` がなければ、`state` に `db` がなければ `ConfigError` を投げる。Compaction 後もノートの内容が `readNotes` で読める（ノートはメッセージ配列の外にある）
@@ -675,7 +685,7 @@ _Traces:_ REQ-004, REQ-005, C12
 
 ## 16. ハーネス用のワークスペースサンドボックス
 
-_Boundary:_ `ai-core/ports/workspace-sandbox.ts`, `ai-core/ports/index.ts`, `ai-core/sandbox/docker/engine.ts`, `ai-core/sandbox/docker/engine.test.ts`, `ai-core/sandbox/docker/tar.ts`, `ai-core/sandbox/docker/tar.test.ts`, `ai-core/sandbox/fake-workspace.ts`, `ai-core/sandbox/fake-workspace.test.ts`, `docker/harness/Dockerfile`, `mise.toml`, `ai-core/sandbox/docker/workspace.ts`, `ai-core/sandbox/docker/workspace.test.ts`, `ai-core/sandbox/docker/workspace.container.test.ts`, `ai-core/sandbox/select-workspace.ts`, `ai-core/sandbox/select-workspace.test.ts`, `ai-core/sandbox/index.ts`, `ai-core/sandbox/index.test.ts`
+_Boundary:_ `ai-core/ports/workspace-sandbox.ts`, `ai-core/ports/index.ts`, `ai-core/sandbox/docker/engine.ts`, `ai-core/sandbox/docker/engine.test.ts`, `ai-core/sandbox/docker/tar.ts`, `ai-core/sandbox/docker/tar.test.ts`, `ai-core/sandbox/fake-workspace.ts`, `ai-core/sandbox/fake-workspace.test.ts`, `docker/harness/Dockerfile`, `mise.toml`, `ai-core/sandbox/docker/workspace.ts`, `ai-core/sandbox/docker/workspace.test.ts`, `ai-core/sandbox/docker/workspace.container.test.ts`, `ai-core/sandbox/select-workspace.ts`, `ai-core/sandbox/select-workspace.test.ts`, `ai-core/sandbox/index.ts`, `ai-core/sandbox/index.test.ts`, `ai-core/sandbox/e2b.ts`, `ai-core/sandbox/e2b.test.ts`, `ai-core/safety/external-content-declarations.test.ts`, `docs/modules/3-3-data-analysis-agent.md`, `docs/phases/phase-3.md`, `.sdd/steering/tech.md`
 _Depends:_ 1.3
 _Requirements:_ 2.10, 2.12, 2.13, 2.14
 _Traces:_ REQ-002, C13
@@ -722,6 +732,13 @@ _Traces:_ REQ-002, C13
   _Traces:_ REQ-002, C13
   _Done when:_ `selectWorkspaceSandbox({ reachable, imagePresent })` が両方そろえば `{ kind: "docker" }`、Docker に届かなければ Docker の起動を、イメージがなければ `mise run harness:build` を案内する `{ kind: "disabled", reason, guidance }` を返し（E2B だけでは有効にならない）、`sandbox/index.ts` が C13 の公開 API を出す
   _Prove:_ 両方そろえば有効 → `imagePresent` を見ない; Docker に届かない案内 → 案内を空にする; イメージがない案内 → 案内から `harness:build` を落とす; 公開 → `index.ts` から `createFakeWorkspaceSandbox` を外す（`index.test.ts` が落ちる）
+- [ ] 16.7 (P) E2B のサンドボックスの外向き通信の遮断
+  _Boundary:_ `ai-core/sandbox/e2b.ts`, `ai-core/sandbox/e2b.test.ts`, `ai-core/safety/external-content-declarations.test.ts`, `docs/modules/3-3-data-analysis-agent.md`, `docs/phases/phase-3.md`, `.sdd/steering/tech.md`
+  _Depends:_ 25.1
+  _Requirements:_ 4.7
+  _Traces:_ REQ-004, C8
+  _Done when:_ E2B の提供者がサンドボックスの作成時に常に `allowInternetAccess: false` を渡し、通信を許可する設定を持たない。`runPython` の説明「ネットワークへの接続はできない」が Docker と E2B の両方で成り立つ。3-3 の解説、フェーズ 3 の概要、`tech.md` の「E2B は既定で許可」「M4 で再検討する」の記述と、テスト名の参照、宣言の表のコメントを直す。E2B の実機では未確認であること（`E2B_API_KEY` がない）を解説に残す
+  _Prove:_ 通信の遮断 → `allowInternetAccess` を渡さない
 
 ### Implementation Notes
 
@@ -783,14 +800,14 @@ _Traces:_ REQ-002, C14
   _Prove:_ 入力は機能 ID だけ → 入力スキーマに `passes` を足して使う; 存在しない ID の拒否 → 存在の検査を外す; 合格済みの拒否 → `passes` の検査を外す; 2 件目の拒否 → セッションの件数の検査を外す; 検証の成功時だけ更新 → 検証を呼ばずに `true` にする; 失敗の内容を返す → 失敗時に空の結果を返す; コミット → コミットの `exec` を外す; コミットの失敗で `passes` を保つ → コミットの失敗で `passes` を戻す; 進捗の追記 → 完了の追記を外す; 検証の上限まで待つ → runtime の `toolTimeoutMs` を既定の 15 秒のままにする（15 秒を超えて成功する検証がツールの時間切れになる）; 時間切れの後は更新しない → `abortSignal` を確かめずに `passes` を更新する; ツールを空にする → 合図を出さない
 - [x] 17.7 (P) Initializer の run
   _Boundary:_ `ai-core/harness/prompts.ts`, `ai-core/harness/initializer.ts`, `ai-core/harness/initializer.test.ts`
-  _Depends:_ 17.2, 17.4, 17.5, 9.2
-  _Requirements:_ 2.1, 2.10
+  _Depends:_ 17.2, 17.3, 17.4, 17.5, 9.2
+  _Requirements:_ 2.1, 2.3, 2.10
   _Traces:_ REQ-002, C14
-  _Done when:_ `INITIALIZER_PROMPT` と `WORKER_PROMPT` が 3 区分のテンプレートで定義され、Initializer の 1 run（`mock` のシナリオと疑似ワークスペース）が要件記述から作業ディレクトリに `feature_list.json`、各 `tests/<id>.test.mjs`、`progress.md` を作り、ハーネスが機能リストを検証して全項目の `passes` を `false` にし、検証テストの正本を記録する。スキーマに合わない・検証テストが欠けるときは 1 回だけ再生成を求め、なお失敗なら `initializer-failed` を返す
-  _Prove:_ 3 つの成果物 → `progress.md` の存在を確かめない; 全項目 `false` → 強制をやめる; 正本の記録 → 検証テストの正本を記録しない（記録した正本の検査が落ちる）; 1 回だけ再生成 → 再生成を 0 回にする; 失敗の報告 → 2 回目の失敗でも成功を返す
+  _Done when:_ `INITIALIZER_PROMPT` と `WORKER_PROMPT` が 3 区分のテンプレートで定義され、Initializer の 1 run（`mock` のシナリオと疑似ワークスペース）が要件記述から作業ディレクトリに `feature_list.json`、各 `tests/<id>.test.mjs`、`progress.md` を作り、ハーネスが機能リストを検証して全項目の `passes` を `false` にし、検証テストの正本を記録する。受け入れる前に各検証テストをワークスペースで 1 回実行し、実装前に成功するテストを不備とする。スキーマに合わない・検証テストが欠ける・実装前に成功するときは 1 回だけ再生成を求め、なお失敗なら `initializer-failed` を返す
+  _Prove:_ 3 つの成果物 → `progress.md` の存在を確かめない; 全項目 `false` → 強制をやめる; 正本の記録 → 検証テストの正本を記録しない（記録した正本の検査が落ちる）; 1 回だけ再生成 → 再生成を 0 回にする; 失敗の報告 → 2 回目の失敗でも成功を返す; 実装前に成功するテストの拒否 → テストの実行結果を見ずに受け入れる
 - [ ] 17.8 (P) Worker のセッション
   _Boundary:_ `ai-core/harness/worker.ts`, `ai-core/harness/worker.test.ts`
-  _Depends:_ 17.6, 17.7
+  _Depends:_ 17.6, 17.7, 17.11
   _Requirements:_ 2.2, 2.3, 2.6
   _Traces:_ REQ-002, C14
   _Done when:_ Worker のセッションが、最初にコンテナ内で `passes` が `true` の全機能の検証を実行し、失敗した機能を `false` に戻して進捗ログに退行として記録し、その後に機能リスト・進捗ログ・`git log` をプロンプトに読み込ませ、`passes` が `false` の機能を 1 つだけ選ばせてガード付きエージェントで作業させ、セッションの後に写しを正本と比べて違えば戻して改ざんとして記録する。ツール集合は 17.6 のハーネス用の runtime で組み立てる。セッションは承認ゲートを非対話（`interactive: false`）で結合し、taint しないので write のツールは承認なしで動き、destructive は自動拒否される
@@ -809,6 +826,13 @@ _Traces:_ REQ-002, C14
   _Traces:_ REQ-002, C14
   _Done when:_ `runHarness` が、実行環境が使えなければコンテナを作らずに案内付きの `sandbox-unavailable` を返し、使えればコンテナ内の作業ディレクトリをプラットフォームとは別の git リポジトリとして初期化し、Initializer の後に `passes` が `false` の項目が残る間 `maxSessions` まで Worker のセッションを繰り返し、全項目が `true` になったら `all-passed`、上限で `max-sessions` を返し、`HarnessReport` に完了・未完了の機能数とセッション数、自動拒否のツール名と件数（`autoDenied`。引数は載せない）を載せる。終了時にコンテナ内で `git bundle create` した 1 ファイルを `exportFile` で取り出してエクスポート先へ書き、ホストへの書き込みはその 1 か所だけ。中断（`signal`）では実行中の呼び出しとコンテナへ中断を伝え、コンテナを破棄し、エクスポートせずに `aborted` を返す。各セッションを `withSpan` で包む。`harness:run` の引数の Zod スキーマ `harnessRunArgsSchema`（`requirements`、`export`、`maxSessions` は正の整数）を定義する（`scripts/` からは `zod` を解決できない。22.2 が使う）。`index.ts` が C14 の公開 API とこのスキーマを出す。疑似ワークスペースで 2.2〜2.8 の制御が検査できる
   _Prove:_ 実行環境がなければ起動しない → 判定が `disabled` でもコンテナを作る; 別の git リポジトリ → `git init` を外す（コミットが失敗する）; 残る間繰り返す → 全項目が `true` でもセッションを続ける; 最大セッション数 → 上限の比較を `>` にする（1 回多く回る）; 完了・未完了の報告 → `remaining` を数えない; 自動拒否の件数 → `autoDenied` を空にする; 書き出しは終了時の 1 ファイル → セッションごとに書き出す（書き込みが 2 回以上になる）; 中断でエクスポートしない → 中断でも書き出す; 中断で破棄 → 中断で `close` を呼ばない; セッションのスパン → `withSpan` を外す; 引数の範囲 → `maxSessions` に 0 を許す; 公開 → `index.ts` から `runHarness` を外す（`index.test.ts` が落ちる）
+- [x] 17.11 (P) 検証テストの書き戻しを絶対パスにする
+  _Boundary:_ `ai-core/harness/verification-scripts.ts`, `ai-core/harness/verification-scripts.test.ts`
+  _Depends:_ 17.2, 16.5
+  _Requirements:_ 2.3, 2.6
+  _Traces:_ REQ-002, C14
+  _Done when:_ 正本の書き戻しが `/work/` で始まる絶対パスでワークスペースを読み書きし、相対パスを拒否するワークスペース（Docker と同じ規則）でも `restoreBeforeVerify` と `restoreAll` が成功する。結果の `path` は機能リストの `verify` と同じ相対パスのまま
+  _Prove:_ 絶対パスで読む → `readFile` に相対パスを渡す; 絶対パスで書く → `writeFile` に相対パスを渡す
 
 ### Implementation Notes
 
@@ -819,6 +843,8 @@ _Traces:_ REQ-002, C14
 - 17.2: 正本はメモリだけに置き、バイトを返す手段はない。`restoreBeforeVerify` は読んでから必ず書き戻し、読めない・書けない場合は改ざんとして扱う。書き戻しの失敗は `VerificationScriptError`。17.7 が登録し、17.3 と 17.8 が使う。`restoreAll`（セッション開始時の退行検証用）を足した。
 - 17.6: 同じステップ内の 2 つの呼び出しが両方検証しないよう、最初の `await` の前に枠を取る。検証の失敗はセッションの 1 件を消費しない。検証前の復元で見つけた改ざんは `markFeaturePassing` が進捗ログに記録する。
 - 17.7: モデルとワークスペースのエラー、中断は reject し、成果物の不備だけを再生成の対象にする。上限は機能 50 件、成果物 64 KiB、要件 20,000 文字。Docker のワークスペースは `/work/` で始まる絶対パスだけを受け付け、疑似ワークスペースは相対パスも受け付ける。
+- 17.7: 実装前に成功する検証テストを見つけるため、受け入れる前に全テストを 1 回ずつ実行する。時間切れは成功ではないので受け入れる。import に失敗して落ちるだけの、assert のないテストは見つけられない。
+- 17.11: ワークスペースのスタブは、Docker と同じく `/work/` 以外のパスを拒否する形にする。疑似ワークスペースだけのテストでは相対パスの誤りを見つけられない。
 
 ---
 
