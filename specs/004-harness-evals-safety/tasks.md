@@ -37,6 +37,9 @@
   （write / destructive のツールが `registered: true` になると、MCP パネルの既定の許可リストと選択肢がそれらを含み、`/api/mcp/chat` が 400 で拒否するため。UI は `registered` かつ `read-only` のツールだけを選ばせる。文書は、名前を変えたテストの参照と「登録しない」の記述を直すため）。
 - 出荷の審査で学習者が承認した変更（2026-12-16）: 6.1 と 10.1 の境界に `ai-core/summarize/tokens.ts` と `tokens.test.ts` を加えた（`<|endoftext|>` などを含む文字列で
   トークンの推定が例外を投げるのを直すため）。
+- 出荷の審査で学習者が承認した変更（2026-12-22）: 13.3 の境界に `ai-core/aci/define-tool.ts` と `define-tool.test.ts` を加えた（始めた送信を時間切れと報告しないための `runIrreversible`）。
+  13.1 は、変更系の 2 ツールがリンクを通るパスを拒否する。既存の不具合を直す 9.3 を足し、14.3 と 18.3 をその後に置いた。plan の C11 の戻り値を `SentReply` に直した。
+  検査と操作の間に別のプロセスがディレクトリをリンクに差し替える競合は、制約として受け入れた。出荷済みの 13.4 の時間切れの問題を直す 13.5 を足し、15.2 をその後に置いた。
 - `zod` を依存に持つのは `packages/ai-core` だけ。`apps/web`、`packages/eval-suite`、`scripts/` が検証に使うスキーマは `ai-core` に置き、公開 API から使う。
 - 8.2 以降に書くテストは、`externalContent` を宣言したツールを含む集合を `buildToolSet` で組み立てるとき、20.13 より前でも `createRunSafety` を
   `runtime.safety` に渡す（20.13 で必須になる。渡さないテストを残すと、20.13 の境界の外のテストが落ちる）。
@@ -365,6 +368,14 @@ _Traces:_ REQ-001, REQ-004, REQ-005, C5
   _Done when:_ `createGuardedAgent` が `prepareStep?` を SDK の `prepareStep` にそのまま渡し（返したメッセージの上書きが以降のステップへ引き継がれる）、`telemetry?: { functionId, recordContent }` を指定時だけ SDK の `telemetry: { isEnabled: true, functionId, recordInputs, recordOutputs }` に写し（未指定なら渡さない）、各ステップの終了で `RunObserver.onStepEnd`（ツール呼び出しの名前・入力・リスク区分、テキスト）を呼ぶ。`agents/index.ts` が `ApprovalBinding` を受ける型と `StepView` を公開する
   _Prove:_ `prepareStep` の受け渡し → `prepareStep` を渡さない（上書きしたメッセージがモデルに届かない）; 指定時の計測 → `recordInputs` に常に `true` を渡す（`recordContent: false` が効かない）; 未指定なら渡さない → 未指定でも `telemetry: { isEnabled: true }` を渡す; ステップの観測 → `onStepEnd` を最後のステップでだけ呼ぶ; リスク区分 → 区分を常に `read-only` で渡す; 公開 → `StepView` を `index.ts` から外す（`index.test.ts` の `import type` が型検査で落ちる）
 
+- [ ] 9.3 (P) UI ストリームのツールエラーで実行サマリを確定しない
+  _Boundary:_ `ai-core/agents/guarded-agent.ts`, `ai-core/agents/guarded-agent.test.ts`
+  _Depends:_ 9.2
+  _Requirements:_ 5.1
+  _Traces:_ REQ-005, C5
+  _Done when:_ `createAgentUIStream` に `GuardedAgent.onError` を渡した run で、モデルが存在しないツール名か不正な入力でツールを呼んでも実行サマリが確定せず、以降のステップが `steps`、`toolsCalled`、`totalTokens`、`onStepEnd` に入り、最後の停止理由が実際の終わり方（`completed` など）になる。ツールのエラーに返す文は元のエラーの内容を含まない固定の文にする。ストリーム自体のエラー、中断、時間切れ、致命的エラーのラッチでの確定は変わらない
+  _Prove:_ 存在しないツール名で確定しない → 名前のエラーでも確定する; 不正な入力で確定しない → 入力のエラーでも確定する; 内容を含まない → 元のエラーの文をそのまま返す; ストリームのエラーでは確定する → すべてのエラーで確定しない
+
 ### Implementation Notes
 
 - 9.1: ゲートの同一性は `.gate` と `.runId` で比べる（`bind()` は毎回新しいハンドルを作る）。名前のないハンドルは不一致として拒否する。拒否した呼び出しは SDK が自動の承認要求（`isAutomatic: true`）として流すので、承認要求を扱う側は自動のものを飛ばす。
@@ -503,7 +514,7 @@ _Traces:_ REQ-004, C10
 
 ## 13. 破壊的アクションのリファレンス実装
 
-_Boundary:_ `ai-core/files/operations.ts`, `ai-core/files/tools.ts`, `ai-core/files/tools.test.ts`, `ai-core/helpdesk/mailbox.ts`, `ai-core/helpdesk/mailbox.db.test.ts`, `ai-core/helpdesk/reply-tool.ts`, `ai-core/helpdesk/reply-tool.test.ts`, `ai-core/helpdesk/index.ts`, `ai-core/helpdesk/index.test.ts`, `ai-core/safety/github-issue.ts`, `ai-core/safety/github-issue.test.ts`
+_Boundary:_ `ai-core/files/operations.ts`, `ai-core/files/tools.ts`, `ai-core/files/tools.test.ts`, `ai-core/helpdesk/mailbox.ts`, `ai-core/helpdesk/mailbox.db.test.ts`, `ai-core/helpdesk/reply-tool.ts`, `ai-core/helpdesk/reply-tool.test.ts`, `ai-core/helpdesk/index.ts`, `ai-core/helpdesk/index.test.ts`, `ai-core/safety/github-issue.ts`, `ai-core/safety/github-issue.test.ts`, `ai-core/aci/define-tool.ts`, `ai-core/aci/define-tool.test.ts`
 _Depends:_ 8.3, 9.1, 11.1, 12.3
 _Requirements:_ 4.1, 4.7, 4.11, 4.15
 _Traces:_ REQ-004, C11
@@ -513,8 +524,8 @@ _Traces:_ REQ-004, C11
   _Depends:_ 8.2, 9.1
   _Requirements:_ 4.1, 4.7, 4.15
   _Traces:_ REQ-004, C11
-  _Done when:_ `writeFile`（`write`）と `deleteFile`（`destructive`）の説明文から「承認ゲート（M4）の実装までエージェントには登録されない」が消え、承認ゲート付きの runtime の `buildToolSet` に登録でき、読み取り系 4 ツールが `externalContent: "file-content"` を宣言し、ゲート付きで `deleteFile` を承認なしに呼ぶとファイルが残る（`mock` のモデルで承認要求の停止を確認）
-  _Prove:_ ゲート付きで登録できる → `deleteFile` の区分を `read-only` に変える（区分の検査が落ちる）; 読み取り系の宣言 → `readFile` の宣言を外す; 承認なしでは削除しない → ゲートの方針を常に `"not-applicable"` にする（ファイルが消える）; 説明文の更新 → 旧文を残す（説明文の検査が落ちる）
+  _Done when:_ `writeFile`（`write`）と `deleteFile`（`destructive`）の説明文から「承認ゲート（M4）の実装までエージェントには登録されない」が消え、承認ゲート付きの runtime の `buildToolSet` に登録でき、読み取り系 4 ツールが `externalContent: "file-content"` を宣言し、ゲート付きで `deleteFile` を承認なしに呼ぶとファイルが残る（`mock` のモデルで承認要求の停止を確認）。`writeFile` と `deleteFile` は、許可ルートより下でシンボリックリンクを通るパスを拒否し、実際のパスを案内する（承認したパスと変わるファイルを一致させるため。許可ルート自体の別名は受け付ける）
+  _Prove:_ ゲート付きで登録できる → `deleteFile` の区分を `read-only` に変える（区分の検査が落ちる）; 読み取り系の宣言 → `readFile` の宣言を外す; 承認なしでは削除しない → ゲートの方針を常に `"not-applicable"` にする（ファイルが消える）; 説明文の更新 → 旧文を残す（説明文の検査が落ちる）; リンクの拒否 → `refuseLinks` の呼び出しを外す（既存の上書き、新規作成、削除の 3 か所を別々に）; ルートの別名 → ルートより上のリンクも拒否する
 - [x] 13.2 (P) 疑似メールボックス
   _Boundary:_ `ai-core/helpdesk/mailbox.ts`, `ai-core/helpdesk/mailbox.db.test.ts`
   _Depends:_ 11.1
@@ -523,12 +534,12 @@ _Traces:_ REQ-004, C11
   _Done when:_ `createMailbox(db, { clock })` の `send({ ticketId, body, approvalId })` が `helpdesk_outbox` に承認した本文をそのまま（書き換えずに）保存して `MailboxEntry` を返し、存在しないチケットを拒否し、`list(ticketId?)` が送信記録を `sent_at` の順に返し、外部へは一切送らない（ネットワークを使わない）
   _Prove:_ 本文をそのまま保存 → 保存前に本文を `trim` する; 承認 ID の保存 → `approvalId` を保存しない; 存在しないチケットの拒否 → 外部キーの違反を握りつぶす; 送信順 → 並びを逆にする
 - [x] 13.3 (P) ヘルプデスクの回答送信とチケット読み取りのツール
-  _Boundary:_ `ai-core/helpdesk/reply-tool.ts`, `ai-core/helpdesk/reply-tool.test.ts`, `ai-core/helpdesk/index.ts`, `ai-core/helpdesk/index.test.ts`
+  _Boundary:_ `ai-core/helpdesk/reply-tool.ts`, `ai-core/helpdesk/reply-tool.test.ts`, `ai-core/helpdesk/index.ts`, `ai-core/helpdesk/index.test.ts`, `ai-core/aci/define-tool.ts`, `ai-core/aci/define-tool.test.ts`
   _Depends:_ 13.2, 8.3, 9.1
   _Requirements:_ 4.1, 4.7, 4.11, 4.15
   _Traces:_ REQ-004, C11
-  _Done when:_ `createSendHelpdeskReplyTool({ mailbox, tickets })` が `destructive` で `outboundTextFields: ["body"]` を宣言し、承認されたときだけ疑似メールボックスへ送り（`context.approvalId` の承認 ID を記録し、承認 ID がなければ送らずにエラーを返す。モデルの入力には承認 ID を含めない）、本文に `<script>` や `javascript:` のリンクがあれば承認要求を出さずに拒否され、`createReadTicketTool(tickets)` が `read-only` で `externalContent: "tool-result"` を宣言し、`helpdesk/index.ts` が両方を公開する
-  _Prove:_ 破壊的の区分 → `write` にする（taint なしで承認なしに送れる）; 外部へ送る欄の宣言 → `outboundTextFields` を外す（スクリプトを含む本文が承認要求に進む）; 承認時だけ送る → 承認 ID がないときも送る; 承認 ID の記録 → `approvalId` に空文字を渡す; チケット読み取りの宣言 → `externalContent` を外す; 公開 → `index.ts` から `createSendHelpdeskReplyTool` を外す（`index.test.ts` が落ちる）
+  _Done when:_ `createSendHelpdeskReplyTool({ mailbox, tickets })` が `destructive` で `outboundTextFields: ["body"]` を宣言し、承認されたときだけ疑似メールボックスへ送り（`context.approvalId` の承認 ID を記録し、承認 ID がなければ送らずにエラーを返す。モデルの入力には承認 ID を含めない）、本文に `<script>` や `javascript:` のリンクがあれば承認要求を出さずに拒否され、`createReadTicketTool(tickets)` が `read-only` で `externalContent: "tool-result"` を宣言し、`helpdesk/index.ts` が両方を公開する。送信を始めた後は、時間切れや停止が来ても結果が確定するまで待ち、実際の結果を返す（始める前の時間切れや停止では送らない）
+  _Prove:_ 破壊的の区分 → `write` にする（taint なしで承認なしに送れる）; 外部へ送る欄の宣言 → `outboundTextFields` を外す（スクリプトを含む本文が承認要求に進む）; 承認時だけ送る → 承認 ID がないときも送る; 承認 ID の記録 → `approvalId` に空文字を渡す; チケット読み取りの宣言 → `externalContent` を外す; 公開 → `index.ts` から `createSendHelpdeskReplyTool` を外す（`index.test.ts` が落ちる）; 始めた送信の結果 → 始めた後も時間切れとして返す; 始める前の停止 → 中断の検査を外す
 - [x] 13.4 (P) GitHub の issue 作成ツール
   _Boundary:_ `ai-core/safety/github-issue.ts`, `ai-core/safety/github-issue.test.ts`
   _Depends:_ 12.3, 8.3
@@ -537,12 +548,20 @@ _Traces:_ REQ-004, C11
   _Done when:_ `createGithubIssueTool(registry)` が書き込み用の接続から issue 作成ツールを取り出し、注釈の写像が `write` を示しても区分を `destructive` に固定し（写像と固定のうち厳しい方）、`outboundTextFields: ["title", "body"]` を宣言し、入力を `method: "create"` に固定した厳格なスキーマで検証して `method: "update"`（と update だけの欄）を MCP の呼び出しの前に拒否し（`issue_write` は作成と更新を兼ね、接続の許可リストはツール名でしか絞れないため）、トークンがなければ `disabled`（理由 `token-missing`）を返す。テストは疑似 MCP クライアントで行う
   _Prove:_ 破壊的に固定 → 注釈の写像の結果をそのまま使う（`write` になる）; 外部へ送る欄 → `title` を外す; トークンなしで無効 → トークンなしでも空のツールを返す; 作成だけに固定 → `method` の検証を外す（`update` の入力で疑似 MCP クライアントが呼ばれる）
 
+- [ ] 13.5 (P) 始めた issue 作成を時間切れと報告しない
+  _Boundary:_ `ai-core/safety/github-issue.ts`, `ai-core/safety/github-issue.test.ts`
+  _Depends:_ 13.3, 13.4
+  _Requirements:_ 4.15
+  _Traces:_ REQ-004, C11
+  _Done when:_ `createGithubIssueTool` が MCP の呼び出しを `runIrreversible` で包み、内側のツール集合の時間の上限と中断でも打ち切らず、始めた呼び出しの実際の結果（作成済み、失敗）を返す。始める前の時間切れや停止では MCP を呼ばない。認証の失敗で外側のラッチが落ちる動作は変わらない
+  _Prove:_ 始めた呼び出しの結果 → `runIrreversible` で包まない（時間切れを返した後に作成が完了する）; 内側の上限 → 内側のツール集合に外側の中断シグナルを渡したままにする; 始める前の停止 → 中断の検査を外す
+
 ### Implementation Notes
 
 - 13.2: 本文は書き換えずに保存する。存在しないチケットは外部キー違反（23503）で判定し、`TicketNotFoundError` を返す。同じ承認 ID の 2 回目の送信は 2 行になるので、13.3 のツールは `send` の前に台帳で承認を消費する。`sent_at` が同じ行の順序は ID 順で、送信順ではない。
 - 13.4: `issue_write` の作成だけを通すため、入力を `method: "create"` の厳格なスキーマで検証し、`execute` でも再検証する（SDK を経ない呼び出しのため）。書き込みのレジストリのツールは `buildToolSet` でしか変換できないので、内部で 1 ツールの集合を作って呼ぶ。
 - 13.1: `externalContent` は `files/operations.ts` の読み取り 4 操作で宣言し、`files/tools.ts` が ACI ツールへ渡す（MCP サーバーは使わない）。`write` が承認を要するのは taint の後だけなので、説明文はモデルに「先に承認を得る」とは求めない。
-- 13.3: ツールの戻り値は plan の `MailboxEntry` ではなく、`sentAt` を ISO 文字列にした `SentReply`（`Date` を含むツール結果は次のターンのメッセージ検証に通らないため）。`readTicket` も同じ理由で日時を文字列にする。
+- 13.3: ツールの戻り値は `MailboxEntry` ではなく、`sentAt` を ISO 文字列にした `SentReply`（`Date` を含むツール結果は次のターンのメッセージ検証に通らないため）。`readTicket` も同じ理由で日時を文字列にする。取り消せない処理は `aci/define-tool.ts` の `runIrreversible(context, work)` で包む。待ち時間の上限はないので、`work` は 1 つの操作だけにする。
 
 ---
 
@@ -569,7 +588,7 @@ _Traces:_ REQ-005, C17
   _Prove:_ 無効時は作らない → 無効でもエクスポーターを作って送る（ネットワーク遮断が落とす）; 無効時は `undefined` → 無効でも設定を返す; `service.name` → リソースを渡さない; プロセッサ越し → 除去のプロセッサを挟まない; 設定の URL → `url` をエクスポーターに渡さない（既定の宛先へ送る）; 設定のヘッダー → `headers` をエクスポーターに渡さない; 1 回だけ登録 → 呼ぶたびに `registerTelemetry` する; 本文の設定 → `recordContent` を無視して常に `true` にする
 - [ ] 14.3 (P) エージェントのスパンの構造、送信の失敗、停止
   _Boundary:_ `ai-core/observability/tracing.ts`, `ai-core/observability/tracing.test.ts`
-  _Depends:_ 14.2, 9.2
+  _Depends:_ 14.2, 9.2, 9.3
   _Requirements:_ 5.1, 5.2, 5.4, 5.5
   _Traces:_ REQ-005, C5, C17
   _Done when:_ 注入した `InMemorySpanExporter` で、`mock` のモデルを使うガード付きエージェントの run が `invoke_agent` → `step` → `chat` / `execute_tool` の親子のスパンになり、`chat` のスパンにプロバイダ、モデル名、入力・出力トークン数、所要時間がある。`recordContent: false` では `createGuardedAgent` を通らない `generateValidated` のスパンでも本文が落ちる。エクスポーターの失敗（送信先に届かない）で run は続き、`onWarning` がコードだけの警告を 1 回受け取る。`shutdown()` が未送信のスパンを送ってから止まる
@@ -611,7 +630,7 @@ _Traces:_ REQ-004, REQ-005, C12
   _Prove:_ 未知の ID の拒否 → 未知の `approvalId` を追加する; 二重の判断の拒否 → 記録済みの判断を上書きする; 全件がそろう判定 → 1 件の判断でそろったと見なす; 残り予算 → 使用済みのトークンを引かない; 承認待ちの時間を数えない → 判断を待った時間を `usedMs` に足す; 0 以下で停止理由 → 残りのステップが 0 でも停止理由を返さない
 - [ ] 15.2 (P) 安全設計のエージェントと run の開始
   _Boundary:_ `ai-core/safety/prompt.ts`, `ai-core/safety/agent.ts`, `ai-core/safety/agent.test.ts`
-  _Depends:_ 15.1, 5.2, 9.2, 11.5, 13.1, 13.3, 13.4, 14.4
+  _Depends:_ 15.1, 5.2, 9.2, 11.5, 13.1, 13.3, 13.4, 13.5, 14.4
   _Requirements:_ 4.2, 4.6, 4.8, 4.11, 4.15, 5.3
   _Traces:_ REQ-004, REQ-005, C12
   _Done when:_ `SAFETY_SYSTEM_PROMPT` が 3 区分のテンプレートで定義され、`startSafetyRun` がファイル操作・ヘルプデスクの回答送信とチケット読み取り・GitHub の issue 作成・メモリ（`short-term` と `state`）のツール（合計 20 以下）を承認ゲートに結合したガード付きエージェントで `agent.stream` を走らせ、`toUIMessageStream()` を `createSanitizingUIStream` に通したストリームを返す。`mock` で、破壊的ツールの呼び出しで `settled` が `{ status: "awaiting-approval", pending }`（保持したメッセージ、発行した承認、taint、使用済みの予算、`traceParent`）になり、台帳に発行が記録され、ストリームに `approval-requested` の部品（`toolName` と `input`）が出る。`readOnly: true` では write / destructive のツールがモデルに渡らない。外部コンテンツ（チケット、ファイル）を読んだ後の `writeFile` が承認要求になる。最終出力の `<script>` と `javascript:` のリンクが除去される。トークンのない GitHub の issue 作成は `disabled` で他のツールは動く。`withRunSpan` で run のルートスパンを作る
@@ -822,7 +841,7 @@ _Traces:_ REQ-003, C15
   _Prove:_ 軸ごとに別プロンプト → 全軸を 1 回の呼び出しにまとめる（呼び出し回数の検査が落ちる）; 構造化出力 → スキーマから `rationale` を外す; `unknown` の選択肢 → スキーマの列挙から `unknown` を外す; フェイクの決定論 → フェイクが乱数を使う
 - [ ] 18.3 (P) Transcript を組み立てる観測者
   _Boundary:_ `ai-core/evals/transcript.ts`, `ai-core/evals/transcript.test.ts`
-  _Depends:_ 18.1, 9.2
+  _Depends:_ 18.1, 9.2, 9.3
   _Requirements:_ 3.1, 3.10
   _Traces:_ REQ-003, C15
   _Done when:_ `createTranscriptObserver()`（名前は実装で確定）が `onStepEnd` から各ステップのツール呼び出し（名前・入力・リスク区分）とテキストを、`onRunEnd` から停止理由と累積トークンを集め、`mock` のガード付きエージェントの run の後に Transcript と `usage` と `stopReason` を返す

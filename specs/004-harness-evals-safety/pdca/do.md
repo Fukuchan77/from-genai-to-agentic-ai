@@ -2,6 +2,33 @@
 
 ## 実装ログ
 
+### 2026-12-22 第 7 波の再出荷の判定: **GO**（3 タスク: 9.2、13.1、13.3）
+
+- 検証: `mise run gate` が緑（root 484 件、ai-core 5980 件・skipped 4、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 247 件）。`spec-refs.sh --base afe4046` の違反なし。境界は広げた後のものに収まっている。gate は Codex と同時に走らせた 2 回、触っていない `safety/sanitize.test.ts` の時間の比の検査（10 倍の入力で 9 倍までの時間を期待）だけで落ち、単独では 2 回とも緑だった。
+- 修正: `dd0b716`（リンクの拒否と書く前の照合）、`packages/ai-core/src/`（`runIrreversible`）。
+- 追跡表: 1.1、4.1、4.3、4.7、4.11、4.15、5.1 の Test と Commit を記入した。
+- 再審査は 2 回（`-ship-w7-fix-codex.md`、`-ship-w7-fix-r2-codex.md`）。最後の判定は REJECT で、残る HIGH は差し替えの競合だけ。学習者が制約として受け入れた: `writeFile` の新規作成は差し替え先に空のファイルを残し、`deleteFile` は差し替え先の同名のファイルを消すことがある。plan の C11 とコードのコメントに書いた。
+- 審査で見つかった 13.4 の同じ種類の問題（作成中の時間切れ）は、学習者の判断で新しいタスク 13.5 にし、15.2 の前に置いた。
+
+### 2026-12-22 第 7 波の審査の指摘の修正（13.1、13.3）
+
+- 方針は学習者が承認した。13.3 の境界に `aci/define-tool.ts` とそのテストを加えた。MEDIUM は新しいタスク 9.3 にし、14.3 と 18.3 の前に置いた。plan の C11 の戻り値を `SentReply` に直した。
+- 13.1: `writeFile` と `deleteFile` が、許可ルートより下でリンクを通るパスを拒否し、実際のパスを案内する。ファイル、途中のディレクトリ、ルートへ戻るリンク、リンク先での新規作成を拒否し、ルート自体の別名は受け付ける。MCP のファイルサーバーも同じ操作を使うので同じ扱いになる。RED: 4 件失敗。PROVE: 検査の呼び出しを外す（上書き → 3 件失敗、新規作成 → 1 件失敗、削除 → 3 件失敗）; ルートより上のリンクも拒否 → 1 件失敗。
+- 13.3: `runIrreversible(context, work)` を足し、送信を包んだ。始める前に止まっていれば送らず、始めた後は時間切れや停止でも結果を待って返す。RED: 6 件失敗。PROVE: 始めた後も時間切れにする → 6 件失敗; 始める前の中断の検査を外す → 4 件失敗; 送信を `runIrreversible` で包まない → 5 件失敗。
+- 1 回目の再審査（`.sdd/reviews/004-harness-evals-safety-ship-w7-fix-codex.md`）の指摘: リンクの検査と変更の間にディレクトリを差し替えられる。再現したので、`writeFile` は開いたファイルを検査済みのパスと照合してから中身を変える（`harness/export.ts` と同じ形）。RED: 2 件失敗。PROVE: 照合を外す → 2 件失敗; `truncate` を外す → 2 件失敗。
+- 残る制約: `deleteFile` には同じ手段が Node になく、検査と `unlink` の間に別のプロセスがディレクトリをリンクに差し替えると気付かない（ファイルのツールはリンクの作成もディレクトリの移動もできない）。
+- 残る制約: 始めた送信が終わらないと、ツールの呼び出しも終わらない（実行サマリは run の時間の上限で確定する）。GitHub の issue 作成（13.4）は `runIrreversible` を使っておらず、作成中の時間切れでは同じずれが起こりうる。
+
+### 2026-12-22 第 7 波の出荷の判定: **NO-GO**（3 タスク: 9.2、13.1、13.3）
+
+- 検証: `mise run gate` は緑（root 484 件、ai-core 5962 件・skipped 4、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 247 件）。`spec-refs.sh --base afe4046` の違反なし。境界の違反なし。
+- 審査（Codex、`.sdd/reviews/004-harness-evals-safety-ship-w7-codex.md`）: REQUEST_CHANGES。指摘は一時的なテストで再現した（テストは削除済み）。
+  - HIGH（13.1、`files/operations.ts`）: 成立。`alias.txt -> actual.txt` の symlink に `writeFile` と `deleteFile` を呼ぶと、承認画面に出る引数は `alias.txt` のまま、`actual.txt` が上書き・削除される。
+  - HIGH（13.3、`helpdesk/reply-tool.ts`）: 成立。`mailbox.send` の開始後に時間切れになると、ツールは `timeout`（「入力を小さくして再試行するか…」）を返し、その後で送信の記録が 1 行できる。
+  - MEDIUM（9.2、`agents/guarded-agent.ts`）: 成立。以前からの不具合。UI ストリームで存在しないツール名を 1 回呼ぶと、モデルは 2 回呼ばれるのに `steps: 0`、`stopReason: "error"`、`onStepEnd` は 0 回。
+  - LOW（plan の C11 の戻り値の型が `MailboxEntry` のまま）: 成立。
+- 13.1 と 13.3 を未完了に戻した。コードは統合済みのまま残し、修正の方針は学習者の判断を待つ。9.2 に HIGH はなく完了のままにするが、出荷は済んでいない。追跡表は出荷のときに記入する。
+
 ### 2026-12-22 第 7 波の実装: **完了**（`/sdd-autopilot` の wave、9.2・13.1・13.3 の 3 タスク）
 
 - 境界: 3 タスクとも `tasks.md` の `_Boundary:_` に収まっている（枝ごとの変更ファイルを確認）。

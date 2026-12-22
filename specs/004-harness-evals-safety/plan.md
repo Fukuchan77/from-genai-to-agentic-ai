@@ -201,9 +201,9 @@ flowchart TD
 
 - **Responsibility**: 承認ゲートの対象になる 3 種の破壊的アクション（ファイル削除、GitHub の issue 作成、ヘルプデスクの回答送信）をツールとして提供する。
 - **Public interface**:
-  - `createFileTools(options)` の `deleteFile`（`destructive`）と `writeFile`（`write`）を、承認ゲート付きのエージェントに登録可能にする（説明文の「M4 まで登録されない」を削る）。読み取り系 4 ツールに `externalContent: "file-content"` を宣言する。
+  - `createFileTools(options)` の `deleteFile`（`destructive`）と `writeFile`（`write`）を、承認ゲート付きのエージェントに登録可能にする（説明文の「M4 まで登録されない」を削る）。読み取り系 4 ツールに `externalContent: "file-content"` を宣言する。変更系の 2 ツールは、許可ルートより下でシンボリックリンクを通るパスを拒否する（承認画面のパスと変わるファイルを一致させる）。制約: Node には開いたディレクトリを基準にした作成と削除がないため、検査と操作の間に別のローカルプロセスがディレクトリをリンクに差し替えると、新規作成は差し替え先に空のファイルを残し、削除は差し替え先の同名のファイルを消すことがある。
   - `createMailbox(db, { clock }): Mailbox`（`send({ ticketId, body, approvalId }): Promise<MailboxEntry>`、`list(ticketId?)`）。疑似メールボックスは `helpdesk_outbox` 表で、外部へは送らない。
-  - `createSendHelpdeskReplyTool(deps: { mailbox: Mailbox; tickets: TicketStore }): AciTool<{ ticketId: string; body: string }, MailboxEntry>`（`destructive`）、`createReadTicketTool(tickets)`（`read-only`、`externalContent: "tool-result"`）
+  - `createSendHelpdeskReplyTool(deps: { mailbox: Mailbox; tickets: TicketStore }): AciTool<{ ticketId: string; body: string }, SentReply>`（`destructive`。`SentReply` は `sentAt` を ISO 8601 の文字列にした `MailboxEntry`。ツール結果は会話の一部になり、JSON の値しか持てないため。送信は `aci/define-tool.ts` の `runIrreversible` で包み、始めた送信を時間切れと報告しない）、`createReadTicketTool(tickets)`（`read-only`、`externalContent: "tool-result"`）
   - `createGithubIssueTool(registry)`: C10 の書き込み接続から issue 作成ツールを取り出し、リスク区分を `destructive` に固定する（注釈の写像と固定のうち厳しい方。注釈が `write` を示しても承認を要する）。トークンがなければ `disabled`
 - **Owns**: 疑似メールボックスの表と送信記録、3 種のツールの定義。
 - **Does NOT own**: 承認（C7）。ヘルプデスクの既存の Plan-and-Execute（`runHelpdesk`）は変えない（回答送信は安全設計の run から行う）。
