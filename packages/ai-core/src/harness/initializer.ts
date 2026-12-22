@@ -18,6 +18,7 @@ import { CanonicalFeatureList, type FeatureList, parseFeatureList } from "./feat
 import { HARNESS_ARTIFACT_MAX_BYTES, HARNESS_MAX_FEATURES, INITIALIZER_PROMPT } from "./prompts";
 import { createHarnessTools, HARNESS_DEFAULT_COMMAND_TIMEOUT_MS } from "./tools";
 import { CanonicalVerificationScripts, verificationScriptPath } from "./verification-scripts";
+import { verifyFeature } from "./verify";
 
 // One Initializer run and the host's check of what it left behind. Everything in the workspace was
 // written by a model or by code it ran, so nothing is taken over before it has been validated.
@@ -49,7 +50,9 @@ export type InitializerProblem =
 				| "empty"
 				| "too-large"
 				| "not-json"
-				| "too-many-features";
+				| "too-many-features"
+				/** The test succeeds although nothing is implemented, so it can prove nothing. */
+				| "passes-unimplemented";
 	  }
 	| {
 			readonly file: string;
@@ -82,6 +85,8 @@ export interface RunInitializerParams {
 	readonly model: LanguageModel;
 	/** The limits of each agent run. */
 	readonly limits: LoopLimits;
+	/** The time limit of one verification test. */
+	readonly verifyTimeoutMs: number;
 	/** Bound non-interactively, so anything that would need the learner is denied. */
 	readonly gate: ApprovalGate;
 	readonly clock: Clock;
@@ -203,6 +208,8 @@ function describeProblem(problem: InitializerProblem): string {
 			return `${file} が JSON として読めません。`;
 		case "too-many-features":
 			return `${file} の機能が多すぎます（${HARNESS_MAX_FEATURES} 件まで）。`;
+		case "passes-unimplemented":
+			return `${file} は、機能を実装する前に成功しました。機能の結果を assert で確かめるテストにし、機能の実装は作業ディレクトリに置かないでください。`;
 		case "schema": {
 			const where = problem.issues.map(({ path, code }) => `${path || "(全体)"}: ${code}`);
 			return `${file} が指定の形式に合いません（${where.join(", ")}）。`;
@@ -262,11 +269,33 @@ async function runAgent(params: RunInitializerParams, prompt: string): Promise<A
 }
 
 /**
+ * Runs every test once in the workspace, where no feature is implemented yet. A test that succeeds
+ * there checks nothing (or the Initializer implemented the feature), and would later mark the
+ * feature as done without any work.
+ */
+async function findTestsPassingEarly(
+	params: RunInitializerParams,
+	list: FeatureList,
+	scripts: CanonicalVerificationScripts,
+): Promise<readonly InitializerProblem[]> {
+	const problems: InitializerProblem[] = [];
+	for (const feature of list.features) {
+		params.signal.throwIfAborted();
+		const run = await verifyFeature(params.session, feature, params.verifyTimeoutMs, scripts);
+		if (run.passed) {
+			problems.push({ file: verificationScriptPath(feature.id), kind: "passes-unimplemented" });
+		}
+	}
+	return problems;
+}
+
+/**
  * Has the Initializer write `feature_list.json`, one `tests/<id>.test.mjs` per feature and
  * `progress.md`, then validates them on the host. Unusable artifacts get one regeneration, also
  * when a step, token or time limit ended the first run; after that the result is
  * `initializer-failed`. On success the host holds the feature list (every `passes` false) and the
- * canonical tests, and the workspace's feature list is overwritten from the host's. No test is run.
+ * canonical tests, and the workspace's feature list is overwritten from the host's. Every test has
+ * run once and did not succeed.
  *
  * An abort rejects with the signal's reason. Model and workspace failures reject too: neither says
  * anything about the artifacts, so neither is retried or reported as `initializer-failed`.
@@ -291,9 +320,12 @@ export async function runInitializer(params: RunInitializerParams): Promise<Init
 				problems = inspected.problems;
 				continue;
 			}
-			const featureList = new CanonicalFeatureList(inspected.list);
 			const scripts = new CanonicalVerificationScripts();
 			for (const { featureId, bytes } of inspected.tests) scripts.register(featureId, bytes);
+			problems = await findTestsPassingEarly(params, inspected.list, scripts);
+			signal.throwIfAborted();
+			if (problems.length > 0) continue;
+			const featureList = new CanonicalFeatureList(inspected.list);
 			// Replaces the model's text, including any `passes: true` or repeated key in it.
 			await session.writeFile(
 				`${WORKSPACE_ROOT}/${FEATURE_LIST_FILE}`,

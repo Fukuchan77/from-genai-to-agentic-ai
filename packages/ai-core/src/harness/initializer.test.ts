@@ -53,8 +53,18 @@ const feature = (id: string, extra: Record<string, unknown> = {}) => ({
 const listText = (features: readonly unknown[]): string => JSON.stringify({ features });
 
 const FEATURE_LIST = listText([feature("add", { passes: true }), feature("sub")]);
-const ADD_TEST = 'import test from "node:test";\ntest("add", () => {});\n';
-const SUB_TEST = 'import test from "node:test";\ntest("sub", () => {});\n';
+const testFor = (id: string): string =>
+	[
+		'import assert from "node:assert/strict";',
+		'import test from "node:test";',
+		`test("${id}", async () => {`,
+		`	const { ${id} } = await import("../src/${id}.mjs");`,
+		`	assert.equal(typeof ${id}(2, 1), "number");`,
+		"});",
+		"",
+	].join("\n");
+const ADD_TEST = testFor("add");
+const SUB_TEST = testFor("sub");
 const PROGRESS = "# Progress log\n\n準備しました。\n";
 
 type Files = Readonly<Record<string, string>>;
@@ -121,6 +131,7 @@ async function fixture(
 		session,
 		model,
 		limits: LIMITS,
+		verifyTimeoutMs: 7_000,
 		gate: createApprovalGate({ clock, audit }),
 		clock,
 		signal: new AbortController().signal,
@@ -169,8 +180,6 @@ describe("runInitializer", () => {
 		expect(decode(record.files.get("progress.md"))).toBe(PROGRESS);
 		expect(result.runs.map((run) => run.stopReason)).toEqual(["completed"]);
 		expect(userText(model, 0)).toContain(`<requirements>\n${REQUIREMENTS}\n</requirements>`);
-		// The initializer only writes the tests; nothing executes them here.
-		expect(record.history.filter((event) => event.kind === "exec")).toEqual([]);
 	});
 
 	it("forces every passes to false, on the host and in the workspace copy", async () => {
@@ -235,9 +244,13 @@ describe("runInitializer", () => {
 			"writeFile",
 			"runCommand",
 		]);
-		const commands = record.history.filter((event) => event.kind === "exec");
+		const commands = record.history.filter(
+			(event) => event.kind === "exec" && event.argv[0] === "ls",
+		);
 		// One command limit must fit inside the tool limit, or the tool would time out first.
-		expect(commands.map((event) => [event.argv, event.timeoutMs])).toEqual([[["ls"], 5_000]]);
+		expect(commands.map((event) => event.kind === "exec" && [event.argv, event.timeoutMs])).toEqual(
+			[[["ls"], 5_000]],
+		);
 		expect(audit.entries()).toEqual([]);
 	});
 
@@ -412,6 +425,100 @@ describe("runInitializer", () => {
 			const result = failed(await runInitializer({ ...params, session: broken }));
 
 			expect(result.problems).toEqual([{ file: "progress.md", kind }]);
+		});
+	});
+
+	describe("verification tests that pass before anything is implemented", () => {
+		const pass = { kind: "pass" } as const;
+		const fail = { kind: "fail" } as const;
+
+		it("runs every test once, with the verification time limit, before accepting it", async () => {
+			const { params, record } = await fixture(initializerModel(writes(GOOD)));
+
+			initialized(await runInitializer(params));
+
+			const runs = record.history.filter((event) => event.kind === "exec");
+			expect(runs.map((event) => event.kind === "exec" && [event.argv, event.timeoutMs])).toEqual([
+				[["node", "--test", "tests/add.test.mjs"], 7_000],
+				[["node", "--test", "tests/sub.test.mjs"], 7_000],
+			]);
+		});
+
+		it("refuses a test that already passes, and asks once more, naming only that test", async () => {
+			const model = initializerModel(
+				writes(GOOD),
+				writes({ "tests/add.test.mjs": `${ADD_TEST}// fixed\n` }),
+			);
+			const { params } = await fixture(model, {}, { verify: { add: [pass, fail], sub: fail } });
+
+			const result = initialized(await runInitializer(params));
+
+			expect(result.runs).toHaveLength(2);
+			expect(userText(model, 2)).toContain("tests/add.test.mjs は、機能を実装する前に成功しました");
+			expect(userText(model, 2)).not.toContain("tests/sub.test.mjs");
+			// Only the accepted version is the canonical one.
+			expect(result.scripts.get("add")?.sha256).toBe(sha256(`${ADD_TEST}// fixed\n`));
+		});
+
+		it("returns initializer-failed, naming every such test, when the second result has them too", async () => {
+			const { params, record } = await fixture(
+				initializerModel(writes(GOOD)),
+				{},
+				{ verify: { add: pass, sub: pass } },
+			);
+
+			const result = failed(await runInitializer(params));
+
+			expect(result.problems).toEqual([
+				{ file: "tests/add.test.mjs", kind: "passes-unimplemented" },
+				{ file: "tests/sub.test.mjs", kind: "passes-unimplemented" },
+			]);
+			expect(result.runs).toHaveLength(2);
+			expect(record.history.filter((event) => event.kind === "exec")).toHaveLength(4);
+		});
+
+		it("accepts a test that times out: it did not pass", async () => {
+			const { params } = await fixture(
+				initializerModel(writes(GOOD)),
+				{},
+				{ verify: { add: { kind: "timeout" }, sub: fail } },
+			);
+
+			initialized(await runInitializer(params));
+		});
+
+		it("rethrows an abort between two tests and runs no further one", async () => {
+			const controller = new AbortController();
+			const reason = new Error("learner stopped");
+			const { params, record } = await fixture(
+				initializerModel(writes(GOOD)),
+				{ signal: controller.signal },
+				{
+					verify: () => {
+						controller.abort(reason);
+						return fail;
+					},
+				},
+			);
+
+			await expect(runInitializer(params)).rejects.toBe(reason);
+
+			expect(record.history.filter((event) => event.kind === "exec")).toHaveLength(1);
+		});
+
+		it("rethrows a workspace failure instead of judging the test", async () => {
+			const model = initializerModel(writes(GOOD));
+			const { params, session } = await fixture(model);
+			const error = new PlatformError("provider-unavailable", "engine", { status: 500 });
+			const broken = patched(session, {
+				exec: async () => {
+					throw error;
+				},
+			});
+
+			await expect(runInitializer({ ...params, session: broken })).rejects.toBe(error);
+
+			expect(model.doGenerateCalls).toHaveLength(2);
 		});
 	});
 
@@ -668,6 +775,7 @@ describe("harness prompts", () => {
 			"^[a-z0-9-]{1,40}$",
 			`${HARNESS_MAX_FEATURES} 件`,
 			`${HARNESS_ARTIFACT_MAX_BYTES} バイト`,
+			"実装する前に成功したテストは受け付けません",
 		]) {
 			expect(text).toContain(part);
 		}

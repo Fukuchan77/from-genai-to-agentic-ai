@@ -30,7 +30,7 @@ export const INITIALIZER_PROMPT = defineSystemPrompt({
 			body: [
 				'- feature_list.json: {"features":[{"id":"parse-input","description":"入力の文字列を数値の配列にする","verify":"tests/parse-input.test.mjs","passes":false}]} の形の JSON。これ以外のキーは使えません。',
 				`- id は ^[a-z0-9-]{1,40}$ に合う一意な名前、verify は tests/<id>.test.mjs です。機能は 1 件以上 ${HARNESS_MAX_FEATURES} 件までです。`,
-				"- 検証テスト: すべての機能に 1 つずつ作ります。作業ディレクトリで node --test tests/<id>.test.mjs を実行して合否を判定します。",
+				"- 検証テスト: すべての機能に 1 つずつ作ります。作業ディレクトリで node --test tests/<id>.test.mjs を実行して合否を判定します。機能を実装する前に成功したテストは受け付けません。",
 				"- progress.md: 何を準備したかと、次に取り組む機能の候補を書いた短い Markdown です。",
 				`- どのファイルも空にせず、${HARNESS_ARTIFACT_MAX_BYTES} バイトまでにしてください。`,
 			].join("\n"),
