@@ -10,6 +10,14 @@ export {
 	type TaskState,
 } from "./helpdesk";
 export {
+	createMailbox,
+	type Mailbox,
+	type MailboxEntry,
+	type MailboxOptions,
+	type SendParams,
+	TicketNotFoundError,
+} from "./mailbox";
+export {
 	diffPlan,
 	type Plan,
 	type PlanDiff,
@@ -36,6 +44,18 @@ export {
 	type NextStep,
 	type ReplanOutcome,
 } from "./replanner";
+export {
+	createReadTicketTool,
+	createSendHelpdeskReplyTool,
+	MAX_REPLY_BODY_LENGTH,
+	READ_TICKET_TOOL_NAME,
+	type ReadTicketInput,
+	SEND_HELPDESK_REPLY_TOOL_NAME,
+	type SendHelpdeskReplyDeps,
+	type SendHelpdeskReplyInput,
+	type SentReply,
+	type TicketView,
+} from "./reply-tool";
 export {
 	HELPDESK_REQUEST_LIMITS,
 	type HelpdeskRequest,
