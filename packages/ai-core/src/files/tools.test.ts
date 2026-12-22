@@ -1,8 +1,19 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+	lstat,
+	mkdir,
+	mkdtemp,
+	readFile,
+	realpath,
+	rename,
+	rm,
+	stat,
+	symlink,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JSONValue, ModelMessage } from "ai";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FatalLatch } from "../aci/fatal";
 import { asRiskAware, buildToolSet } from "../aci/tool-set";
 import type { AnyAciTool, ToolOutcome, ToolRuntime } from "../aci/types";
@@ -24,6 +35,20 @@ let sandbox: string;
 let root: string;
 let outside: string;
 let sibling: string;
+/** Runs once just before the next `open`, to change the tree between the check and the use. */
+const fsHook = vi.hoisted(() => ({ beforeOpen: undefined as (() => Promise<void>) | undefined }));
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("node:fs/promises")>();
+	return {
+		...actual,
+		open: async (...args: Parameters<typeof actual.open>) => {
+			await fsHook.beforeOpen?.();
+			return actual.open(...args);
+		},
+	};
+});
+
 let tools: readonly AnyAciTool[];
 
 beforeAll(async () => {
@@ -633,6 +658,116 @@ describe("writeFile and deleteFile with an approval gate", () => {
 
 		expect(run.requests.map((request) => request.toolCall.toolName)).toEqual(["writeFile"]);
 		await expect(stat(target)).rejects.toThrow();
+	});
+});
+
+describe("writeFile and deleteFile on a path that goes through a link", () => {
+	const original = "Alpha line\nsecond line with Needle inside\nthird";
+
+	it.each([
+		["the file itself is a link", "alias.txt", "notes.txt", "notes.txt"],
+		["a directory on the way is a link", "linked/guide.md", "docs", join("docs", "guide.md")],
+		["a link leads back to the root", "self/notes.txt", ".", "notes.txt"],
+	])("refuse it and change nothing when %s", async (_case, shown, linkTarget, real) => {
+		const link = join(root, shown.split("/")[0] ?? "");
+		await symlink(join(root, linkTarget), link);
+		const path = join(root, shown);
+		const before = await readFile(join(root, real), "utf8");
+
+		for (const [name, input] of [
+			["writeFile", { path, content: "changed" }],
+			["deleteFile", { path }],
+		] as const) {
+			const failure = recoverable(await call(name, input));
+			expect(failure.summary).toContain("リンク");
+			// The next call names the real file, so the learner is asked about the file that changes.
+			expect(failure.nextAction).toContain(join(await realpath(root), real));
+		}
+
+		expect(await readFile(join(root, real), "utf8")).toBe(before);
+		expect((await lstat(link)).isSymbolicLink()).toBe(true);
+	});
+
+	it("refuse to create a file in a linked directory", async () => {
+		await symlink(join(root, "docs"), join(root, "linked"));
+
+		const failure = recoverable(
+			await call("writeFile", { path: join(root, "linked", "new.md"), content: "x" }),
+		);
+
+		expect(failure.summary).toContain("リンク");
+		await expect(stat(join(root, "docs", "new.md"))).rejects.toThrow();
+	});
+
+	it("stay fatal for a link that leaves the root", async () => {
+		await symlink(join(outside, "secret.txt"), join(root, "link-out-file"));
+		for (const [name, extra] of [
+			["writeFile", { content: "x" }],
+			["deleteFile", {}],
+		] as const) {
+			const { latch } = await call(name, { path: join(root, "link-out-file"), ...extra });
+			expect(latch.error?.code).toBe("not-allowed");
+		}
+		expect(await readFile(join(outside, "secret.txt"), "utf8")).toBe("TOP SECRET");
+	});
+
+	it("accept the root under another name: only links below it are refused", async () => {
+		const alias = join(sandbox, "root-alias");
+		await symlink(root, alias);
+		try {
+			const aliased = createFileTools({ root: alias });
+			textOf(
+				await call("writeFile", { path: join(alias, "notes.txt"), content: "changed" }, aliased),
+			);
+			expect(await readFile(join(root, "notes.txt"), "utf8")).toBe("changed");
+			textOf(await call("deleteFile", { path: join(alias, "notes.txt") }, aliased));
+			await expect(stat(join(root, "notes.txt"))).rejects.toThrow();
+		} finally {
+			await rm(alias);
+		}
+	});
+
+	it.each([
+		["an existing file", "secret.txt", "TOP SECRET"],
+		["a new file", "new.txt", ""],
+	])(
+		"write nothing through a directory swapped for a link while %s is opened",
+		async (_case, file, expected) => {
+			const directory = join(root, "swapped");
+			const elsewhere = join(sandbox, "elsewhere");
+			await mkdir(directory);
+			await mkdir(elsewhere);
+			if (file === "secret.txt") {
+				await writeFile(join(directory, file), "inside");
+				await writeFile(join(elsewhere, file), "TOP SECRET");
+			}
+			fsHook.beforeOpen = async () => {
+				fsHook.beforeOpen = undefined;
+				await rename(directory, join(root, "moved"));
+				await symlink(elsewhere, directory);
+			};
+			try {
+				const failure = recoverable(
+					await call("writeFile", { path: join(directory, file), content: "changed" }),
+				);
+				expect(failure.summary).toContain("変わった");
+				// At worst the exclusive create left an empty file; the content never gets there.
+				expect(await readFile(join(elsewhere, file), "utf8")).toBe(expected);
+			} finally {
+				fsHook.beforeOpen = undefined;
+				await rm(elsewhere, { recursive: true });
+			}
+		},
+	);
+
+	it("replace the whole content when the new one is shorter", async () => {
+		await call("writeFile", { path: join(root, "notes.txt"), content: "短い" });
+		expect(await readFile(join(root, "notes.txt"), "utf8")).toBe("短い");
+	});
+
+	it("leave reading through a link as it was", async () => {
+		await symlink(join(root, "notes.txt"), join(root, "alias.txt"));
+		expect(textOf(await call("readFile", { path: join(root, "alias.txt") }))).toContain(original);
 	});
 });
 
