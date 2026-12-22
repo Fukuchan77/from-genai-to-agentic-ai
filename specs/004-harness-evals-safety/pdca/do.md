@@ -4,7 +4,7 @@
 
 ### 2026-12-22 第 7 波の再出荷の判定: **GO**（3 タスク: 9.2、13.1、13.3）
 
-- 検証: `mise run gate` が緑（root 484 件、ai-core 5980 件・skipped 4、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 247 件）。`spec-refs.sh --base afe4046` の違反なし。境界は広げた後のものに収まっている。gate は Codex と同時に走らせた 2 回、触っていない `safety/sanitize.test.ts` の時間の比の検査（10 倍の入力で 9 倍までの時間を期待）だけで落ち、単独では 2 回とも緑だった。
+- 検証: `mise run gate` が緑（root 484 件、ai-core 5980 件・skipped 4、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 247 件）。`spec-refs.sh --base afe4046` の違反なし。境界は広げた後のものに収まっている。gate は Codex と同時に走らせた 2 回、触っていない `safety/sanitize.test.ts` の時間の比の検査（4 倍の入力で 9 倍までの時間を期待）だけで落ち、単独では 2 回とも緑だった。
 - 修正: `dd0b716`（リンクの拒否と書く前の照合）、`packages/ai-core/src/`（`runIrreversible`）。
 - 追跡表: 1.1、4.1、4.3、4.7、4.11、4.15、5.1 の Test と Commit を記入した。
 - 再審査は 2 回（`-ship-w7-fix-codex.md`、`-ship-w7-fix-r2-codex.md`）。最後の判定は REJECT で、残る HIGH は差し替えの競合だけ。学習者が制約として受け入れた: `writeFile` の新規作成は差し替え先に空のファイルを残し、`deleteFile` は差し替え先の同名のファイルを消すことがある。plan の C11 とコードのコメントに書いた。
