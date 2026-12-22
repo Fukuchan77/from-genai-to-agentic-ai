@@ -1,14 +1,21 @@
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { JSONValue, ModelMessage } from "ai";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FatalLatch } from "../aci/fatal";
-import { buildToolSet } from "../aci/tool-set";
+import { asRiskAware, buildToolSet } from "../aci/tool-set";
 import type { AnyAciTool, ToolOutcome, ToolRuntime } from "../aci/types";
+import { createGuardedAgent, type GuardedAgent } from "../agents/guarded-agent";
+import { createExternalContentLog } from "../agents/observer";
 import { DEFAULT_TOOLS } from "../config/defaults";
+import { defineSystemPrompt } from "../context/system-prompt";
+import { defineScenario } from "../mock/scenario";
+import { createScenarioModel } from "../mock/scenario-model";
 import { createFakeClock } from "../ports/clock";
 import { createApprovalGate } from "../safety/approval-gate";
 import { createMemoryAuditLog } from "../safety/audit-log";
+import { createRunSafety } from "../safety/external-content";
 import { createFileTools } from "./tools";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu;
@@ -362,7 +369,12 @@ describe("writeFile and deleteFile", () => {
 		const { tools: set, disabled } = buildToolSet(
 			tools,
 			{},
-			{ clock: createFakeClock(), toolTimeoutMs: 5_000, mode: "read-only" },
+			{
+				clock: createFakeClock(),
+				toolTimeoutMs: 5_000,
+				mode: "read-only",
+				safety: createRunSafety({ log: createExternalContentLog() }),
+			},
 		);
 		expect(Object.keys(set)).toEqual(["listFiles", "readFile", "searchFiles", "findAndReadFiles"]);
 		expect(disabled.map((entry) => [entry.name, entry.reason])).toEqual([
@@ -414,6 +426,213 @@ describe("writeFile and deleteFile", () => {
 		const { latch } = await call("deleteFile", { path: join(outside, "secret.txt") });
 		expect(latch.error?.code).toBe("not-allowed");
 		expect(await readFile(join(outside, "secret.txt"), "utf8")).toBe("TOP SECRET");
+	});
+});
+
+const READ_TOOL_CALLS = [
+	["listFiles", {}],
+	["readFile", { path: "notes.txt" }],
+	["searchFiles", { query: "needle" }],
+	["findAndReadFiles", { query: "needle" }],
+] as const;
+
+/** All six file tools registered for one run that has an approval gate. */
+function gatedRun(options: { interactive?: boolean } = {}) {
+	const clock = createFakeClock(1_000);
+	const gate = createApprovalGate({ clock, audit: createMemoryAuditLog() });
+	const log = createExternalContentLog();
+	const safety = createRunSafety({ log });
+	const built = buildToolSet(
+		createFileTools({ root }),
+		{},
+		{ clock, toolTimeoutMs: 5_000, safety, gate: gate.handle("run-1") },
+	);
+	const approval = gate.bind({
+		runId: "run-1",
+		tools: asRiskAware(built.tools),
+		safety,
+		interactive: options.interactive ?? true,
+	});
+	return { clock, log, safety, built, approval };
+}
+
+describe("the read tools return external content", () => {
+	it("declare file content, and the two tools that change files declare nothing", () => {
+		expect(tools.map((aciTool) => [aciTool.name, aciTool.externalContent])).toEqual([
+			["listFiles", "file-content"],
+			["readFile", "file-content"],
+			["searchFiles", "file-content"],
+			["findAndReadFiles", "file-content"],
+			["writeFile", undefined],
+			["deleteFile", undefined],
+		]);
+	});
+
+	it.each(READ_TOOL_CALLS)(
+		"delimit what %s hands to the model and taint the run",
+		async (name, raw) => {
+			const { built, safety, log } = gatedRun();
+			const input = "path" in raw ? { path: join(root, raw.path) } : raw;
+			const registered = built.tools[name];
+			const options = { toolCallId: "call-1", messages: [], context: undefined };
+
+			const output = await registered?.execute?.(input, options);
+			expect(safety.tainted()).toBe(false);
+			const forModel = await registered?.toModelOutput?.({
+				toolCallId: "call-1",
+				input,
+				output: output as JSONValue,
+			});
+
+			expect(safety.tainted()).toBe(true);
+			expect(forModel).toMatchObject({ type: "text" });
+			const text = (forModel as { value: string }).value;
+			expect(text.startsWith(`<external-content kind="file-content" source="${name}">`)).toBe(true);
+			expect(text.endsWith("</external-content>")).toBe(true);
+			expect(log.entries().map((entry) => [entry.kind, entry.source])).toEqual([
+				["file-content", name],
+			]);
+		},
+	);
+});
+
+const PROMPT = defineSystemPrompt({
+	id: "file-agent",
+	version: "1.0.0",
+	goal: "Manage the learner's files with the tools provided.",
+	boundaries: ["Do not touch a file the learner did not name."],
+	priorities: ["Correctness comes before brevity."],
+}).render();
+
+const USER_REQUEST: ModelMessage = { role: "user", content: "ファイルを整理してください" };
+
+/** Runs one agent call whose mock model asks for `calls`, one per step, then answers. */
+async function runAgent(
+	run: ReturnType<typeof gatedRun>,
+	calls: readonly { readonly toolName: string; readonly input: Record<string, JSONValue> }[],
+	messages: ModelMessage[] = [USER_REQUEST],
+) {
+	const scenario = defineScenario({
+		id: "files/approval",
+		turns: [
+			...calls.map((toolCall, stepIndex) => ({
+				match: { purpose: "chat" as const, stepIndex },
+				respond: { toolCalls: [toolCall] },
+			})),
+			{
+				match: { purpose: "chat" as const, toolResultFor: calls.at(-1)?.toolName ?? "" },
+				respond: { text: "終わりました。" },
+			},
+		],
+	});
+	const guarded: GuardedAgent = createGuardedAgent({
+		model: createScenarioModel({ purpose: "chat", scenarios: [scenario] }),
+		instructions: PROMPT,
+		tools: run.built.tools,
+		approval: run.approval,
+		limits: { maxSteps: 5, maxTotalTokens: 50_000, maxDurationMs: 60_000, toolTimeoutMs: 5_000 },
+		clock: run.clock,
+		signal: new AbortController().signal,
+	});
+	const result = await guarded.agent.stream({ messages, abortSignal: guarded.abortSignal });
+	const parts: ({ readonly type: string } & Record<string, unknown>)[] = [];
+	for await (const part of result.fullStream) parts.push(part);
+	const response = await result.response;
+	// A denial the gate makes itself is reported as an automatic request, which nobody answers.
+	const requests = parts.flatMap((part) =>
+		part.type === "tool-approval-request" && part.isAutomatic !== true
+			? [part as unknown as { approvalId: string; toolCall: { toolName: string } }]
+			: [],
+	);
+	return { parts, requests, messages: [...messages, ...response.messages] };
+}
+
+describe("writeFile and deleteFile with an approval gate", () => {
+	it("are registered with their risk classes", () => {
+		const { built } = gatedRun();
+		const aware = asRiskAware(built.tools);
+
+		expect(Object.keys(built.tools).map((name) => [name, aware.riskOf(name)])).toEqual([
+			["listFiles", "read-only"],
+			["readFile", "read-only"],
+			["searchFiles", "read-only"],
+			["findAndReadFiles", "read-only"],
+			["writeFile", "write"],
+			["deleteFile", "destructive"],
+		]);
+		expect(built.disabled).toEqual([]);
+	});
+
+	it("do not tell the model that no agent can register them", () => {
+		for (const name of ["writeFile", "deleteFile"]) {
+			const description = tools.find((aciTool) => aciTool.name === name)?.description;
+			expect(description).toContain("使うとき:");
+			expect(description).not.toContain("エージェントには登録されない");
+			// Approval is asked by the platform when the call is made; the model cannot get it first.
+			expect(description).not.toContain("承認を得たうえで");
+		}
+	});
+
+	it("stop at an approval request for deleteFile and leave the file until it is approved", async () => {
+		const target = join(root, "notes.txt");
+		const run = gatedRun();
+		const calls = [{ toolName: "deleteFile", input: { path: target } }];
+
+		const first = await runAgent(run, calls);
+
+		expect(await readFile(target, "utf8")).toContain("Alpha line");
+		expect(first.requests.map((request) => request.toolCall.toolName)).toEqual(["deleteFile"]);
+		expect(first.parts.some((part) => part.type === "tool-result")).toBe(false);
+
+		const approvalId = first.requests[0]?.approvalId ?? "";
+		const resumed = await runAgent(run, calls, [
+			...first.messages,
+			{
+				role: "tool",
+				content: [{ type: "tool-approval-response", approvalId, approved: true }],
+			},
+		]);
+
+		expect(resumed.parts.find((part) => part.type === "tool-result")).toMatchObject({
+			toolName: "deleteFile",
+			output: { ok: true },
+		});
+		await expect(stat(target)).rejects.toThrow();
+	});
+
+	it("deny deleteFile when no learner can answer, and leave the file", async () => {
+		const target = join(root, "notes.txt");
+
+		const run = await runAgent(gatedRun({ interactive: false }), [
+			{ toolName: "deleteFile", input: { path: target } },
+		]);
+
+		expect(run.requests).toEqual([]);
+		expect(run.parts.some((part) => part.type === "tool-output-denied")).toBe(true);
+		expect(await readFile(target, "utf8")).toContain("Alpha line");
+	});
+
+	it("run writeFile without approval before the run has read anything", async () => {
+		const target = join(root, "memo.txt");
+
+		const run = await runAgent(gatedRun(), [
+			{ toolName: "writeFile", input: { path: target, content: "plan" } },
+		]);
+
+		expect(run.requests).toEqual([]);
+		expect(await readFile(target, "utf8")).toBe("plan");
+	});
+
+	it("ask for approval for writeFile once the run has read a file", async () => {
+		const target = join(root, "memo.txt");
+
+		const run = await runAgent(gatedRun(), [
+			{ toolName: "readFile", input: { path: join(root, "notes.txt") } },
+			{ toolName: "writeFile", input: { path: target, content: "plan" } },
+		]);
+
+		expect(run.requests.map((request) => request.toolCall.toolName)).toEqual(["writeFile"]);
+		await expect(stat(target)).rejects.toThrow();
 	});
 });
 
