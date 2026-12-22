@@ -1,8 +1,9 @@
 import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
 import { generateText, stepCountIs } from "ai";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
+	type AciToolContext,
 	type AnyAciTool,
 	asRiskAware,
 	buildToolSet,
@@ -20,7 +21,7 @@ import {
 	githubWriteServerConfig,
 } from "../mcp/github";
 import type { McpServerConfig } from "../mcp/types";
-import { createFakeClock } from "../ports/clock";
+import { createFakeClock, type FakeClock } from "../ports/clock";
 import { createToolCallingModel } from "../testing";
 import { createApprovalGate } from "./approval-gate";
 import { createMemoryAuditLog } from "./audit-log";
@@ -58,6 +59,8 @@ interface FakeOptions {
 	readonly annotations?: Record<string, unknown> | undefined;
 	/** What the fake server answers; an `isError` result exercises the failure path. */
 	readonly reply?: { readonly text: string; readonly isError?: boolean } | undefined;
+	/** The server answers only after this settles; the call is already recorded by then. */
+	readonly hold?: Promise<void> | undefined;
 }
 
 /**
@@ -88,8 +91,9 @@ function fakeGithub(options: FakeOptions = {}): FakeGithub {
 			}),
 			...(options.annotations === undefined ? {} : { annotations: options.annotations as never }),
 		},
-		(args) => {
+		async (args) => {
 			calls.push({ args: args as Record<string, unknown> });
+			await options.hold;
 			return {
 				content: [{ type: "text", text: options.reply?.text ?? "created issue #7" }],
 				...(options.reply?.isError === true ? { isError: true } : {}),
@@ -142,8 +146,11 @@ const VALID_INPUT = {
 } as const;
 
 /** A tool set behind a real approval gate, the way an agent registers a destructive tool. */
-function toolSetOf(tools: readonly AnyAciTool[], latch?: FatalLatch) {
-	const clock = createFakeClock();
+function toolSetOf(
+	tools: readonly AnyAciTool[],
+	latch?: FatalLatch,
+	clock: FakeClock = createFakeClock(),
+) {
 	const gate = createApprovalGate({ clock, audit: createMemoryAuditLog() });
 	return buildToolSet(
 		tools,
@@ -389,37 +396,37 @@ describe("createGithubIssueTool: only create reaches the server", () => {
 	});
 });
 
+/** A registry whose issue tool is the given one, so a failure the platform cannot provoke over MCP is tested. */
+function registryWith(inner: AnyAciTool): McpRegistry {
+	return {
+		status: () => [
+			{
+				id: GITHUB_SERVER_ID,
+				state: "connected",
+				tools: [{ name: GITHUB_ISSUE_WRITE_TOOL, risk: "write", registered: true }],
+			},
+		],
+		toolsFor: () => [inner],
+		close: async () => undefined,
+	};
+}
+
+function innerTool(execute: (context: AciToolContext) => Promise<string>) {
+	return defineAciTool<Record<string, unknown>, string>({
+		name: GITHUB_ISSUE_WRITE_TOOL,
+		description: [
+			"issue を作成する。",
+			"使うとき: テストで呼ぶとき。",
+			"使わないとき: テスト以外。",
+			"例: {}",
+		].join("\n"),
+		inputSchema: z.looseObject({}),
+		risk: "write",
+		execute: (_input, context) => execute(context),
+	});
+}
+
 describe("createGithubIssueTool: failures of the call", () => {
-	/** A registry whose issue tool is the given one, so a failure the platform cannot provoke over MCP is tested. */
-	function registryWith(inner: AnyAciTool): McpRegistry {
-		return {
-			status: () => [
-				{
-					id: GITHUB_SERVER_ID,
-					state: "connected",
-					tools: [{ name: GITHUB_ISSUE_WRITE_TOOL, risk: "write", registered: true }],
-				},
-			],
-			toolsFor: () => [inner],
-			close: async () => undefined,
-		};
-	}
-
-	function innerTool(execute: () => Promise<string>) {
-		return defineAciTool<Record<string, unknown>, string>({
-			name: GITHUB_ISSUE_WRITE_TOOL,
-			description: [
-				"issue を作成する。",
-				"使うとき: テストで呼ぶとき。",
-				"使わないとき: テスト以外。",
-				"例: {}",
-			].join("\n"),
-			inputSchema: z.looseObject({}),
-			risk: "write",
-			execute,
-		});
-	}
-
 	it("ends the run when the server refuses the credentials", async () => {
 		const failing = innerTool(async () => {
 			throw new FatalToolError("auth-failed", "認証に失敗しました。");
@@ -451,14 +458,150 @@ describe("createGithubIssueTool: failures of the call", () => {
 		).rejects.toThrow("stopped by the learner");
 		expect(ran).toBe(false);
 	});
+});
 
-	it("stops waiting for the server when the run is aborted during the call", async () => {
-		const slow = innerTool(() => new Promise<string>(() => undefined));
-		const controller = new AbortController();
-		const pending = execute([ready(createGithubIssueTool(registryWith(slow)))], VALID_INPUT, {
+/** Calls the tool and hands back the controls of its time limit and its stop signal. */
+function startCall(tool: AnyAciTool, latch?: FatalLatch) {
+	const clock = createFakeClock();
+	const controller = new AbortController();
+	const run = toolSetOf([tool], latch, clock).tools[GITHUB_ISSUE_TOOL_NAME]?.execute;
+	if (!run) throw new Error("the tool must be registered");
+	const pending = Promise.resolve(
+		run(VALID_INPUT, {
+			toolCallId: "call-1",
+			messages: [],
+			context: undefined,
 			abortSignal: controller.signal,
+		}),
+	) as Promise<ToolOutcome<unknown>>;
+	return { clock, controller, pending };
+}
+
+/** Lets every queued step run, so a result that was going to be given early has been given. */
+function settle(): Promise<void> {
+	return new Promise((resolve) => setImmediate(resolve));
+}
+
+/** The time limit of the tool set `toolSetOf` builds, and a wait far beyond any limit. */
+const TOOL_TIMEOUT_MS = 5_000;
+const ONE_DAY_MS = 86_400_000;
+
+describe("createGithubIssueTool: a call that has begun", () => {
+	/** A call the fake GitHub server has received and not yet answered. */
+	async function callAtTheServer(options: FakeOptions = {}) {
+		const server = Promise.withResolvers<void>();
+		const { reg, fake } = await connectWrite({
+			annotations: WRITE,
+			...options,
+			hold: server.promise,
 		});
+		const call = startCall(ready(createGithubIssueTool(reg)));
+		await vi.waitFor(() => expect(fake.calls).toHaveLength(1));
+		return { ...call, reg, server };
+	}
+
+	it("is reported as created, not as a timeout, when it outlasts the time limit", async () => {
+		const { clock, pending, server } = await callAtTheServer();
+		clock.advanceBy(TOOL_TIMEOUT_MS);
+		await settle();
+		server.resolve();
+
+		await expect(pending).resolves.toEqual({ ok: true, data: "created issue #7" });
+	});
+
+	it("is reported as created when the run is stopped meanwhile", async () => {
+		const { controller, pending, server } = await callAtTheServer();
 		controller.abort(new Error("stopped by the learner"));
+		await settle();
+		server.resolve();
+
+		await expect(pending).resolves.toEqual({ ok: true, data: "created issue #7" });
+	});
+
+	it("is reported as the server's failure when it fails after the time limit", async () => {
+		const { clock, pending, server } = await callAtTheServer({
+			reply: { text: "validation failed", isError: true },
+		});
+		clock.advanceBy(TOOL_TIMEOUT_MS);
+		await settle();
+		server.resolve();
+
+		await expect(pending).resolves.toMatchObject({ ok: false, failure: { kind: "recoverable" } });
+	});
+
+	it("ends with a failure when the connection is closed before the server answers", async () => {
+		const { pending, reg, server } = await callAtTheServer();
+		await reg.close();
+
+		await expect(pending).resolves.toMatchObject({ ok: false, failure: { kind: "recoverable" } });
+		server.resolve();
+	});
+
+	it.each([
+		["the time limit", (call: ReturnType<typeof startCall>) => call.clock.advanceBy(ONE_DAY_MS)],
+		[
+			"a stop",
+			(call: ReturnType<typeof startCall>) =>
+				call.controller.abort(new Error("stopped by the learner")),
+		],
+	])("never cancels the registry's tool because of %s", async (_label, interrupt) => {
+		const reply = Promise.withResolvers<string>();
+		let signal: AbortSignal | undefined;
+		const slow = innerTool((context) => {
+			signal = context.abortSignal;
+			return reply.promise;
+		});
+		const call = startCall(ready(createGithubIssueTool(registryWith(slow))));
+		await settle();
+		interrupt(call);
+		await settle();
+
+		expect(signal?.aborted).toBe(false);
+		reply.resolve("created issue #7");
+		await expect(call.pending).resolves.toEqual({ ok: true, data: "created issue #7" });
+	});
+
+	it("still ends the run when the credentials are refused after the time limit", async () => {
+		const reply = Promise.withResolvers<string>();
+		const latch = new FatalLatch();
+		const failing = innerTool(() => reply.promise);
+		const { clock, pending } = startCall(
+			ready(createGithubIssueTool(registryWith(failing))),
+			latch,
+		);
+		await settle();
+		clock.advanceBy(TOOL_TIMEOUT_MS);
+		await settle();
+		reply.reject(new FatalToolError("auth-failed", "認証に失敗しました。"));
+
+		await expect(pending).resolves.toMatchObject({ ok: false, failure: { kind: "recoverable" } });
+		expect(latch.error?.code).toBe("auth-failed");
+	});
+});
+
+describe("createGithubIssueTool: a call that has not begun", () => {
+	function neverCalled() {
+		const inner = vi.fn(async () => "created");
+		return { inner, tool: ready(createGithubIssueTool(registryWith(innerTool(inner)))) };
+	}
+
+	it("is not sent when the run is stopped just before it", async () => {
+		const { inner, tool } = neverCalled();
+		const { controller, pending } = startCall(tool);
+		controller.abort(new Error("stopped by the learner"));
+
 		await expect(pending).rejects.toThrow("stopped by the learner");
+		await settle();
+		expect(inner).not.toHaveBeenCalled();
+	});
+
+	it("is not sent when the time limit fires just before it", async () => {
+		const { inner, tool } = neverCalled();
+		const { clock, pending } = startCall(tool);
+		clock.advanceBy(TOOL_TIMEOUT_MS);
+
+		await expect(pending).resolves.toMatchObject({ ok: false, failure: { kind: "timeout" } });
+		await settle();
+		expect(inner).not.toHaveBeenCalled();
 	});
 });

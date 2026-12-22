@@ -12,8 +12,10 @@ import {
 	type ToolOutcome,
 	type ToolRisk,
 } from "../aci";
+import { runIrreversible } from "../aci/define-tool";
 import type { McpRegistry } from "../mcp/connect";
 import { GITHUB_ISSUE_WRITE_TOOL, GITHUB_SERVER_ID } from "../mcp/github";
+import type { Clock } from "../ports/clock";
 
 /** The name the model sees. The server's own tool name (`issue_write`) also updates issues. */
 export const GITHUB_ISSUE_TOOL_NAME = "createGithubIssue";
@@ -23,8 +25,8 @@ const PINNED_RISK: ToolRisk = "destructive";
 
 const AGENT_ID = "github-issue";
 
-/** An upper bound for the inner call only; the outer tool's own time limit and signal decide first. */
-const INNER_TIMEOUT_MS = 600_000;
+/** A tool set must be given a time limit; `withoutTimeLimit` keeps this one from ever firing. */
+const UNUSED_TIMEOUT_MS = 1;
 
 /** GitHub rejects a title over 256 characters and a body over 65,536. */
 const MAX_TITLE_LENGTH = 256;
@@ -108,10 +110,20 @@ function stricterRisk(left: ToolRisk, right: ToolRisk): ToolRisk {
 }
 
 /**
+ * The inner tool set's clock, whose time limit never fires: the wait for the server has no upper
+ * bound on purpose. A limit (or a stop) that cancelled the request would report a failure for an
+ * issue the server may still create, and invite a retry that creates it twice.
+ */
+function withoutTimeLimit(clock: Clock): Clock {
+	return { now: () => clock.now(), timeoutSignal: () => new AbortController().signal };
+}
+
+/**
  * Calls the registry's tool. It is a `write` or `destructive` tool that only `buildToolSet` can
  * convert, so it runs through a private tool set. That set is reachable only from the outer tool,
  * which `buildToolSet` has already put behind the run's approval gate, so the handle it gets just
- * carries the approval the outer call ran under.
+ * carries the approval the outer call ran under. The outer call's abort signal is not handed on,
+ * for the reason given on `withoutTimeLimit`.
  */
 async function callRegistryTool(
 	inner: AnyAciTool,
@@ -123,8 +135,8 @@ async function callRegistryTool(
 		[inner],
 		{},
 		{
-			clock: context.clock,
-			toolTimeoutMs: INNER_TIMEOUT_MS,
+			clock: withoutTimeLimit(context.clock),
+			toolTimeoutMs: UNUSED_TIMEOUT_MS,
 			fatal: latch,
 			gate: { approvalIdOf: () => context.approvalId },
 		},
@@ -138,7 +150,6 @@ async function callRegistryTool(
 	const outcome = (await converted.execute(input, {
 		toolCallId: context.toolCallId,
 		messages: [],
-		abortSignal: context.abortSignal,
 		context: undefined,
 	})) as ToolOutcome<string>;
 	// An authentication failure must end the run, so hand it to the outer tool's own latch.
@@ -191,7 +202,9 @@ export function createGithubIssueTool(registry: McpRegistry): GithubIssueToolRes
 			if (!parsed.success) {
 				throw new ToolExecutionError(formatInputGuide(parsed.error, issueInputSchema));
 			}
-			return callRegistryTool(inner, parsed.data, context);
+			// A run that was already stopped or timed out sends nothing; once the request is on its
+			// way, the outcome is what the server answers, not the time limit.
+			return runIrreversible(context, () => callRegistryTool(inner, parsed.data, context));
 		},
 	});
 	return { status: "ready", tool };
