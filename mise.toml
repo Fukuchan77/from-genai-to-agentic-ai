@@ -1,6 +1,9 @@
 [tools]
+# Node stays on 26.15.0 (also in labs/ and security/): on 26.15.1 an aborted chat request no longer cancels
+# the model stream (labs/genai-lab-ts tests/unit/chat-stream.test.ts fails, ai 7.1.5 and 7.1.16 alike).
+# Re-run that test before moving to a newer Node.
 node = "26.15.0"
-pnpm = "12.29.0"
+pnpm = "12.30.1"
 gitleaks = "8.30.1"
 
 [tasks.setup]

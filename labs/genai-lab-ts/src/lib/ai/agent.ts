@@ -129,11 +129,7 @@ export interface GuardedAgent {
 }
 
 export type AgentConfigField =
-  | "maxSteps"
-  | "maxTotalTokens"
-  | "timeoutMs"
-  | "decisions"
-  | "request";
+  "maxSteps" | "maxTotalTokens" | "timeoutMs" | "decisions" | "request";
 
 /**
  * A setting was invalid: a limit, or the decisions given to `resume`. The model was not called. The message is

@@ -24,12 +24,7 @@ export interface RetrievalSettings {
 }
 
 export type RetrievalStage =
-	| "hyde"
-	| "multi-query"
-	| "vector-search"
-	| "full-text-search"
-	| "fusion"
-	| "rerank";
+	"hyde" | "multi-query" | "vector-search" | "full-text-search" | "fusion" | "rerank";
 
 /** Sent to the caller while retrieval runs (streaming progress). */
 export interface StageEvent {

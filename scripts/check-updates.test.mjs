@@ -9,7 +9,7 @@ import {
 import { memoryIo } from "./lib/memory-io.mjs";
 
 const NOW = new Date("2026-09-27T12:00:00.000Z");
-const PINNED_TYPESCRIPT = "7.1.0-dev.20260926.1";
+const PINNED_TYPESCRIPT = "7.1.2";
 
 function registryResponse(body) {
 	return new Response(JSON.stringify(body), {
@@ -48,13 +48,14 @@ function watsonxFixture(peerDependenciesByVersion) {
 }
 
 describe("checkRegistryUpdates", () => {
-	it("reports the newest eligible TypeScript 7.1 prerelease build", async () => {
+	it("reports the newest eligible stable release and ignores prereleases", async () => {
 		const fetchImpl = registryFetch({
 			typescript: typescriptFixture({
-				"7.1.0-dev.20260926.1": "2026-09-26T09:00:00.000Z",
-				"7.1.0-dev.20260926.2": "2026-09-26T10:00:00.000Z",
-				"7.1.0-dev.20260926.10": "2026-09-26T11:00:00.000Z",
+				"7.1.2": "2026-09-20T00:00:00.000Z",
+				"7.1.3": "2026-09-26T09:00:00.000Z",
+				"7.1.10": "2026-09-26T10:00:00.000Z",
 				"7.2.0-dev.20260926.1": "2026-09-26T08:00:00.000Z",
+				"7.2.0-rc": "2026-09-26T08:00:00.000Z",
 			}),
 			"watsonx-ai-provider": watsonxFixture({ "1.0.0": { ai: "^6.0.0" } }),
 		});
@@ -65,19 +66,17 @@ describe("checkRegistryUpdates", () => {
 			typescriptVersion: PINNED_TYPESCRIPT,
 		});
 
-		expect(result.typescript).toEqual({
-			current: PINNED_TYPESCRIPT,
-			newerEligible: "7.1.0-dev.20260926.10",
-			stableEligible: undefined,
-		});
+		expect(result.typescript).toEqual({ current: PINNED_TYPESCRIPT, newerEligible: "7.1.10" });
+		expect(formatUpdateReport(result).split("\n")[0]).toBe(
+			`TypeScript: newer eligible stable release 7.1.10 (current ${PINNED_TYPESCRIPT}).`,
+		);
 	});
 
-	it("ignores builds published less than 24 hours before the injected time", async () => {
+	it("ignores releases published less than 24 hours before the injected time", async () => {
 		const fetchImpl = registryFetch({
 			typescript: typescriptFixture({
-				"7.1.0-dev.20260926.1": "2026-09-25T12:00:00.000Z",
-				"7.1.0-dev.20260927.1": "2026-09-26T12:00:00.000Z",
-				"7.1.0-dev.20260927.2": "2026-09-26T12:00:00.001Z",
+				"7.1.3": "2026-09-26T12:00:00.000Z",
+				"7.1.4": "2026-09-26T12:00:00.001Z",
 			}),
 			"watsonx-ai-provider": watsonxFixture({ "1.0.0": { ai: "^6.0.0" } }),
 		});
@@ -88,13 +87,23 @@ describe("checkRegistryUpdates", () => {
 			typescriptVersion: PINNED_TYPESCRIPT,
 		});
 
-		expect(result.typescript.newerEligible).toBe("7.1.0-dev.20260927.1");
+		expect(result.typescript.newerEligible).toBe("7.1.3");
+	});
+
+	it("rejects a prerelease as the pinned version", async () => {
+		await expect(
+			checkRegistryUpdates({
+				fetchImpl: registryFetch({}),
+				now: NOW,
+				typescriptVersion: "7.1.0-beta",
+			}),
+		).rejects.toThrowError("exact stable TypeScript version");
 	});
 
 	it("detects a watsonx-ai-provider release compatible with ai@^7", async () => {
 		const fetchImpl = registryFetch({
 			typescript: typescriptFixture({
-				"7.1.0-dev.20260926.1": "2026-09-25T12:00:00.000Z",
+				"7.1.2": "2026-09-25T12:00:00.000Z",
 			}),
 			"watsonx-ai-provider": watsonxFixture({
 				"0.4.0": { ai: "^6.0.0" },
@@ -120,7 +129,7 @@ describe("checkRegistryUpdates", () => {
 	it("uses only the injected fetcher and produces a deterministic report", async () => {
 		const fetchImpl = registryFetch({
 			typescript: typescriptFixture({
-				"7.1.0-dev.20260926.1": "2026-09-25T12:00:00.000Z",
+				"7.1.2": "2026-09-25T12:00:00.000Z",
 			}),
 			"watsonx-ai-provider": watsonxFixture({ "0.4.0": { ai: "^6.0.0" } }),
 		});
@@ -137,46 +146,15 @@ describe("checkRegistryUpdates", () => {
 		]);
 		expect(formatUpdateReport(result)).toBe(
 			[
-				`TypeScript: ${PINNED_TYPESCRIPT} is the newest eligible 7.1 prerelease build.`,
-				"TypeScript: no stable 7.1.x release is eligible yet.",
+				`TypeScript: ${PINNED_TYPESCRIPT} is the newest eligible stable release.`,
 				"watsonx-ai-provider: no release declares compatibility with ai@^7.",
 			].join("\n"),
 		);
 	});
 
-	it("reports the newest stable 7.1.x release published at least 24 hours ago separately", async () => {
-		const fetchImpl = registryFetch({
-			typescript: typescriptFixture({
-				"7.0.9": "2026-09-01T00:00:00.000Z",
-				"7.1.0-dev.20260926.1": "2026-09-25T12:00:00.000Z",
-				"7.1.0-dev.20260926.2": "2026-09-26T00:00:00.000Z",
-				"7.1.0": "2026-09-20T00:00:00.000Z",
-				"7.1.1": "2026-09-26T12:00:00.000Z",
-				"7.1.2": "2026-09-26T12:00:00.001Z",
-				"7.2.0": "2026-09-21T00:00:00.000Z",
-			}),
-			"watsonx-ai-provider": watsonxFixture({ "0.4.0": { ai: "^6.0.0" } }),
-		});
-
-		const result = await checkRegistryUpdates({
-			fetchImpl,
-			now: NOW,
-			typescriptVersion: PINNED_TYPESCRIPT,
-		});
-
-		expect(result.typescript).toEqual({
-			current: PINNED_TYPESCRIPT,
-			newerEligible: "7.1.0-dev.20260926.2",
-			stableEligible: "7.1.1",
-		});
-		expect(formatUpdateReport(result).split("\n")[1]).toBe(
-			"TypeScript: stable 7.1.x release 7.1.1 is eligible (published at least 24 hours ago).",
-		);
-	});
-
 	it("passes an abort signal with the configured timeout to every registry request", async () => {
 		const fetchImpl = registryFetch({
-			typescript: typescriptFixture({ "7.1.0-dev.20260926.1": "2026-09-25T12:00:00.000Z" }),
+			typescript: typescriptFixture({ "7.1.2": "2026-09-25T12:00:00.000Z" }),
 			"watsonx-ai-provider": watsonxFixture({ "0.4.0": { ai: "^6.0.0" } }),
 		});
 

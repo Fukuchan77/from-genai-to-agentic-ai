@@ -21,8 +21,7 @@ export interface ToolFailure {
 
 /** The value a converted tool returns to the model. */
 export type ToolOutcome<T> =
-	| { readonly ok: true; readonly data: T }
-	| { readonly ok: false; readonly failure: ToolFailure };
+	{ readonly ok: true; readonly data: T } | { readonly ok: false; readonly failure: ToolFailure };
 
 /** Per-run settings every converted tool receives. */
 export interface ToolRuntime {

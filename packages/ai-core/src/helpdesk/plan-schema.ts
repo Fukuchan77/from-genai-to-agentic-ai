@@ -34,12 +34,7 @@ export const PlanDiffSchema = z.strictObject({
 export type PlanDiff = z.infer<typeof PlanDiffSchema>;
 
 export type PlanIssueKind =
-	| "cycle"
-	| "missing-dependency"
-	| "empty"
-	| "too-many-tasks"
-	| "duplicate-id"
-	| "credential-shape";
+	"cycle" | "missing-dependency" | "empty" | "too-many-tasks" | "duplicate-id" | "credential-shape";
 
 export interface PlanIssue {
 	readonly kind: PlanIssueKind;

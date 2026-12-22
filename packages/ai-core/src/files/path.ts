@@ -5,8 +5,7 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 export type PathError = "relative" | "outside-root" | "not-found" | "invalid";
 
 export type Result<T, E> =
-	| { readonly ok: true; readonly value: T }
-	| { readonly ok: false; readonly error: E };
+	{ readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: E };
 
 const MAX_PATH_CHARACTERS = 4096;
 

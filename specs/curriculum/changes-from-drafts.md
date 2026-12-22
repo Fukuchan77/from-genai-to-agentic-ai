@@ -23,7 +23,7 @@
 | ドラフトの記述 | 確定版 | 根拠 |
 |---|---|---|
 | 版の下限指定（`v26.10+`、`v16.4+`、`v7.0+` 等） | 実装時点の最新安定版を完全一致で固定する。確認済みの版は research の External dependencies に記録する | 001 Technical Constraints、research |
-| ドラフトごとに異なる実行環境（Node.js 20 / 22、Bun、TypeScript 5.x、Zod 3、Next.js 15） | Node.js v26、TypeScript 7.1 先行版（全ワークスペース、完全一致）、Zod 4、Next.js 16 に統一する | 001 Technical Constraints、research I-8 |
+| ドラフトごとに異なる実行環境（Node.js 20 / 22、Bun、TypeScript 5.x、Zod 3、Next.js 15） | Node.js v26、TypeScript 7.1（全ワークスペース、完全一致）、Zod 4、Next.js 16 に統一する | 001 Technical Constraints、research I-8 |
 | 「React Compiler 19.3」 | React 19 と React Compiler（Babel プラグイン）は別のパッケージとして固定する | research External dependencies |
 | TypeScript の版の扱いに規定なし | 非互換のツールまたはワークスペースに限って TypeScript 6.x へ後退できる。範囲・理由・解除条件を記録する。コンパイラ API に依存するツールは採らない | 001 Technical Constraints、research ADR-2 |
 | 提供者を OpenAI / Anthropic / Google の3社とする | 実行モードを `mock` / `local`（Ollama）/ `live` の3層にする。`live` は Anthropic / OpenAI / Azure OpenAI / Google。IBM watsonx.ai は AI SDK v7 対応の実装がある場合だけ提供し、2026-09 時点ではスキップする | 001 Req 2、research I-7 |
