@@ -2,6 +2,15 @@
 
 ## 実装ログ
 
+### 2026-12-22 第 6 波の出荷の判定: **GO**（4 タスク: 9.1、13.4、17.6、19.1）
+
+- 検証: `mise run gate` が緑（root 484 件、ai-core 5878 件・skipped 4、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 247 件）。`spec-refs.sh --base d1d5357` の違反なし。4 タスクとも境界（9.1 と 19.1 は広げた境界）に収まっている。spec drift なし（17.6 のコミットの失敗は進捗ログの「次の候補」の行で記録、13.4 の `server-unavailable`・`tool-unavailable` は `disabled` の細目、19.1 の出所のツール名は `ingest` の `source` の範囲）。
+- 追跡表: 2.3、2.4、2.5、4.1、4.2、4.3、4.7、4.8、4.10、4.11、4.12、4.15 の Test と Commit を記入した。
+- 審査（Codex、`.sdd/reviews/004-harness-evals-safety-ship-w6-codex.md`）: APPROVE_WITH_NOTES。
+  - LOW（コミットの失敗後の `progress.md` の書き直しの失敗を握りつぶす、`harness/tools.ts:538`）: 成立。メモリ上のログとツール結果の `committed: false` には残る。17.8 で直す。
+  - LOW（9.1 の `_Prove:_` が `stepCountIs` を指す）: 成立。`tasks.md` の 9.1 の `_Prove:_` を `stepLimit` に直した。
+  - HIGH（GitHub MCP のツール名が未実測）: 第 5 波と同じ理由で退けた。
+
 ### 2026-12-21 第 6 波の実装: **完了**（`/sdd-autopilot` の wave、9.1・13.4・17.6・19.1 の 4 タスク）
 
 - 境界: 4 タスクとも `tasks.md` の `_Boundary:_` に収まっている（枝ごとの変更ファイルを確認）。9.1 と 19.1 は、最初の報告で境界外のファイルが要るとわかり、学習者の承認で境界を広げた（`abdfe1e`）。

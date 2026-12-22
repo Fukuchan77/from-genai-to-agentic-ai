@@ -356,7 +356,7 @@ _Traces:_ REQ-001, REQ-004, REQ-005, C5
   _Requirements:_ 4.2, 4.3, 4.8, 4.12
   _Traces:_ REQ-004, C5, C7
   _Done when:_ `createGuardedAgent` が `approval?: ApprovalBinding` を受け、`policy` を SDK の `toolApproval` に、`secret` を `experimental_toolApprovalSecret` に写し（この 2 つの設定名はこのファイルだけに現れる）、write / destructive を含むツール集合に `approval` がなければ `ConfigError`、ツール集合を作ったゲートと `approval` のゲートが別物なら `ConfigError` を投げる。`mock` のモデルで破壊的ツールを呼ぶと、ツールを実行せずにループが止まり、結果に署名付きの承認要求が入る。保持したメッセージの承認要求の署名か入力を改ざんして再開すると、ツールは実行されず SDK のエラー（S-1 の結果どおり `InvalidToolApprovalSignatureError` など）になる。既存の 3 種の停止条件と停止理由は変わらない
-  _Prove:_ 方針の写像 → `toolApproval` を渡さない（破壊的ツールが承認なしで実行される）; 署名鍵の写像 → `experimental_toolApprovalSecret` を渡さない（改ざんした署名で再開してもエラーにならない）; 承認なしの結合の拒否 → `approval` の必須検査を外す; ゲートの同一性 → 同一性の比較を外す; 停止で実行しない → 方針が `"user-approval"` でもツールを実行する写像にする（`"approved"` に変換する）; 停止条件の維持 → 既存の停止条件の合成から `stepCountIs` を落とす（既存のテストが落ちる）
+  _Prove:_ 方針の写像 → `toolApproval` を渡さない（破壊的ツールが承認なしで実行される）; 署名鍵の写像 → `experimental_toolApprovalSecret` を渡さない（改ざんした署名で再開してもエラーにならない）; 承認なしの結合の拒否 → `approval` の必須検査を外す; ゲートの同一性 → 同一性の比較を外す; 停止で実行しない → 方針が `"user-approval"` でもツールを実行する写像にする（`"approved"` に変換する）; 停止条件の維持 → 既存の停止条件の合成から歩数の上限（`stepLimit`）を落とす（既存のテストが落ちる）
 - [ ] 9.2 (P) `prepareStep`、計測の設定、ステップの観測
   _Boundary:_ `ai-core/agents/guarded-agent.ts`, `ai-core/agents/guarded-agent.test.ts`, `ai-core/agents/index.ts`, `ai-core/agents/index.test.ts`
   _Depends:_ 9.1
@@ -367,7 +367,7 @@ _Traces:_ REQ-001, REQ-004, REQ-005, C5
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 9.1: ゲートの同一性は `.gate` と `.runId` で比べる（`bind()` は毎回新しいハンドルを作る）。名前のないハンドルは不一致として拒否する。拒否した呼び出しは SDK が自動の承認要求（`isAutomatic: true`）として流すので、承認要求を扱う側は自動のものを飛ばす。
 
 ---
 
@@ -539,6 +539,7 @@ _Traces:_ REQ-004, C11
 ### Implementation Notes
 
 - 13.2: 本文は書き換えずに保存する。存在しないチケットは外部キー違反（23503）で判定し、`TicketNotFoundError` を返す。同じ承認 ID の 2 回目の送信は 2 行になるので、13.3 のツールは `send` の前に台帳で承認を消費する。`sent_at` が同じ行の順序は ID 順で、送信順ではない。
+- 13.4: `issue_write` の作成だけを通すため、入力を `method: "create"` の厳格なスキーマで検証し、`execute` でも再検証する（SDK を経ない呼び出しのため）。書き込みのレジストリのツールは `buildToolSet` でしか変換できないので、内部で 1 ツールの集合を作って呼ぶ。
 
 ---
 
@@ -791,6 +792,7 @@ _Traces:_ REQ-002, C14
 - 17.9: ファイルを開いた後、書く前に場所を照合し直す。差し替えを見つけると書かずに拒否する（空のファイルは残りうる）。拒否するのは本体と作業ディレクトリのリポジトリだけで、ほかの git リポジトリの扱いは 17.10 で決める。
 - 17.1: 同じキーを繰り返す写しは `unparsable` として報告する。
 - 17.2: 正本はメモリだけに置き、バイトを返す手段はない。`restoreBeforeVerify` は読んでから必ず書き戻し、読めない・書けない場合は改ざんとして扱う。書き戻しの失敗は `VerificationScriptError`。17.7 が登録し、17.3 と 17.8 が使う。`restoreAll`（セッション開始時の退行検証用）を足した。
+- 17.6: 同じステップ内の 2 つの呼び出しが両方検証しないよう、最初の `await` の前に枠を取る。検証の失敗はセッションの 1 件を消費しない。検証前の復元で見つけた改ざんは `markFeaturePassing` が進捗ログに記録する。
 
 ---
 
@@ -892,7 +894,7 @@ _Traces:_ REQ-004, C8, C9, C19
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 19.1: `ingest` の出所はツール名なので、要旨の記録は論文ごとではなく呼び出しごとになる。手書きの記録は外した（二重になるため）。新しいイベントの種類は Web の `AgentInspector.tsx` のラベル表にも要る。
 
 ---
 
