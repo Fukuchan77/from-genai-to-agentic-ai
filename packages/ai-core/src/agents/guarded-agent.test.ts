@@ -4,7 +4,9 @@ import {
 	InvalidToolApprovalSignatureError,
 	type LanguageModel,
 	type ModelMessage,
+	registerTelemetry,
 	simulateReadableStream,
+	type Telemetry,
 	type ToolSet,
 	tool,
 	type UIMessageChunk,
@@ -47,7 +49,7 @@ import {
 	MAX_AGENT_TOOLS,
 	type RunObserver,
 } from "./guarded-agent";
-import { createExternalContentLog } from "./observer";
+import { createExternalContentLog, type StepView } from "./observer";
 
 const LIMITS: LoopLimits = {
 	maxSteps: 10,
@@ -1285,5 +1287,413 @@ describe("createGuardedAgent: approval binding check", () => {
 
 	it("accepts a tool set with a destructive tool when an approval is given", () => {
 		expect(() => approvalAgent(approvalSetup())).not.toThrow();
+	});
+});
+
+/** A model that makes `calls` at its first step and answers in text at the next one. */
+function callThenAnswerModel(
+	calls: readonly { readonly toolName: string; readonly input: string }[],
+): MockLanguageModelV4 {
+	const usage = {
+		inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+		outputTokens: { total: 1, text: 1, reasoning: 0 },
+	};
+	let step = 0;
+	return new MockLanguageModelV4({
+		doStream: async () => {
+			step += 1;
+			const first = step === 1;
+			return {
+				stream: simulateReadableStream({
+					chunks: [
+						{ type: "stream-start", warnings: [] },
+						...(first
+							? calls.map((call, index) => ({
+									type: "tool-call" as const,
+									toolCallId: `call-${index}`,
+									...call,
+								}))
+							: [
+									{ type: "text-start" as const, id: "t1" },
+									{ type: "text-delta" as const, id: "t1", delta: "終わりました。" },
+									{ type: "text-end" as const, id: "t1" },
+								]),
+						{
+							type: "finish",
+							finishReason: { unified: first ? "tool-calls" : "stop", raw: undefined },
+							usage,
+						},
+					],
+					initialDelayInMs: null,
+					chunkDelayInMs: null,
+				}),
+			};
+		},
+	});
+}
+
+const REPLACED_TEXT = "置き換えた計算の依頼";
+
+/** Replaces the history before the first step only, the way a compaction does when it fires once. */
+const replaceFirstStep: NonNullable<GuardedAgentOptions<ToolSet>["prepareStep"]> = ({
+	stepNumber,
+}) => (stepNumber === 0 ? { messages: [{ role: "user", content: REPLACED_TEXT }] } : undefined);
+
+describe("createGuardedAgent: prepareStep", () => {
+	it("sends a messages override to the model and carries it into the later steps", async () => {
+		const clock = createFakeClock();
+		const model = chatModel() as MockLanguageModelV4;
+		const guarded = createGuardedAgent(options({ clock, model, prepareStep: replaceFirstStep }));
+
+		await runToEnd(guarded, "元の計算の依頼");
+
+		expect((await guarded.done).steps).toBe(3);
+		expect(model.doStreamCalls).toHaveLength(3);
+		for (const call of model.doStreamCalls) {
+			const prompt = JSON.stringify(call.prompt);
+			expect(prompt).toContain(REPLACED_TEXT);
+			expect(prompt).not.toContain("元の計算の依頼");
+		}
+	});
+
+	it("offers the model no tool at a step where prepareStep returns no active tool", async () => {
+		const clock = createFakeClock();
+		const model = chatModel() as MockLanguageModelV4;
+		const guarded = createGuardedAgent(
+			options({ clock, model, prepareStep: () => ({ activeTools: [] }) }),
+		);
+
+		await runToEnd(guarded, "こんにちは");
+
+		expect((await guarded.done).stopReason).toBe("completed");
+		expect(model.doStreamCalls[0]?.tools ?? []).toEqual([]);
+	});
+
+	it("sets no prepareStep on the agent when none is given", () => {
+		const clock = createFakeClock();
+
+		const guarded = createGuardedAgent(options({ clock }));
+
+		expect(guarded.agent.settings).not.toHaveProperty("prepareStep");
+	});
+
+	it("ends the run as an error without leaking or logging the message when prepareStep throws", async () => {
+		const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+		const clock = createFakeClock();
+		const guarded = createGuardedAgent(
+			options({
+				clock,
+				prepareStep: () => {
+					throw new Error(`summarizer failed with ${FAKE_SECRET}`);
+				},
+			}),
+		);
+
+		const chunks = await runToEnd(guarded, "計算してください");
+
+		expect(await guarded.done).toMatchObject({
+			stopReason: "error",
+			steps: 0,
+			error: { code: "unexpected", message: AGENT_RUN_ERROR_MESSAGE },
+		});
+		expect(JSON.stringify(chunks)).not.toContain(FAKE_SECRET);
+		expect(consoleError).not.toHaveBeenCalled();
+		consoleError.mockRestore();
+	});
+
+	it("still times out and ends the stream while prepareStep never settles", async () => {
+		const clock = createFakeClock();
+		const called = deferred();
+		const guarded = createGuardedAgent(
+			options({
+				clock,
+				prepareStep: () => {
+					called.resolve();
+					return new Promise<never>(() => {});
+				},
+			}),
+		);
+
+		const run = runToEnd(guarded, "計算してください");
+		await called.promise;
+		clock.advanceBy(LIMITS.maxDurationMs);
+		await run;
+
+		expect(await guarded.done).toMatchObject({ stopReason: "timeout", steps: 0 });
+	});
+});
+
+describe("createGuardedAgent: telemetry", () => {
+	afterEach(() => {
+		globalThis.AI_SDK_TELEMETRY_INTEGRATIONS = undefined;
+	});
+
+	it("passes no telemetry setting to the SDK when none is given", () => {
+		const clock = createFakeClock();
+
+		const guarded = createGuardedAgent(options({ clock }));
+
+		expect(guarded.agent.settings).not.toHaveProperty("telemetry");
+	});
+
+	it.each([true, false])(
+		"enables telemetry under the function id with content recording %s",
+		(recordContent) => {
+			const clock = createFakeClock();
+
+			const guarded = createGuardedAgent(
+				options({ clock, telemetry: { functionId: "test-agent", recordContent } }),
+			);
+
+			expect(guarded.agent.settings.telemetry).toEqual({
+				isEnabled: true,
+				functionId: "test-agent",
+				recordInputs: recordContent,
+				recordOutputs: recordContent,
+			});
+		},
+	);
+
+	it.each([true, false])(
+		"gives a registered integration the content only when recording is %s",
+		async (recordContent) => {
+			const events: string[] = [];
+			const functionIds: unknown[] = [];
+			const keep = (event: unknown) => {
+				events.push(JSON.stringify(event));
+				functionIds.push((event as { functionId?: unknown }).functionId);
+			};
+			registerTelemetry({ onStart: keep, onStepEnd: keep } as Telemetry);
+			const clock = createFakeClock();
+			const guarded = createGuardedAgent(
+				options({ clock, telemetry: { functionId: "test-agent", recordContent } }),
+			);
+
+			await runToEnd(guarded, "秘密の依頼: こんにちは");
+			await guarded.done;
+
+			expect(functionIds).toEqual(["test-agent", "test-agent"]);
+			expect(events[0]?.includes("秘密の依頼")).toBe(recordContent);
+		},
+	);
+});
+
+/** Records every step and the end of the run in the order the agent reports them. */
+function stepObserver(): RunObserver & {
+	readonly log: string[];
+	readonly steps: StepView[];
+} {
+	const log: string[] = [];
+	const steps: StepView[] = [];
+	return {
+		log,
+		steps,
+		onStepEnd: (step) => {
+			log.push("step");
+			steps.push(step);
+		},
+		onRunEnd: () => {
+			log.push("end");
+		},
+	};
+}
+
+describe("createGuardedAgent: step observation", () => {
+	it("reports every step in order, with its calls and text, before the run summary", async () => {
+		const clock = createFakeClock();
+		const observer = stepObserver();
+		const guarded = createGuardedAgent(options({ clock, observers: [observer] }));
+
+		await runToEnd(guarded, "計算してください");
+		await guarded.done;
+
+		expect(observer.log).toEqual(["step", "step", "step", "end"]);
+		expect(observer.steps).toEqual([
+			{
+				toolCalls: [{ name: "calculator", input: { expression: "1 + 2" }, risk: "read-only" }],
+				text: "",
+			},
+			{
+				toolCalls: [{ name: "calculator", input: { expression: "3 * 4" }, risk: "read-only" }],
+				text: "",
+			},
+			{ toolCalls: [], text: "1 + 2 = 3、3 * 4 = 12 です。" },
+		]);
+		const first = observer.steps[0];
+		expect(Object.isFrozen(first)).toBe(true);
+		expect(Object.isFrozen(first?.toolCalls)).toBe(true);
+		expect(Object.isFrozen(first?.toolCalls[0])).toBe(true);
+	});
+
+	it("reports the steps of a direct agent.generate() as well", async () => {
+		const clock = createFakeClock();
+		const observer = stepObserver();
+		const guarded = createGuardedAgent(options({ clock, observers: [observer] }));
+
+		await guarded.agent.generate({ prompt: "計算してください", abortSignal: guarded.abortSignal });
+
+		expect(observer.log).toEqual(["step", "step", "step", "end"]);
+	});
+
+	it.each([
+		["writeNote", "write", { text: "メモ" }],
+		["deleteNote", "destructive", { id: "A" }],
+	] as const)("reports a call to %s with the risk %s", async (name, risk, input) => {
+		const setup = approvalSetup({ tools: [writeNoteTool(), deleteNoteTool([])] });
+		const observer = stepObserver();
+		const guarded = approvalAgent(setup, {
+			model: callThenAnswerModel([{ toolName: name, input: JSON.stringify(input) }]),
+			observers: [observer],
+		});
+
+		await collectParts(guarded, [USER_DELETE]);
+		await guarded.done;
+
+		expect(observer.steps[0]?.toolCalls).toEqual([{ name, input, risk }]);
+	});
+
+	it("reports a call to a tool that is not in the set as destructive and keeps the run going", async () => {
+		const clock = createFakeClock();
+		const observer = stepObserver();
+		const onObserverError = vi.fn();
+		const guarded = createGuardedAgent(
+			options({
+				clock,
+				model: callThenAnswerModel([{ toolName: "shellExec", input: '{"command":"ls"}' }]),
+				observers: [observer],
+				onObserverError,
+			}),
+		);
+
+		await collectParts(guarded, [{ role: "user", content: "実行してください" }]);
+
+		expect(await guarded.done).toMatchObject({ stopReason: "completed", steps: 2 });
+		expect(observer.steps[0]?.toolCalls).toEqual([
+			{ name: "shellExec", input: { command: "ls" }, risk: "destructive" },
+		]);
+		expect(onObserverError).not.toHaveBeenCalled();
+	});
+
+	it.each(["constructor", "__proto__", "riskOf"])(
+		"reports every call of a step in order, taking the invented name %s for destructive",
+		async (name) => {
+			const clock = createFakeClock();
+			const observer = stepObserver();
+			const guarded = createGuardedAgent(
+				options({
+					clock,
+					model: callThenAnswerModel([
+						{ toolName: "calculator", input: '{"expression":"1 + 2"}' },
+						{ toolName: name, input: "{}" },
+					]),
+					observers: [observer],
+				}),
+			);
+
+			await collectParts(guarded, [{ role: "user", content: "計算してください" }]);
+			await guarded.done;
+
+			expect(observer.steps[0]?.toolCalls).toEqual([
+				{ name: "calculator", input: { expression: "1 + 2" }, risk: "read-only" },
+				{ name, input: {}, risk: "destructive" },
+			]);
+		},
+	);
+
+	it("reports a registered tool called with an invalid input with that tool's risk and the raw input", async () => {
+		const clock = createFakeClock();
+		const observer = stepObserver();
+		const guarded = createGuardedAgent(
+			options({
+				clock,
+				model: callThenAnswerModel([{ toolName: "calculator", input: "{壊れた" }]),
+				observers: [observer],
+			}),
+		);
+
+		await collectParts(guarded, [{ role: "user", content: "計算してください" }]);
+
+		expect(await guarded.done).toMatchObject({ stopReason: "completed", steps: 2 });
+		expect(observer.steps[0]?.toolCalls).toEqual([
+			{ name: "calculator", input: "{壊れた", risk: "read-only" },
+		]);
+	});
+
+	it("keeps the run and the other observers intact when onStepEnd throws", async () => {
+		const clock = createFakeClock();
+		const failure = new Error("step observer failed");
+		const failing: RunObserver = {
+			onStepEnd: () => {
+				throw failure;
+			},
+			onRunEnd: () => {},
+		};
+		const later = stepObserver();
+		const reported: [unknown, RunObserver][] = [];
+		const guarded = createGuardedAgent(
+			options({
+				clock,
+				observers: [failing, later],
+				onObserverError: (error, observer) => reported.push([error, observer]),
+			}),
+		);
+
+		await runToEnd(guarded, "計算してください");
+
+		expect(await guarded.done).toMatchObject({
+			stopReason: "completed",
+			steps: 3,
+			toolsCalled: ["calculator", "calculator"],
+		});
+		expect(later.log).toEqual(["step", "step", "step", "end"]);
+		expect(reported).toEqual([
+			[failure, failing],
+			[failure, failing],
+			[failure, failing],
+		]);
+	});
+
+	it("keeps the run intact when onStepEnd and onObserverError both throw", async () => {
+		const clock = createFakeClock();
+		const later = stepObserver();
+		const guarded = createGuardedAgent(
+			options({
+				clock,
+				observers: [
+					{
+						onStepEnd: () => {
+							throw new Error("step observer failed");
+						},
+						onRunEnd: () => {},
+					},
+					later,
+				],
+				onObserverError: () => {
+					throw new Error("reporter failed");
+				},
+			}),
+		);
+
+		await runToEnd(guarded, "計算してください");
+
+		expect((await guarded.done).stopReason).toBe("completed");
+		expect(later.log).toEqual(["step", "step", "step", "end"]);
+	});
+
+	it("reports no step after the run has been finalised", async () => {
+		const clock = createFakeClock();
+		const observer = stepObserver();
+		const guarded = createGuardedAgent(
+			options({
+				clock,
+				model: midStreamErrorModel(new Error("overloaded")),
+				observers: [observer],
+			}),
+		);
+
+		await runToEnd(guarded, "こんにちは");
+		await guarded.done;
+
+		expect(observer.log).toEqual(["end"]);
 	});
 });

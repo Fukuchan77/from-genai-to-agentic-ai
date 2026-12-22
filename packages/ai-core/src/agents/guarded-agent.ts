@@ -10,13 +10,14 @@ import {
 } from "ai";
 import type { FatalErrorCode, FatalLatch } from "../aci/fatal";
 import { asRiskAware, fatalLatchOf, gateHandleOf } from "../aci/tool-set";
-import type { GuardedToolSet } from "../aci/types";
+import type { GuardedToolSet, ToolRisk } from "../aci/types";
 import { ConfigError } from "../config/load";
 import type { RenderedSystemPrompt } from "../context/system-prompt";
 import { PlatformError, type PlatformErrorCode } from "../errors";
 import type { Clock } from "../ports/clock";
 import type { ApprovalBinding } from "../safety/approval-gate";
 import type { ApprovalDecision } from "../safety/approval-policy";
+import type { StepView } from "./observer";
 import { createRunStopConditions } from "./stop-conditions";
 import { type AbortCause, deriveStopReason, type StopReason } from "./stop-reason";
 
@@ -86,6 +87,14 @@ export interface RunObserver {
 	onRunEnd(summary: AgentRunSummary): void;
 }
 
+/** How the run's LLM and tool calls are traced. */
+export interface TelemetrySettings {
+	/** The name the run's telemetry is grouped under. */
+	readonly functionId: string;
+	/** Whether prompts, tool inputs and outputs are recorded in the telemetry. */
+	readonly recordContent: boolean;
+}
+
 export interface GuardedAgentOptions<TOOLS extends ToolSet> {
 	readonly model: LanguageModel;
 	/** Only `SystemPromptTemplate.render` produces one; a plain string is a type error. */
@@ -105,10 +114,10 @@ export interface GuardedAgentOptions<TOOLS extends ToolSet> {
 	readonly signal: AbortSignal;
 	readonly observers?: readonly RunObserver[] | undefined;
 	/**
-	 * Receives an exception thrown by an observer's `onRunEnd`, with that observer. The run's
-	 * outcome, `done` and the other observers are unaffected either way. Defaults to a no-op; an
-	 * implementation must not log the error's message or the summary's raw values (constitution 7).
-	 * An exception thrown by this callback itself is ignored.
+	 * Receives an exception thrown by an observer's `onStepEnd` or `onRunEnd`, with that observer.
+	 * The run's outcome, `done` and the other observers are unaffected either way. Defaults to a
+	 * no-op; an implementation must not log the error's message, the step's content or the summary's
+	 * raw values (constitution 7). An exception thrown by this callback itself is ignored.
 	 */
 	readonly onObserverError?: ((error: unknown, observer: RunObserver) => void) | undefined;
 	/**
@@ -116,6 +125,18 @@ export interface GuardedAgentOptions<TOOLS extends ToolSet> {
 	 * the agent runs with the same `num_ctx` as chat and summaries.
 	 */
 	readonly providerOptions?: ToolLoopAgentSettings<never, TOOLS>["providerOptions"] | undefined;
+	/**
+	 * Given to the SDK unchanged; it runs before every step. A `messages` override carries forward
+	 * to the later steps, while `activeTools` applies to that step only. The run's abort signal does
+	 * not reach it: a step it never finishes preparing still ends with the run, but its own work
+	 * (e.g. a summarising LLM call) has to be cancelled by the function itself.
+	 */
+	readonly prepareStep?: ToolLoopAgentSettings<never, TOOLS>["prepareStep"] | undefined;
+	/**
+	 * Traces the run. Without it the agent passes no telemetry setting, which leaves the SDK's
+	 * default: nothing is traced unless an integration was registered globally.
+	 */
+	readonly telemetry?: TelemetrySettings | undefined;
 }
 
 /** The `run` message metadata sent with the UI stream's `finish` chunk. */
@@ -236,6 +257,35 @@ function toolApprovalFrom(
 			return { type: "denied", reason: POLICY_FAILURE_REASON };
 		}
 	};
+}
+
+function telemetryOptions({ functionId, recordContent }: TelemetrySettings) {
+	return {
+		isEnabled: true,
+		functionId,
+		recordInputs: recordContent,
+		recordOutputs: recordContent,
+	};
+}
+
+/**
+ * A name that is not in the set (the model can invent one) has no risk class. It never runs, but it
+ * is reported as the most severe class, so that nothing reading the steps takes it for harmless.
+ */
+function reportedRisk(tools: GuardedToolSet, toolName: string): ToolRisk {
+	try {
+		return asRiskAware(tools).riskOf(toolName);
+	} catch {
+		return "destructive";
+	}
+}
+
+/** What observers are given about a step; frozen because they all share it. */
+function stepView<TOOLS extends ToolSet>(tools: GuardedToolSet, step: StepResult<TOOLS>): StepView {
+	const toolCalls = step.toolCalls.map(({ toolName, input }) =>
+		Object.freeze({ name: toolName, input, risk: reportedRisk(tools, toolName) }),
+	);
+	return Object.freeze({ toolCalls: Object.freeze(toolCalls), text: step.text });
 }
 
 function runErrorCode(error: unknown): AgentRunErrorCode {
@@ -386,6 +436,14 @@ export function createGuardedAgent<TOOLS extends ToolSet>(
 		steps += 1;
 		addUsage(step.usage);
 		for (const call of step.toolCalls) toolsCalled.push(call.toolName);
+		const view = stepView(options.tools, step);
+		for (const observer of observers) {
+			try {
+				observer.onStepEnd?.(view);
+			} catch (error) {
+				reportObserverError(error, observer);
+			}
+		}
 	};
 	// The cast resolves `ToolsContextSettings<TOOLS>`, a conditional type TypeScript cannot evaluate
 	// for a generic TOOLS. ACI tools take no `toolsContext`, so the settings need none.
@@ -397,6 +455,8 @@ export function createGuardedAgent<TOOLS extends ToolSet>(
 			? stopWhen
 			: [...stopWhen, latchTripped(fatal)]) satisfies StopCondition<TOOLS>[],
 		...(options.providerOptions ? { providerOptions: options.providerOptions } : {}),
+		...(options.prepareStep ? { prepareStep: options.prepareStep } : {}),
+		...(options.telemetry ? { telemetry: telemetryOptions(options.telemetry) } : {}),
 		...(options.approval
 			? {
 					toolApproval: toolApprovalFrom(options.approval),
