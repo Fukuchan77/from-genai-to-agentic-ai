@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type AciTool, defineAciTool, formatInputGuide, ToolExecutionError } from "../aci";
+import { runIrreversible } from "../aci/define-tool";
 import { type Mailbox, type MailboxEntry, TicketNotFoundError } from "./mailbox";
 import type { Ticket, TicketStore } from "./ticket-store";
 
@@ -106,7 +107,8 @@ export function createSendHelpdeskReplyTool({
 		inputSchema: sendInputSchema,
 		risk: "destructive",
 		outboundTextFields: ["body"],
-		execute: async (input, { approvalId, abortSignal }) => {
+		execute: async (input, context) => {
+			const { approvalId } = context;
 			if (!approvalId) {
 				throw new ToolExecutionError("承認されていないため、回答は送信していません。", {
 					nextAction: "回答は送らず、学習者の承認が必要であることを伝えてください。",
@@ -117,12 +119,14 @@ export function createSendHelpdeskReplyTool({
 				throw notSent();
 			});
 			if (ticket === undefined) throw unknownRecipient();
-			// A run that was stopped or timed out during the lookup must not send afterwards.
-			abortSignal.throwIfAborted();
-			const entry = await mailbox.send({ ticketId, body, approvalId }).catch((error: unknown) => {
-				// The ticket can be removed between the lookup and the send.
-				throw error instanceof TicketNotFoundError ? unknownRecipient() : notSent();
-			});
+			// A run that was stopped or timed out during the lookup must not send afterwards, and a send
+			// that has begun must be reported as it ends.
+			const entry = await runIrreversible(context, () =>
+				mailbox.send({ ticketId, body, approvalId }).catch((error: unknown) => {
+					// The ticket can be removed between the lookup and the send.
+					throw error instanceof TicketNotFoundError ? unknownRecipient() : notSent();
+				}),
+			);
 			return { ...entry, sentAt: entry.sentAt.toISOString() };
 		},
 	});

@@ -13,6 +13,7 @@ import { classifyToolError } from "./fatal";
 import { formatInputGuide } from "./input-guide";
 import {
 	type AciTool,
+	type AciToolContext,
 	type AciToolDefinition,
 	TOOL_RISKS,
 	type ToolFailure,
@@ -308,6 +309,22 @@ function failureFrom(name: string, error: unknown, runtime: ToolRuntime): ToolFa
 	};
 }
 
+/** The calls whose `runIrreversible` work has begun, keyed by the context their tool was given. */
+const irreversible = new WeakSet<AciToolContext>();
+
+/**
+ * Runs the part of a tool that cannot be taken back, such as sending a message. When the call was
+ * already stopped or timed out it throws and `work` never starts. Once `work` has started, neither
+ * the time limit nor a stop ends the call: the tool reports what really happened, so a message that
+ * was sent is never reported as a timeout that invites a retry. Nothing else bounds the wait, so
+ * keep `work` to the one operation. Pass the context `execute` received, not a copy.
+ */
+export function runIrreversible<T>(context: AciToolContext, work: () => Promise<T>): Promise<T> {
+	context.abortSignal.throwIfAborted();
+	irreversible.add(context);
+	return work();
+}
+
 async function executeWithGuards<INPUT, OUTPUT>(
 	definition: AciToolDefinition<INPUT, OUTPUT>,
 	runtime: ToolRuntime,
@@ -320,23 +337,29 @@ async function executeWithGuards<INPUT, OUTPUT>(
 
 	const timeoutSignal = runtime.clock.timeoutSignal(timeoutMs);
 	const abortSignal = callerSignal ? AbortSignal.any([callerSignal, timeoutSignal]) : timeoutSignal;
-	try {
-		const data = await raceWithAbort(
-			Promise.resolve().then(() => {
-				// Set only for a call that ran after the learner approved it.
-				const approvalId = runtime.gate?.approvalIdOf(options.toolCallId);
-				return definition.execute(input, {
-					abortSignal,
-					clock: runtime.clock,
-					toolCallId: options.toolCallId,
-					...(approvalId === undefined ? {} : { approvalId }),
-				});
-			}),
+	let context: AciToolContext | undefined;
+	const execution = Promise.resolve().then(() => {
+		// Set only for a call that ran after the learner approved it.
+		const approvalId = runtime.gate?.approvalIdOf(options.toolCallId);
+		context = {
 			abortSignal,
-		);
-		return { ok: true, data };
+			clock: runtime.clock,
+			toolCallId: options.toolCallId,
+			...(approvalId === undefined ? {} : { approvalId }),
+		};
+		return definition.execute(input, context);
+	});
+	try {
+		return { ok: true, data: await raceWithAbort(execution, abortSignal) };
 	} catch (error) {
 		if (abortSignal.aborted) {
+			if (context !== undefined && irreversible.has(context)) {
+				try {
+					return { ok: true, data: await execution };
+				} catch (failure) {
+					return { ok: false, failure: failureFrom(definition.name, failure, runtime) };
+				}
+			}
 			// The first signal to abort decides: a learner's stop propagates, a timeout becomes a result.
 			if (timeoutSignal.aborted && abortSignal.reason === timeoutSignal.reason) {
 				return {

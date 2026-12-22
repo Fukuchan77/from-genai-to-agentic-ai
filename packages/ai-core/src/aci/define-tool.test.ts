@@ -8,7 +8,12 @@ import { createApprovalGate } from "../safety/approval-gate";
 import { createMemoryAuditLog } from "../safety/audit-log";
 import { createToolCallingModel } from "../testing/mock-models";
 import { describeTool } from "../testing/tool-description";
-import { defineAciTool, effectiveToolTimeoutMs, ToolExecutionError } from "./define-tool";
+import {
+	defineAciTool,
+	effectiveToolTimeoutMs,
+	runIrreversible,
+	ToolExecutionError,
+} from "./define-tool";
 import { checkDescription } from "./description-check";
 import { buildToolSet } from "./tool-set";
 import { createCalculatorTool } from "./tools/calculator";
@@ -341,6 +346,108 @@ describe("defineAciTool", () => {
 			expect(() => tool.toTool({ clock: createFakeClock(), toolTimeoutMs })).toThrow(ConfigError);
 		},
 	);
+});
+
+describe("runIrreversible", () => {
+	/** A tool that prepares, then does work that cannot be taken back. */
+	function sender() {
+		const prepared = Promise.withResolvers<void>();
+		const sent = Promise.withResolvers<string>();
+		const started = vi.fn(() => sent.promise);
+		const send = defineAciTool({
+			name: "send",
+			description: describeTool("Sends the text."),
+			inputSchema: echoSchema,
+			risk: "read-only",
+			execute: async (_input, context) => {
+				await prepared.promise;
+				return runIrreversible(context, started);
+			},
+		});
+		return { send, prepared, sent, started };
+	}
+
+	it("reports the real result of work that outlasts the time limit", async () => {
+		const clock = createFakeClock();
+		const { send, prepared, sent, started } = sender();
+		const pending = track(run(send.toTool({ clock, toolTimeoutMs: 1_000 }), { text: "x" }));
+		prepared.resolve();
+		await flush();
+		expect(started).toHaveBeenCalledTimes(1);
+
+		clock.advanceBy(1_000);
+		await flush();
+		expect(pending.settled()).toBe(false);
+
+		sent.resolve("sent");
+		await expect(pending.promise).resolves.toEqual({ ok: true, data: "sent" });
+	});
+
+	it("reports the real failure of work that outlasts the time limit", async () => {
+		const clock = createFakeClock();
+		const { send, prepared, sent } = sender();
+		const pending = run(send.toTool({ clock, toolTimeoutMs: 1_000 }), { text: "x" });
+		prepared.resolve();
+		await flush();
+		clock.advanceBy(1_000);
+		await flush();
+
+		sent.reject(new ToolExecutionError("送信できませんでした。"));
+
+		await expect(pending).resolves.toEqual({
+			ok: false,
+			failure: { kind: "recoverable", summary: "送信できませんでした。" },
+		});
+	});
+
+	it("reports the real result when the caller stops the run after the work began", async () => {
+		const caller = new AbortController();
+		const { send, prepared, sent } = sender();
+		const pending = run(
+			send.toTool({ clock: createFakeClock(), toolTimeoutMs: 1_000 }),
+			{ text: "x" },
+			caller.signal,
+		);
+		prepared.resolve();
+		await flush();
+		caller.abort(new Error("stopped by the learner"));
+		sent.resolve("sent");
+
+		await expect(pending).resolves.toEqual({ ok: true, data: "sent" });
+	});
+
+	it("does not start the work once the time limit has passed", async () => {
+		const clock = createFakeClock();
+		const { send, prepared, started } = sender();
+		const pending = run(send.toTool({ clock, toolTimeoutMs: 1_000 }), { text: "x" });
+		await flush();
+		clock.advanceBy(1_000);
+		await expect(pending).resolves.toMatchObject({ ok: false, failure: { kind: "timeout" } });
+
+		prepared.resolve();
+		await flush();
+
+		expect(started).not.toHaveBeenCalled();
+	});
+
+	it("does not start the work once the caller has stopped the run", async () => {
+		const caller = new AbortController();
+		const reason = new Error("stopped by the learner");
+		const { send, prepared, started } = sender();
+		const pending = run(
+			send.toTool({ clock: createFakeClock(), toolTimeoutMs: 1_000 }),
+			{ text: "x" },
+			caller.signal,
+		);
+		await flush();
+		caller.abort(reason);
+		await expect(pending).rejects.toBe(reason);
+
+		prepared.resolve();
+		await flush();
+
+		expect(started).not.toHaveBeenCalled();
+	});
 });
 
 describe("defineAciTool: description check", () => {

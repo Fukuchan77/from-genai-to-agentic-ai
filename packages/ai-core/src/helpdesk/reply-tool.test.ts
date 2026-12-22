@@ -402,6 +402,67 @@ describe("createSendHelpdeskReplyTool: the tool's time limit", () => {
 	});
 });
 
+describe("createSendHelpdeskReplyTool: a send that has begun", () => {
+	/** Calls the tool with a mailbox whose `send` settles only when the test says so. */
+	async function sendInProgress() {
+		const clock = createFakeClock();
+		const store = Promise.withResolvers<void>();
+		const { mailbox, sent } = fakeMailbox();
+		const tool = createSendHelpdeskReplyTool({
+			mailbox: {
+				send: async (params) => {
+					await store.promise;
+					return mailbox.send(params);
+				},
+			},
+			tickets: fakeTickets().store,
+		});
+		const { tools } = buildToolSet(
+			[tool],
+			{},
+			{ clock, toolTimeoutMs: 5_000, gate: { approvalIdOf: () => "approval-1" } },
+		);
+		const controller = new AbortController();
+		const pending = tools[tool.name]?.execute?.(REPLY as never, {
+			toolCallId: "call-1",
+			messages: [],
+			context: undefined,
+			abortSignal: controller.signal,
+		});
+		await new Promise((resolve) => setImmediate(resolve));
+		return { clock, controller, pending, sent, store };
+	}
+
+	it("is reported as sent, not as a timeout, when it outlasts the time limit", async () => {
+		const { clock, pending, sent, store } = await sendInProgress();
+		clock.advanceBy(5_000);
+		await new Promise((resolve) => setImmediate(resolve));
+		store.resolve();
+
+		await expect(pending).resolves.toMatchObject({ ok: true, data: { approvalId: "approval-1" } });
+		expect(sent).toHaveLength(1);
+	});
+
+	it("is reported as sent when the run is stopped meanwhile", async () => {
+		const { controller, pending, sent, store } = await sendInProgress();
+		controller.abort(new Error("stopped by the learner"));
+		store.resolve();
+
+		await expect(pending).resolves.toMatchObject({ ok: true });
+		expect(sent).toHaveLength(1);
+	});
+
+	it("asks not to retry when it fails after the time limit", async () => {
+		const { clock, pending, store } = await sendInProgress();
+		clock.advanceBy(5_000);
+		store.reject(new Error(RAW_DATABASE_ERROR));
+
+		const outcome = (await pending) as ToolOutcome<unknown>;
+		expect(failureOf(outcome).nextAction).toContain("自動で再試行せず");
+		expect(JSON.stringify(outcome)).not.toContain("SECRET-PARAMETER");
+	});
+});
+
 describe("createSendHelpdeskReplyTool: behind the approval gate", () => {
 	it("stops for the learner's approval even in a run with no external content", async () => {
 		const run = gatedRun(REPLY);
