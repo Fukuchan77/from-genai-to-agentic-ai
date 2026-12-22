@@ -2,6 +2,21 @@
 
 ## 実装ログ
 
+### 2026-12-22 第 7 波の実装: **完了**（`/sdd-autopilot` の wave、9.2・13.1・13.3 の 3 タスク）
+
+- 境界: 3 タスクとも `tasks.md` の `_Boundary:_` に収まっている（枝ごとの変更ファイルを確認）。
+- 9.2: `createGuardedAgent` の `prepareStep`、`telemetry: { functionId, recordContent }`、各ステップの `RunObserver.onStepEnd`、`StepView`・`StepToolCall`・`TelemetrySettings` の公開（`01d98f9`）。RED: 82 件中 16 件失敗と `tsc` のエラー。PROVE: `prepareStep` を渡さない → 4 件失敗; `recordInputs` を常に `true` → 2 件失敗; 未指定でも `telemetry: { isEnabled: true }` → 1 件失敗; `onStepEnd` を最後だけ → 11 件失敗; 区分を常に `read-only` → 6 件失敗; `StepView` を `index.ts` から外す → `tsc` が TS2305。
+- 13.1: 読み取り 4 ツールの `externalContent: "file-content"`、`writeFile` と `deleteFile` の説明文の更新（`7634b68`）。RED: 7 件失敗。ゲート付きの登録と承認停止は 8.2 と 9.1 で成り立っていたため RED でも緑で、変異で証明した。PROVE: `deleteFile` を `read-only` → 6 件失敗; `readFile` の宣言を外す → 3 件失敗; 方針を常に `"not-applicable"` → 3 件失敗（`ENOENT`、ファイルが消える。境界外の `safety/approval-gate.ts` に一時的に掛けて戻した）; 旧文を残す → 2 ツールとも説明文の検査が失敗。worker の gate は 1 回目が負荷（load average 51）による `safety/sanitize.test.ts` の時間の検査で exit 1、2 回目で exit 0。
+- 13.3: `createSendHelpdeskReplyTool`、`createReadTicketTool` と `helpdesk/index.ts` の公開（`603067f`）。RED: `./reply-tool` がなく import で失敗、公開の検査も失敗。PROVE: 区分を `write` → 5 件失敗; `outboundTextFields` を外す → 4 件失敗; 承認 ID がなくても送る → 3 件失敗（`send` が文字列を求めるため `approvalId ?? "unapproved"` で代用）; `approvalId` に空文字 → 2 件失敗; `externalContent` を外す → 2 件失敗; 公開を外す → `index.test.ts` が失敗。
+- 検証: 統合後の `mise run gate` が緑（root 484 件、ai-core 5962 件・skipped 4（基準 5878 件 + 新規 84 件）、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 通過）。`spec-refs.sh --base afe4046` の違反なし。
+
+後のタスクへ引き継ぐもの（第 7 波）:
+
+- 9.2（以前からの不具合、未修正）: UI ストリームの経路では、存在しないツール名の呼び出しや不正な入力が 1 件あるだけで実行サマリが `error` で早く確定する。SDK の `toUIMessageChunk` がツールのエラーも `onError` に渡し、`createGuardedAgent` の `onError` がそこで確定するため。以後のステップは `steps` と `onStepEnd` に入らない。`agent.stream()` の直接の利用では起きない。
+- 9.2: 10.3 の要約の呼び出しは、run の中断シグナルを別の手段で受け取る。17.8 は `activeTools: []` を以降の毎ステップで返す。`prepareStep` は `instructions` を素の文字列で上書きできるので、使う側は上書きしない。確定後に終わったステップ（途中のエラー、中断）は観測者に届かない。`StepView` の `input` は SDK のオブジェクトそのものなので、18.3 は変更する前に複製する。`telemetry` を渡さなくても、全体に登録した統合は内容を記録する（14.3 の秘匿化が受け持つ）。
+- 13.1: `deleteFile` と `writeFile` はルート内の symlink を実体へ解決してから操作するので、承認画面のパスと、消える（上書きされる）ファイルが違うことがある（実体は必ず許可ルートの内側）。`workspace/README.md` と `docs/modules/3-1-aci-and-mcp.md` の「登録しない」「004 で有効にする想定」の記述が古い。20.13 では `apps/web/app/api/mcp/compare/route.test.ts` の `createFileTools` の利用に `safety` が要る。
+- 13.3: 本文は 4,000 文字まで、チケット番号は `T-` と 4 桁以上。15.x は台帳の消費が成功したときだけ再開する。`approvalIdOf` は同じ run と `toolCallId` の最も古い消費済みの承認を返すので、プロバイダーが `toolCallId` を使い回すと古い承認 ID が記録される。送信中に時間切れになると、送信自体は完了していることがある。
+
 ### 2026-12-22 第 6 波の出荷の判定: **GO**（4 タスク: 9.1、13.4、17.6、19.1）
 
 - 検証: `mise run gate` が緑（root 484 件、ai-core 5878 件・skipped 4、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 247 件）。`spec-refs.sh --base d1d5357` の違反なし。4 タスクとも境界（9.1 と 19.1 は広げた境界）に収まっている。spec drift なし（17.6 のコミットの失敗は進捗ログの「次の候補」の行で記録、13.4 の `server-unavailable`・`tool-unavailable` は `disabled` の細目、19.1 の出所のツール名は `ingest` の `source` の範囲）。

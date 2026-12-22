@@ -357,7 +357,7 @@ _Traces:_ REQ-001, REQ-004, REQ-005, C5
   _Traces:_ REQ-004, C5, C7
   _Done when:_ `createGuardedAgent` が `approval?: ApprovalBinding` を受け、`policy` を SDK の `toolApproval` に、`secret` を `experimental_toolApprovalSecret` に写し（この 2 つの設定名はこのファイルだけに現れる）、write / destructive を含むツール集合に `approval` がなければ `ConfigError`、ツール集合を作ったゲートと `approval` のゲートが別物なら `ConfigError` を投げる。`mock` のモデルで破壊的ツールを呼ぶと、ツールを実行せずにループが止まり、結果に署名付きの承認要求が入る。保持したメッセージの承認要求の署名か入力を改ざんして再開すると、ツールは実行されず SDK のエラー（S-1 の結果どおり `InvalidToolApprovalSignatureError` など）になる。既存の 3 種の停止条件と停止理由は変わらない
   _Prove:_ 方針の写像 → `toolApproval` を渡さない（破壊的ツールが承認なしで実行される）; 署名鍵の写像 → `experimental_toolApprovalSecret` を渡さない（改ざんした署名で再開してもエラーにならない）; 承認なしの結合の拒否 → `approval` の必須検査を外す; ゲートの同一性 → 同一性の比較を外す; 停止で実行しない → 方針が `"user-approval"` でもツールを実行する写像にする（`"approved"` に変換する）; 停止条件の維持 → 既存の停止条件の合成から歩数の上限（`stepLimit`）を落とす（既存のテストが落ちる）
-- [ ] 9.2 (P) `prepareStep`、計測の設定、ステップの観測
+- [x] 9.2 (P) `prepareStep`、計測の設定、ステップの観測
   _Boundary:_ `ai-core/agents/guarded-agent.ts`, `ai-core/agents/guarded-agent.test.ts`, `ai-core/agents/index.ts`, `ai-core/agents/index.test.ts`
   _Depends:_ 9.1
   _Requirements:_ 1.1, 5.1
@@ -368,6 +368,7 @@ _Traces:_ REQ-001, REQ-004, REQ-005, C5
 ### Implementation Notes
 
 - 9.1: ゲートの同一性は `.gate` と `.runId` で比べる（`bind()` は毎回新しいハンドルを作る）。名前のないハンドルは不一致として拒否する。拒否した呼び出しは SDK が自動の承認要求（`isAutomatic: true`）として流すので、承認要求を扱う側は自動のものを飛ばす。
+- 9.2: `prepareStep` の `messages` の上書きは以降のステップへ引き継がれるが、`activeTools` はそのステップだけに効く。`prepareStep` には run の中断シグナルが渡らない。集合にない名前のツール呼び出しは `destructive` として観測者に渡す。
 
 ---
 
@@ -507,7 +508,7 @@ _Depends:_ 8.3, 9.1, 11.1, 12.3
 _Requirements:_ 4.1, 4.7, 4.11, 4.15
 _Traces:_ REQ-004, C11
 
-- [ ] 13.1 (P) ファイル操作ツールの承認ゲートへの登録
+- [x] 13.1 (P) ファイル操作ツールの承認ゲートへの登録
   _Boundary:_ `ai-core/files/operations.ts`, `ai-core/files/tools.ts`, `ai-core/files/tools.test.ts`
   _Depends:_ 8.2, 9.1
   _Requirements:_ 4.1, 4.7, 4.15
@@ -521,7 +522,7 @@ _Traces:_ REQ-004, C11
   _Traces:_ REQ-004, C11
   _Done when:_ `createMailbox(db, { clock })` の `send({ ticketId, body, approvalId })` が `helpdesk_outbox` に承認した本文をそのまま（書き換えずに）保存して `MailboxEntry` を返し、存在しないチケットを拒否し、`list(ticketId?)` が送信記録を `sent_at` の順に返し、外部へは一切送らない（ネットワークを使わない）
   _Prove:_ 本文をそのまま保存 → 保存前に本文を `trim` する; 承認 ID の保存 → `approvalId` を保存しない; 存在しないチケットの拒否 → 外部キーの違反を握りつぶす; 送信順 → 並びを逆にする
-- [ ] 13.3 (P) ヘルプデスクの回答送信とチケット読み取りのツール
+- [x] 13.3 (P) ヘルプデスクの回答送信とチケット読み取りのツール
   _Boundary:_ `ai-core/helpdesk/reply-tool.ts`, `ai-core/helpdesk/reply-tool.test.ts`, `ai-core/helpdesk/index.ts`, `ai-core/helpdesk/index.test.ts`
   _Depends:_ 13.2, 8.3, 9.1
   _Requirements:_ 4.1, 4.7, 4.11, 4.15
@@ -540,6 +541,8 @@ _Traces:_ REQ-004, C11
 
 - 13.2: 本文は書き換えずに保存する。存在しないチケットは外部キー違反（23503）で判定し、`TicketNotFoundError` を返す。同じ承認 ID の 2 回目の送信は 2 行になるので、13.3 のツールは `send` の前に台帳で承認を消費する。`sent_at` が同じ行の順序は ID 順で、送信順ではない。
 - 13.4: `issue_write` の作成だけを通すため、入力を `method: "create"` の厳格なスキーマで検証し、`execute` でも再検証する（SDK を経ない呼び出しのため）。書き込みのレジストリのツールは `buildToolSet` でしか変換できないので、内部で 1 ツールの集合を作って呼ぶ。
+- 13.1: `externalContent` は `files/operations.ts` の読み取り 4 操作で宣言し、`files/tools.ts` が ACI ツールへ渡す（MCP サーバーは使わない）。`write` が承認を要するのは taint の後だけなので、説明文はモデルに「先に承認を得る」とは求めない。
+- 13.3: ツールの戻り値は plan の `MailboxEntry` ではなく、`sentAt` を ISO 文字列にした `SentReply`（`Date` を含むツール結果は次のターンのメッセージ検証に通らないため）。`readTicket` も同じ理由で日時を文字列にする。
 
 ---
 
