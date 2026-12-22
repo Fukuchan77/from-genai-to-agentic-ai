@@ -4,8 +4,8 @@
 #
 # Build with `mise run sandbox:build` (image name agentic-ai-sandbox:local).
 #
-# The base image is pinned by digest (python:3.13-slim, Python 3.13.16, built 2026-10-06).
-FROM python:3.13-slim@sha256:70729b46c69b4f1e97c4822c1af3df53a1476cf5ddc6c087c0c10bc3a5678c2f
+# The base image is pinned by digest (python:3.14-slim, Python 3.14.11, built 2026-12-19).
+FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
 
 # MPLBACKEND=Agg: matplotlib renders to files and memory, never to a display.
 ENV PYTHONDONTWRITEBYTECODE=1 \
