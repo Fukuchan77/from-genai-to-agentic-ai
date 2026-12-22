@@ -7,6 +7,7 @@ import { z } from "zod";
 import { applyResponseFormat } from "../aci/response-format.ts";
 import { ShortIdIndex } from "../aci/short-id.ts";
 import type { ToolRisk } from "../aci/types.ts";
+import type { ExternalContentKind } from "../agents/observer.ts";
 import { type PathError, resolveWorkspacePath } from "./path.ts";
 
 export const FILE_TOOL_NAMES = Object.freeze({
@@ -131,6 +132,8 @@ export interface FileOperation {
 	readonly description: string;
 	readonly inputSchema: z.ZodType;
 	readonly risk: ToolRisk;
+	/** Set when the result carries what files hold: their names or their text. */
+	readonly externalContent?: ExternalContentKind | undefined;
 	/** Validates `input` against `inputSchema` again, so no caller can run it with an unchecked value. */
 	run(input: unknown, signal: AbortSignal): Promise<string>;
 }
@@ -140,6 +143,7 @@ interface OperationDefinition<INPUT> {
 	readonly description: string;
 	readonly inputSchema: z.ZodType<INPUT>;
 	readonly risk: ToolRisk;
+	readonly externalContent?: ExternalContentKind;
 	run(input: INPUT, signal: AbortSignal): Promise<string>;
 }
 
@@ -148,6 +152,7 @@ const defineOperation = <INPUT>(definition: OperationDefinition<INPUT>): FileOpe
 	description: definition.description,
 	inputSchema: definition.inputSchema,
 	risk: definition.risk,
+	externalContent: definition.externalContent,
 	run: (input, signal) => definition.run(definition.inputSchema.parse(input), signal),
 });
 
@@ -421,8 +426,8 @@ const NO_MATCH = (query: string): string =>
 /**
  * The file operations of module 3-1. Every path is checked against the allowed
  * root by `resolveWorkspacePath`: a relative path or a missing file is a recoverable error with a fix
- * guide, and a path that leaves the root is fatal. `writeFile` and `deleteFile` are defined
- * for the MCP server to expose; no agent registers them before the approval gate.
+ * guide, and a path that leaves the root is fatal. `writeFile` and `deleteFile` change files, so an
+ * agent can register them only together with an approval gate.
  */
 export function createFileOperations(
 	options: CreateFileOperationsOptions,
@@ -439,6 +444,7 @@ export function createFileOperations(
 		].join("\n"),
 		inputSchema: listInput,
 		risk: "read-only",
+		externalContent: "file-content",
 		run: async (input) => {
 			const { root, real } = await context.target(input);
 			const info = await stat(real);
@@ -517,6 +523,7 @@ export function createFileOperations(
 		].join("\n"),
 		inputSchema: readInput,
 		risk: "read-only",
+		externalContent: "file-content",
 		run: async (input, abortSignal) => {
 			const { root, real } = await context.target(input);
 			const text = await context.readText(real, root, abortSignal);
@@ -534,6 +541,7 @@ export function createFileOperations(
 		].join("\n"),
 		inputSchema: searchInput,
 		risk: "read-only",
+		externalContent: "file-content",
 		run: async (input, abortSignal) => {
 			const { root, real } = await context.target(input);
 			const { hits, cut } = await context.search(root, real, input.query, abortSignal);
@@ -559,6 +567,7 @@ export function createFileOperations(
 		].join("\n"),
 		inputSchema: findAndReadInput,
 		risk: "read-only",
+		externalContent: "file-content",
 		run: async (input, abortSignal) => {
 			const { root, real } = await context.target(input);
 			const { hits, cut } = await context.search(root, real, input.query, abortSignal);
@@ -598,8 +607,8 @@ export function createFileOperations(
 		name: FILE_TOOL_NAMES.write,
 		description: [
 			"許可ルートの内側のファイルに本文を書き込む。同名のファイルがあれば内容を置き換える。",
-			"使うとき: 承認を得たうえで、ファイルを新しく作るとき、内容を置き換えるとき。",
-			"使わないとき: 読み取るだけのとき、許可ルートの外に書くとき、ディレクトリを作るとき。承認ゲート（M4）の実装までエージェントには登録されない。",
+			"使うとき: ファイルを新しく作るとき、内容を置き換えるとき。外部から取得した内容を読んだ後は、学習者が承認するまで実行されないことがある。",
+			"使わないとき: 読み取るだけのとき、許可ルートの外に書くとき、ディレクトリを作るとき。",
 			'例: {"path":"<許可ルート>/memo.txt","content":"明日の予定"}',
 		].join("\n"),
 		inputSchema: writeInput,
@@ -649,8 +658,8 @@ export function createFileOperations(
 		name: FILE_TOOL_NAMES.delete,
 		description: [
 			"許可ルートの内側の 1 つのファイルを削除する。元に戻せない。",
-			"使うとき: 承認を得たうえで、不要になったファイルを消すとき。",
-			"使わないとき: 中身を確認するだけのとき、ディレクトリを消すとき、許可ルートの外のファイル。承認ゲート（M4）の実装までエージェントには登録されない。",
+			"使うとき: 不要になったファイルを消すとき。呼び出すと学習者の承認を求める場合があり、拒否されると削除されない。",
+			"使わないとき: 中身を確認するだけのとき、ディレクトリを消すとき、許可ルートの外のファイル。",
 			'例: {"path":"<許可ルート>/old-memo.txt"}',
 		].join("\n"),
 		inputSchema: deleteInput,

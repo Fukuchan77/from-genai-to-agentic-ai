@@ -35,6 +35,9 @@ function toAciTool(operation: FileOperation): AnyAciTool {
 		description: operation.description,
 		inputSchema: operation.inputSchema,
 		risk: operation.risk,
+		...(operation.externalContent === undefined
+			? {}
+			: { externalContent: operation.externalContent }),
 		execute: async (input, { abortSignal }) => {
 			try {
 				return await operation.run(input, abortSignal);
@@ -48,8 +51,9 @@ function toAciTool(operation: FileOperation): AnyAciTool {
 /**
  * The file tools of module 3-1 as ACI tools. A relative path or a missing
  * file is a recoverable error with a fix guide; a path that leaves the allowed root is fatal and trips
- * the run's latch. `writeFile` (`write`) and `deleteFile` (`destructive`) are defined for the
- * MCP server to expose; `buildToolSet` refuses them for an agent until the approval gate exists.
+ * the run's latch. The four read tools return external content, so their output is delimited and
+ * taints the run. `writeFile` (`write`) and `deleteFile` (`destructive`) are accepted by
+ * `buildToolSet` only with an approval gate on the runtime, and are left out in read-only mode.
  */
 export function createFileTools(options: CreateFileToolsOptions): readonly AnyAciTool[] {
 	return createFileOperations({
