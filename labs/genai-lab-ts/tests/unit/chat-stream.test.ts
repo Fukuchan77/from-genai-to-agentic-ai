@@ -477,11 +477,14 @@ describe("an abort before any text arrived", PER_TEST_TIMEOUT, () => {
     controller.abort();
     // The model starts producing only now, as a slow provider may. Whatever reaches the response is a leak.
     mock.tryPush(TEXT_START, delta("late"), TEXT_END, FINISH);
-    mock.tryClose();
     await sse.readToEnd();
 
     // The SDK cancelled the model's stream, so the producer saw a real cancellation, not some other failure.
-    expect(mock.wasCancelled(), "the SDK must cancel the model's stream").toBe(true);
+    // The cancel can arrive a few milliseconds after the response ends (seen on Node 26.15.1), so wait for
+    // it. The producer must not close its stream first: a closed stream is never cancelled.
+    await expect
+      .poll(() => mock.wasCancelled(), { message: "the SDK must cancel the model's stream" })
+      .toBe(true);
     expect(deltasOf(sse.events)).toEqual([]);
     for (const textPart of ["text-start", "text-delta", "text-end"]) {
       expect(typesOf(sse.events), `${textPart} must not be sent after the abort`).not.toContain(

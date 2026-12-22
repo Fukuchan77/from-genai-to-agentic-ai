@@ -7,7 +7,7 @@
 [tools]
 python = "3.14.11"
 uv = "0.14.0"
-node = "26.15.0"
+node = "26.15.1"
 # examples/ts-api/package.json の packageManager と一致させること
 pnpm = "12.30.1"
 # 追加スキャナー（ローカルの /dependency-security-refresh などが mise のシム経由で呼ぶ）。
