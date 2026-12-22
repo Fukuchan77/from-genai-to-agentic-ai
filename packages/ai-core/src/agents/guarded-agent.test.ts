@@ -1,9 +1,12 @@
 import {
 	APICallError,
 	createAgentUIStream,
+	InvalidToolApprovalError,
 	InvalidToolApprovalSignatureError,
+	InvalidToolInputError,
 	type LanguageModel,
 	type ModelMessage,
+	NoSuchToolError,
 	registerTelemetry,
 	simulateReadableStream,
 	type Telemetry,
@@ -1695,5 +1698,206 @@ describe("createGuardedAgent: step observation", () => {
 		await guarded.done;
 
 		expect(observer.log).toEqual(["end"]);
+	});
+});
+
+const TOOL_CALL_ERROR_TEXT = "ツールを呼び出せませんでした。";
+
+/** The calls the SDK cannot turn into an execution; the model is told and carries on. */
+const BAD_TOOL_CALLS = [
+	["an unknown tool name", { toolName: "shellExec", input: '{"command":"ls"}' }],
+	["an input the schema rejects", { toolName: "calculator", input: '{"expression":123}' }],
+	["an input that is not JSON", { toolName: "calculator", input: '{"expression":' }],
+] as const;
+
+/** The first step asks for an unknown tool, the second one fails in the stream itself. */
+function badCallThenStreamErrorModel(error: unknown): MockLanguageModelV4 {
+	const badCall = toolLoopModel("shellExec").model;
+	const failure = midStreamErrorModel(error);
+	let step = 0;
+	return new MockLanguageModelV4({
+		doStream: (options) => {
+			step += 1;
+			return step === 1 ? badCall.doStream(options) : failure.doStream(options);
+		},
+	});
+}
+
+describe("createGuardedAgent: tool-call errors in the UI stream", () => {
+	it.each(BAD_TOOL_CALLS)(
+		"keeps the run going after %s and records how it really ended",
+		async (_label, call) => {
+			const clock = createFakeClock();
+			const observer = stepObserver();
+			const guarded = createGuardedAgent(
+				options({ clock, model: callThenAnswerModel([call]), observers: [observer] }),
+			);
+
+			const chunks = await runToEnd(guarded, "実行してください");
+			const summary = await guarded.done;
+
+			expect(summary).toMatchObject({
+				stopReason: "completed",
+				steps: 2,
+				totalTokens: { input: 2, output: 2 },
+				toolsCalled: [call.toolName],
+				error: undefined,
+			});
+			expect(observer.log).toEqual(["step", "step", "end"]);
+			expect(chunks.find((chunk) => chunk.type === "finish")?.messageMetadata).toEqual({
+				run: summary,
+			});
+			expect(chunks.some((chunk) => chunk.type === "error")).toBe(false);
+		},
+	);
+
+	it.each(BAD_TOOL_CALLS)("sends a fixed text for %s", async (_label, call) => {
+		const clock = createFakeClock();
+		const guarded = createGuardedAgent(options({ clock, model: callThenAnswerModel([call]) }));
+
+		const chunks = await runToEnd(guarded, "実行してください");
+
+		const failed = chunks.filter(
+			(chunk) => chunk.type === "tool-input-error" || chunk.type === "tool-output-error",
+		);
+		expect(failed).toEqual([expect.objectContaining({ errorText: TOOL_CALL_ERROR_TEXT })]);
+	});
+
+	it("ends at the step limit when the model keeps asking for an unknown tool", async () => {
+		const clock = createFakeClock();
+		const { model, calls } = toolLoopModel("shellExec");
+		const guarded = createGuardedAgent(
+			options({ clock, model, limits: { ...LIMITS, maxSteps: 3 } }),
+		);
+
+		await runToEnd(guarded, "go");
+
+		expect(calls()).toBe(3);
+		expect(await guarded.done).toMatchObject({
+			stopReason: "step-limit",
+			steps: 3,
+			error: undefined,
+		});
+	});
+
+	it("still ends in error when the stream fails after a tool-call error", async () => {
+		const clock = createFakeClock();
+		const model = badCallThenStreamErrorModel(new Error(`bad key ${FAKE_SECRET}`));
+		const guarded = createGuardedAgent(options({ clock, model }));
+
+		const chunks = await runToEnd(guarded, "go");
+
+		expect(await guarded.done).toMatchObject({
+			stopReason: "error",
+			toolsCalled: ["shellExec"],
+			error: { code: "unexpected", message: AGENT_RUN_ERROR_MESSAGE },
+		});
+		expect(chunks.find((chunk) => chunk.type === "error")).toMatchObject({
+			errorText: "エージェントの実行中にエラーが発生しました。",
+		});
+		expect(JSON.stringify(chunks)).not.toContain(FAKE_SECRET);
+	});
+
+	it("stops with the fatal code when an unknown call shares a step with a fatal tool error", async () => {
+		const clock = createFakeClock();
+		const fatal = new FatalLatch();
+		const failing = defineAciTool({
+			name: "failing",
+			description: describeTool("Always fails fatally."),
+			inputSchema: z.object({}),
+			risk: "read-only",
+			execute: () => {
+				throw new FatalToolError("not-allowed", "許可されていません。");
+			},
+		});
+		const tools = buildToolSet(
+			[failing],
+			{},
+			{ clock, toolTimeoutMs: LIMITS.toolTimeoutMs, fatal },
+		).tools;
+		const model = callThenAnswerModel([
+			{ toolName: "shellExec", input: "{}" },
+			{ toolName: "failing", input: "{}" },
+		]);
+		const guarded = createGuardedAgent(options({ clock, model, tools }));
+
+		await runToEnd(guarded, "go");
+
+		expect(await guarded.done).toMatchObject({
+			stopReason: "error",
+			steps: 1,
+			toolsCalled: ["shellExec", "failing"],
+			error: { code: "not-allowed", message: "許可されていません。" },
+		});
+	});
+
+	it("keeps the run going when a tool's execute throws", async () => {
+		const clock = createFakeClock();
+		const broken = defineAciTool({
+			name: "broken",
+			description: describeTool("Always throws."),
+			inputSchema: z.object({}),
+			risk: "read-only",
+			execute: () => {
+				throw new Error(`bad key ${FAKE_SECRET}`);
+			},
+		});
+		const guarded = createGuardedAgent(
+			options({
+				clock,
+				model: callThenAnswerModel([{ toolName: "broken", input: "{}" }]),
+				tools: guardedTools(clock, [broken]),
+			}),
+		);
+
+		const chunks = await runToEnd(guarded, "go");
+
+		expect(await guarded.done).toMatchObject({ stopReason: "completed", steps: 2 });
+		expect(JSON.stringify(chunks)).not.toContain(FAKE_SECRET);
+	});
+
+	it.each([
+		["an unknown tool name", new NoSuchToolError({ toolName: FAKE_SECRET })],
+		[
+			"an invalid tool input",
+			new InvalidToolInputError({
+				toolName: "calculator",
+				toolInput: FAKE_SECRET,
+				cause: new Error(FAKE_SECRET),
+			}),
+		],
+	])("does not finalise the run for %s", (_label, error) => {
+		const clock = createFakeClock();
+		const guarded = createGuardedAgent(options({ clock }));
+
+		expect(guarded.onError(error)).toBe(TOOL_CALL_ERROR_TEXT);
+		expect(() => guarded.summary()).toThrow(PlatformError);
+	});
+
+	it.each([
+		["an approval the history does not hold", new InvalidToolApprovalError({ approvalId: "a" })],
+		["a message that only reads like a tool-call error", "Invalid input for tool calculator: x"],
+		[
+			"an error that only shares the SDK's name",
+			Object.assign(new Error("Model tried to call unavailable tool 'x'."), {
+				name: "AI_NoSuchToolError",
+			}),
+		],
+	])("finalises the run in error for %s", (_label, error) => {
+		const clock = createFakeClock();
+		const guarded = createGuardedAgent(options({ clock }));
+
+		guarded.onError(error);
+
+		expect(guarded.summary().stopReason).toBe("error");
+	});
+
+	it("leaves a timeout as it is when a tool-call error arrives after it", () => {
+		const clock = createFakeClock();
+		const guarded = createGuardedAgent(options({ clock }));
+		clock.advanceBy(LIMITS.maxDurationMs);
+
+		expect(guarded.onError(new NoSuchToolError({ toolName: "x" }))).toBe(TOOL_CALL_ERROR_TEXT);
+		expect(guarded.summary()).toMatchObject({ stopReason: "timeout", error: undefined });
 	});
 });
