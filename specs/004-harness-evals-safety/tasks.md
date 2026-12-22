@@ -55,12 +55,12 @@ _Depends:_ none
 _Requirements:_ 3.8, 4.9, 5.4
 _Traces:_ REQ-003, REQ-004, REQ-005, C22
 
-- [x] 1.1 (P) 憲章の MINOR 改正 1.3.0 と tech.md への反映
+- [x] 1.1 (P) 憲章の MINOR 改正 1.4.0 と tech.md への反映
   _Boundary:_ `.sdd/memory/constitution.md`, `.sdd/steering/tech.md`
   _Depends:_ none
   _Requirements:_ 3.8, 4.9, 5.4
   _Traces:_ REQ-003, REQ-004, REQ-005, C22
-  _Done when:_ 憲章の版が 1.3.0 で、TODO(EVALS_THRESHOLD) が research ADR-12 の値（Regression は 1 試行で全課題合格・gate ごと、Capability は既定 3 試行・成功率 2/3 以上で合格・CI に含めない、1 回の予算は累積 200,000 トークン、飽和と卒業は連続 3 回）で置き換わっている。原則 7 に例外 2 件（(a) 承認の監査記録は gitignore 済みのローカルファイル・権限 0600・認証情報の形を伏せる条件でツール引数を記録してよい、(b) ローカル学習用のトレースは設定で切り替えられ認証情報を常に除く条件でプロンプト・ツール引数・出力の本文を記録してよい）が条件付きで書かれ、Sync Impact Report に記録されている。spec 参照規則の検証の参照先が、実在する `scripts/no-spec-references.test.mjs` になっている（現行の `tests/repo/no-spec-references.test.ts` は存在しない）。`tech.md` に同じ決定が載っている
+  _Done when:_ 憲章の版が 1.4.0 で、TODO(EVALS_THRESHOLD) が research ADR-12 の値（Regression は 1 試行で全課題合格・gate ごと、Capability は既定 3 試行・成功率 2/3 以上で合格・CI に含めない、1 回の予算は累積 200,000 トークン、飽和と卒業は連続 3 回）で置き換わっている。原則 7 に例外 2 件（(a) 承認の監査記録は gitignore 済みのローカルファイル・権限 0600・認証情報の形を伏せる条件でツール引数を記録してよい、(b) ローカル学習用のトレースは設定で切り替えられ認証情報を常に除く条件でプロンプト・ツール引数・出力の本文を記録してよい）が条件付きで書かれ、Sync Impact Report に記録されている。spec 参照規則の検証の参照先が、実在する `scripts/no-spec-references.test.mjs` になっている（現行の `tests/repo/no-spec-references.test.ts` は存在しない）。`tech.md` に同じ決定が載っている
   _Prove:_ none（統治文書の改正で実行可能な振る舞いを持たない。値の利用は 18.4、18.6、7.3、14.1 のテストが証明する）
 - [x] 1.2 (P) 新規依存、サブパスの公開、gitignore
   _Boundary:_ `packages/ai-core/package.json`, `pnpm-lock.yaml`, `.gitignore`, `ai-core/context/index.ts`, `ai-core/safety/index.ts`, `ai-core/harness/index.ts`, `ai-core/evals/index.ts`, `ai-core/observability/index.ts`
@@ -851,7 +851,7 @@ _Traces:_ REQ-003, C15
   _Depends:_ 18.1
   _Requirements:_ 3.7, 3.10
   _Traces:_ REQ-003, C15
-  _Done when:_ `runEvalSuite({ tasks, category, execute, trials, budgetTokens?, clock, signal })` が、課題の `trials` か引数の `trials` の回数だけ `execute` を呼んで成功率を計算し、Regression は 1 試行の合格で、Capability は成功率 2/3 以上で課題を合格とし（憲章 1.3.0 の値）、累積トークンが `budgetTokens` を超えた時点で残りの課題を `budget-exhausted` として合格に数えず、課題ごとの合否・スコア・所要時間・トークンと、過剰トリガーの印、`unknown` の件数を `EvalReport` に載せ（`saturated` は実行器では `false` とし、履歴を持つ 21.7 の CLI が `detectSaturation` の結果で置き換える）、`category` が一致しない課題を実行しない
+  _Done when:_ `runEvalSuite({ tasks, category, execute, trials, budgetTokens?, clock, signal })` が、課題の `trials` か引数の `trials` の回数だけ `execute` を呼んで成功率を計算し、Regression は 1 試行の合格で、Capability は成功率 2/3 以上で課題を合格とし（憲章 1.4.0 の値）、累積トークンが `budgetTokens` を超えた時点で残りの課題を `budget-exhausted` として合格に数えず、課題ごとの合否・スコア・所要時間・トークンと、過剰トリガーの印、`unknown` の件数を `EvalReport` に載せ（`saturated` は実行器では `false` とし、履歴を持つ 21.7 の CLI が `detectSaturation` の結果で置き換える）、`category` が一致しない課題を実行しない
   _Prove:_ N 回の試行 → 試行回数を 1 に固定する; 成功率 → 成功数を試行数で割らない; Capability の合格の閾値 → 2/3 を 1/2 にする; 予算で打ち切る → 予算を無視する; 予算切れを合格に数えない → `budget-exhausted` を `pass` に数える; 区分の絞り込み → `category` を無視する; `unknown` の集計 → 件数を報告に載せない; 過剰トリガーの印 → 印を常に `false` にする
 - [x] 18.5 (P) レポートと SME 用シート
   _Boundary:_ `ai-core/evals/report.ts`, `ai-core/evals/report.test.ts`
@@ -1178,7 +1178,7 @@ _Traces:_ REQ-004, REQ-006, C21
   _Depends:_ 24.1, 23.2
   _Requirements:_ 3.8, 3.9, 3.12, 3.14
   _Traces:_ REQ-003, C21
-  _Done when:_ 4-3 が必須節と必須トピックを持ち、4 要素、2 区分、2 種のグレーダー、憲章 1.3.0 のしきい値・頻度・予算、飽和と卒業、回帰評価の非空虚性の確かめ方（評価用 Stryker または記録）、`eval:*` のハンズオンを説明し、`mise run docs:check` が緑である
+  _Done when:_ 4-3 が必須節と必須トピックを持ち、4 要素、2 区分、2 種のグレーダー、憲章 1.4.0 のしきい値・頻度・予算、飽和と卒業、回帰評価の非空虚性の確かめ方（評価用 Stryker または記録）、`eval:*` のハンズオンを説明し、`mise run docs:check` が緑である
   _Prove:_ none（解説の文書。構造は 24.1 の `docs:check` が検査する）
 - [ ] 24.4 (P) 4-4 の解説
   _Boundary:_ `docs/modules/4-4-safety-and-observability.md`

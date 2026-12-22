@@ -1,9 +1,7 @@
 import type { ToolRisk } from "../aci/types";
 
 export type ApprovalDecision =
-	| "not-applicable"
-	| "user-approval"
-	| { type: "denied"; reason: string };
+	"not-applicable" | "user-approval" | { type: "denied"; reason: string };
 
 export interface ApprovalPolicyInput {
 	readonly risk: ToolRisk;

@@ -3,8 +3,7 @@ import { runIfMain } from "./lib/cli.mjs";
 
 const REGISTRY_URL = "https://registry.npmjs.org";
 const MINIMUM_RELEASE_AGE_MS = 24 * 60 * 60 * 1000;
-const TYPESCRIPT_71_PRERELEASE = /^7\.1\.0-/u;
-const TYPESCRIPT_71_STABLE = /^7\.1\.\d+$/u;
+const STABLE_VERSION = /^\d+\.\d+\.\d+$/u;
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 function versionParts(version) {
@@ -150,8 +149,8 @@ export async function checkRegistryUpdates({
 	if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
 		throw new TypeError("timeoutMs must be a positive integer");
 	}
-	if (typeof typescriptVersion !== "string" || !TYPESCRIPT_71_PRERELEASE.test(typescriptVersion)) {
-		throw new Error("typescriptVersion must be an exact TypeScript 7.1 prerelease version");
+	if (typeof typescriptVersion !== "string" || !STABLE_VERSION.test(typescriptVersion)) {
+		throw new Error("typescriptVersion must be an exact stable TypeScript version");
 	}
 
 	const [typescriptMetadata, watsonxMetadata] = await Promise.all([
@@ -167,11 +166,7 @@ export async function checkRegistryUpdates({
 				typescriptMetadata,
 				now,
 				(version) =>
-					TYPESCRIPT_71_PRERELEASE.test(version) && compareVersions(version, typescriptVersion) > 0,
-			),
-			// A stable 7.1.x release is reported separately: it ends the prerelease pin (ADR-2).
-			stableEligible: newestEligibleTypescript(typescriptMetadata, now, (version) =>
-				TYPESCRIPT_71_STABLE.test(version),
+					STABLE_VERSION.test(version) && compareVersions(version, typescriptVersion) > 0,
 			),
 		},
 		watsonx: {
@@ -183,15 +178,12 @@ export async function checkRegistryUpdates({
 
 export function formatUpdateReport(result) {
 	const typescriptLine = result.typescript.newerEligible
-		? `TypeScript: newer eligible 7.1 prerelease build ${result.typescript.newerEligible} (current ${result.typescript.current}).`
-		: `TypeScript: ${result.typescript.current} is the newest eligible 7.1 prerelease build.`;
-	const stableLine = result.typescript.stableEligible
-		? `TypeScript: stable 7.1.x release ${result.typescript.stableEligible} is eligible (published at least 24 hours ago).`
-		: "TypeScript: no stable 7.1.x release is eligible yet.";
+		? `TypeScript: newer eligible stable release ${result.typescript.newerEligible} (current ${result.typescript.current}).`
+		: `TypeScript: ${result.typescript.current} is the newest eligible stable release.`;
 	const watsonxLine = result.watsonx.aiV7Compatible
 		? `watsonx-ai-provider: ai@^7 compatible release(s): ${result.watsonx.compatibleVersions.join(", ")}.`
 		: "watsonx-ai-provider: no release declares compatibility with ai@^7.";
-	return `${typescriptLine}\n${stableLine}\n${watsonxLine}`;
+	return `${typescriptLine}\n${watsonxLine}`;
 }
 
 async function pinnedTypescriptVersion() {

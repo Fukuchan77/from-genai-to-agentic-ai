@@ -11,8 +11,8 @@
 
 | Layer | Choice | Notes |
 |-------|--------|-------|
-| Runtime | Node.js 26 | `mise.toml` で固定（先行版の採用は方針） |
-| Language | TypeScript 7.1 先行版 | 全ワークスペースで完全一致の版に固定。型検査は `tsc --noEmit` |
+| Runtime | Node.js 26 | `mise.toml` で固定 |
+| Language | TypeScript 7.1（stable） | 全ワークスペースで完全一致の版に固定。型検査は `tsc --noEmit` |
 | Monorepo | pnpm workspaces + Turborepo | 入口は mise タスク。turbo は `typecheck` / `test` / `build` を依存順に実行 |
 | Web | Next.js（App Router、Turbopack、React Compiler、`typedRoutes`） | UI は shadcn/ui + Tailwind CSS v4 の基本部品と自前のチャット部品（ADR-11） |
 | AI | Vercel AI SDK v7 + Zod | プロバイダ: Anthropic（`live` 既定）/ OpenAI / Azure / Google / Ollama |
@@ -22,7 +22,7 @@
 | Sandbox | E2B（`E2B_API_KEY` があるとき。`@e2b/code-interpreter`）、なければローカル Docker（Engine API を unix socket 越しに `node:http` で叩く。`dockerode` は使わない）。どちらも無ければ機能は起動しない | LLM 生成コードの実行専用（M3 から）。イメージは `mise run sandbox:build`、残骸は `sandbox:clean`（、6） |
 | MCP | `@ai-sdk/mcp`（クライアント）、`@modelcontextprotocol/server`（自作の stdio サーバー） | 依存は完全一致で固定。`@ai-sdk/mcp` は 24 時間規則のため plan 時に 2.0.76 を採った（現在の `package.json` は 2.0.83）。GitHub の MCP は `GITHUB_TOKEN` が無ければ接続しない |
 | arXiv | `HttpFetcher` + `fast-xml-parser`（`processEntities` 無効） | 利用規約: 3 秒に 1 リクエスト、日単位のキャッシュ。制限は複数インスタンスに跨らない |
-| Testing | Vitest（単体・回帰）、Playwright（3エンジン E2E）、Stryker（ミューテーション） | `@axe-core/playwright` で WCAG 2.2 AA。Stryker は TypeScript 7・Vitest 5 に未対応のため、`tsconfigFile` の回避と `@stryker-mutator/vitest-runner` へのパッチ（`patchedDependencies`）で動かす。対応版が出たら外す |
+| Testing | Vitest（単体・回帰）、Playwright（3エンジン E2E）、Stryker（ミューテーション） | `@axe-core/playwright` で WCAG 2.2 AA。Stryker は TypeScript 7 に未対応のため、`tsconfigFile` の回避で動かす。対応版が出たら外す |
 | Lint / Format | Biome（リポジトリ全体で単一規約） | `noUnusedVariables` / `noUnusedImports` は `error` |
 | Tooling | mise → `pnpm exec` | 素のツールを直接実行しない |
 
@@ -149,10 +149,10 @@
   `typescript-eslint`、Stryker `typescript-checker`）は採らない。
 - **品質目標**: `packages/ai-core` の行カバレッジ 80% 以上、WCAG 2.2 AA とキーボード操作、最新安定版の
   Chrome / Safari、`mock` でのストリーミング反映 100 ms 以内。
-- **ログと記録の例外（憲章 1.3.0）**: アプリのログにツール引数・プロンプト本文を出さない原則の例外は 2 件だけで、条件を欠けば許されない。
+- **ログと記録の例外（憲章 1.4.0）**: アプリのログにツール引数・プロンプト本文を出さない原則の例外は 2 件だけで、条件を欠けば許されない。
   (a) 承認の監査記録は、アプリのログとは別の gitignore 済みのローカルファイル（権限 0600）に、認証情報の形を伏せてツール引数を記録してよい。
   (b) ローカル学習用のトレースは、設定で記録の有無を切り替えられ、認証情報を常に除く条件で、プロンプト・ツール引数・出力の本文を記録してよい。
-- **評価のしきい値（憲章 1.3.0 で確定）**: Regression 評価は 1 試行で全課題の合格を要し、`gate` ごとに実行する。Capability 評価は既定 3 試行で
+- **評価のしきい値（憲章 1.4.0 で確定）**: Regression 評価は 1 試行で全課題の合格を要し、`gate` ごとに実行する。Capability 評価は既定 3 試行で
   成功率 2/3 以上を合格とし、モジュールの完成時と手動（`mise run eval:capability`）に実行して CI に含めない。1 回の Capability 実行の予算は
   累積 200,000 トークン（設定可能）で、超えたら残りの課題を「予算切れ」として報告し合格に数えない。飽和と卒業はどちらも連続 3 回の合格を条件とする。
 - **予算と費用の上限（M3 の決定、2026-10-29）**: 共有トークン予算（`createBudget`）はソフトな上限で、合計は

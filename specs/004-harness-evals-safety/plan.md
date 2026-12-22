@@ -339,7 +339,7 @@ flowchart TD
 ### C22 Repo rules, mutation, governance — `scripts/check-repo-rules.mjs`、`stryker*.mjs`、`.sdd/`
 
 - **Responsibility**: 承認の設定の迂回を機械的に禁じ、M4 の制御ロジックを変異テストの対象にし、憲章と steering を更新する。
-- **Public interface**: 規則 `approval-config-scope`（(a) `toolApproval`、`needsApproval`、`experimental_toolApprovalSecret` を `agents/guarded-agent.ts` の外で使わない、(b) `.toTool(` を `aci/tool-set.ts` の外で呼ばない、(c) `generateText` / `streamText` の呼び出しに `tools` を渡すのは `agents/guarded-agent.ts` だけ。(b)(c) はテストファイル（`*.test.ts`、`*.local.test.ts`、`*.db.test.ts`、`*.pg.test.ts`、`*.container.test.ts`）と `testing/` を対象外にする。テストは `.toTool(` と `generateText({ tools })` を直接使う（2026-12-14 時点で 18 ファイル）ためで、対象外を除いた違反は 0 件）。加えて `AciTool.toTool` は、`buildToolSet` が持つモジュール内の印なしに write / destructive のツールを変換しない（実行時の多重防御）。この印を外から渡す手段（テスト用の抜け道を含む）は作らない。write / destructive のツールを実行するテストは、`createApprovalGate`（`createMemoryAuditLog`）を持つ runtime で `buildToolSet` を通し、できたツール集合の `execute` を直接呼ぶ。read-only のツールのテストは従来どおり `toTool` を直接呼べる、`stryker.config.mjs` の `mutate` 追加、`stryker.evals.config.mjs`、憲章の MINOR 改正 1.3.0（評価のしきい値・頻度・予算の確定と、原則 7 の例外 2 件: (a) 承認の監査記録は、gitignore 済みのローカルファイル・権限 0600・認証情報の形を伏せる条件で、ツール引数を記録してよい、(b) ローカル学習用のトレースは、設定で切り替えられ認証情報を常に除く条件で、プロンプト・ツール引数・出力の本文を記録してよい。Sync Impact Report に記録）、`tech.md` / `structure.md` / `product.md` の M4 反映。
+- **Public interface**: 規則 `approval-config-scope`（(a) `toolApproval`、`needsApproval`、`experimental_toolApprovalSecret` を `agents/guarded-agent.ts` の外で使わない、(b) `.toTool(` を `aci/tool-set.ts` の外で呼ばない、(c) `generateText` / `streamText` の呼び出しに `tools` を渡すのは `agents/guarded-agent.ts` だけ。(b)(c) はテストファイル（`*.test.ts`、`*.local.test.ts`、`*.db.test.ts`、`*.pg.test.ts`、`*.container.test.ts`）と `testing/` を対象外にする。テストは `.toTool(` と `generateText({ tools })` を直接使う（2026-12-14 時点で 18 ファイル）ためで、対象外を除いた違反は 0 件）。加えて `AciTool.toTool` は、`buildToolSet` が持つモジュール内の印なしに write / destructive のツールを変換しない（実行時の多重防御）。この印を外から渡す手段（テスト用の抜け道を含む）は作らない。write / destructive のツールを実行するテストは、`createApprovalGate`（`createMemoryAuditLog`）を持つ runtime で `buildToolSet` を通し、できたツール集合の `execute` を直接呼ぶ。read-only のツールのテストは従来どおり `toTool` を直接呼べる、`stryker.config.mjs` の `mutate` 追加、`stryker.evals.config.mjs`、憲章の MINOR 改正 1.4.0（評価のしきい値・頻度・予算の確定と、原則 7 の例外 2 件: (a) 承認の監査記録は、gitignore 済みのローカルファイル・権限 0600・認証情報の形を伏せる条件で、ツール引数を記録してよい、(b) ローカル学習用のトレースは、設定で切り替えられ認証情報を常に除く条件で、プロンプト・ツール引数・出力の本文を記録してよい。Sync Impact Report に記録）、`tech.md` / `structure.md` / `product.md` の M4 反映。
 - **Requirements**: 3.8、4.2（迂回の禁止）、4.8
 
 ## Data Model
@@ -681,7 +681,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | `docs/modules/4-4-safety-and-observability.md` | Create | 4-4 の解説（パターン検知は補助的防御、監査ログとログの区別、停止条件の近似） |
 | `docs/modules/4-5-architecture-selection.md` | Create | 判断フローと 10 件以上の演習シナリオ |
 | `docs/phases/phase-4.md`、`docs/modules/index.md`、`docs/README.md` | Create / Modify | フェーズ 4 の概要と索引 |
-| `.sdd/memory/constitution.md` | Modify | MINOR 改正 1.3.0: TODO(EVALS_THRESHOLD) の確定と、原則 7 の例外 2 件（承認の監査記録、ローカル学習用トレースの本文記録）。Sync Impact Report の更新 |
+| `.sdd/memory/constitution.md` | Modify | MINOR 改正 1.4.0: TODO(EVALS_THRESHOLD) の確定と、原則 7 の例外 2 件（承認の監査記録、ローカル学習用トレースの本文記録）。Sync Impact Report の更新 |
 | `.sdd/steering/tech.md`、`structure.md`、`product.md` | Modify | M4 の決定と領域の反映 |
 | `AGENTS.md` | Modify | M4 の状態と新しい領域の要約、リポジトリ規則の数（13 → 14） |
 
@@ -752,7 +752,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | 4. テストを先に書く | ✅ | tasks で各コンポーネントを RED → GREEN の順に分ける。スパイク（research の S-1〜S-6）は本実装の前に使い捨てで行う |
 | 5. 型で境界を固定する | ✅ | HTTP、CLI の引数、環境変数、機能リスト、構造化要約、Judge の出力、MCP の注釈は Zod で検証。公開 API に `any` なし。`ai-core` は UI に依存しない（`ApprovalDialog` は `apps/web`） |
 | 6. 被害範囲を最小にする | ✅ | LLM が書いたコードと検証テストはコンテナ内だけで実行し、`child_process` を使わない。write / destructive の登録は承認ゲート付きの runtime に限り、`createGuardedAgent` が結合を検査する。承認要否はリスク区分と taint だけで決める。承認要求はサーバーが発行・署名・束縛し、1 回だけ消費する。再開のリクエストは厳格スキーマ。新しい規則 `approval-config-scope` で承認設定の迂回を禁じる |
-| 7. 秘密情報とサプライチェーン | ✅（改正 1.3.0 と同時） | 依存は完全一致で 24 時間規則を満たす版を宣言した。スパンから秘密情報を除く。`LANGFUSE_SECRET_KEY` をクライアントバンドル検査に足す。**監査ログは Req 4.9 により引数を記録する**: アプリのログとは別の gitignore 済みファイル（0600）に置き、認証情報の形を伏せる（ADR-11）。**トレースの本文記録の既定は「記録する」**（Req 5.4、ローカル学習用途。005 の境界表のとおり本番では記録しない）。この 2 件は解釈ではなく憲章の MINOR 改正 1.3.0 の例外として明記し（学習者の判断、2026-12-14）、改正を M4 の最初の波で plan・steering と同時に行う |
+| 7. 秘密情報とサプライチェーン | ✅（改正 1.4.0 と同時） | 依存は完全一致で 24 時間規則を満たす版を宣言した。スパンから秘密情報を除く。`LANGFUSE_SECRET_KEY` をクライアントバンドル検査に足す。**監査ログは Req 4.9 により引数を記録する**: アプリのログとは別の gitignore 済みファイル（0600）に置き、認証情報の形を伏せる（ADR-11）。**トレースの本文記録の既定は「記録する」**（Req 5.4、ローカル学習用途。005 の境界表のとおり本番では記録しない）。この 2 件は解釈ではなく憲章の MINOR 改正 1.4.0 の例外として明記し（学習者の判断、2026-12-14）、改正を M4 の最初の波で plan・steering と同時に行う |
 | 8. 事実は実測で確定する | ✅ | AI SDK の API はインストール済みの型と同梱文書で確認した（research I-1、I-5、I-8）。未確認の 6 点はスパイクとして記録し、結果を research に追記する。モデル ID はカタログ経由 |
 | 9. 段階ゲートを飛ばさない | ✅ | M3 の実装完了後。本 plan は人間の承認を待つ。各実装の波の後に新規コンテキストで敵対的レビューを行う |
 | 10. 依存は plan に宣言してから | ✅ | 新規依存（`@ai-sdk/otel` 1.0.196、`@opentelemetry/api` 1.9.1、`sdk-trace-node` 2.12.1、`resources` 2.12.1、`exporter-trace-otlp-http` 0.223.2）とハーネス用イメージを research の表に宣言した。Langfuse は M1 の Compose を使う。GitHub は既存のトークンの有無で接続を決める |

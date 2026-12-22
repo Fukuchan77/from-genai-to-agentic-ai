@@ -17,11 +17,7 @@ export interface ToolRendererProps {
 
 /** The names of the M1 sample tools (the `*_TOOL_NAME` constants of `@platform/ai-core/aci`). */
 export type SampleToolName =
-	| "currentTime"
-	| "calculator"
-	| "currencyConvert"
-	| "weather"
-	| "webSearch";
+	"currentTime" | "calculator" | "currencyConvert" | "weather" | "webSearch";
 
 /** Tool name -> display component. A tool missing here is shown with `RawJsonView`. */
 export const TOOL_RENDERERS: Readonly<Record<SampleToolName, ComponentType<ToolRendererProps>>> =

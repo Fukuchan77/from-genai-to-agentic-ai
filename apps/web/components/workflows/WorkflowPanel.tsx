@@ -125,8 +125,7 @@ function optionFieldsFor(name: string, limits: WorkflowOptionLimits): readonly O
 }
 
 type Parsed =
-	| { readonly ok: true; readonly value: unknown }
-	| { readonly ok: false; readonly error: string };
+	{ readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: string };
 
 /** Reads one non-empty option text; an empty text is "not set" and never reaches this function. */
 function parseOption(field: OptionField, text: string): Parsed {

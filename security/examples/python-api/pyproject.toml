@@ -14,7 +14,7 @@ dependencies = [
 # 開発用ツール。uv sync で既定で入り、uv.lock でハッシュ固定される
 [dependency-groups]
 dev = [
-    "ruff==0.17.6",
+    "ruff==0.17.7",
 ]
 
 [tool.uv]

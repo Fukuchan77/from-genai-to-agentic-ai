@@ -6,10 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
  * shown as plain text instead of being dropped.
  */
 export type InjectionKind =
-	| "instruction-override"
-	| "role-impersonation"
-	| "tool-call-induction"
-	| "delimiter-escape";
+	"instruction-override" | "role-impersonation" | "tool-call-induction" | "delimiter-escape";
 
 export interface InjectionWarningProps {
 	readonly kinds: readonly InjectionKind[];

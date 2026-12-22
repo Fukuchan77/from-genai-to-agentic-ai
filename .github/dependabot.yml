@@ -17,8 +17,8 @@ updates:
         patterns:
           - "ai"
           - "@ai-sdk/*"
-      # Consolidate frequently published prerelease toolchain builds.
-      prerelease-toolchain:
+      # Consolidate the framework and compiler bumps.
+      toolchain:
         patterns:
           - "next"
           - "typescript"
@@ -62,12 +62,6 @@ updates:
       npm:
         patterns:
           - "*"
-    # TypeScript stays on the 7.1 beta until a 7.1 RC or stable is published. The nightly builds on npm's
-    # `next` tag (7.1.0-dev.YYYYMMDD.N) sort between beta and rc, so this range skips them and still lets
-    # an RC or stable through.
-    ignore:
-      - dependency-name: "typescript"
-        versions: [">= 7.1.0-dev, < 7.1.0-rc"]
 
   # security/ (C2) keeps the 3-day cooldown of its own pnpm `minimumReleaseAge` (4320) and uv
   # `exclude-newer = "3 days"`; keep the three equal, or Dependabot opens PRs that pnpm / uv refuse to resolve.

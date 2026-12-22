@@ -116,8 +116,7 @@ export interface RateLimiterConfig {
 }
 
 export type RateLimitDecision =
-  | { readonly allowed: true }
-  | { readonly allowed: false; readonly retryAfterSeconds: number };
+  { readonly allowed: true } | { readonly allowed: false; readonly retryAfterSeconds: number };
 
 export interface RateLimiter {
   check(key: string): RateLimitDecision;

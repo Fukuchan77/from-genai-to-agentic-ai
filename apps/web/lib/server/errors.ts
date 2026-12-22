@@ -39,10 +39,7 @@ export type GuardRejectionCode = GuardErrorCode | ApprovalErrorCode | "invalid-r
 export type UnexpectedErrorCode = "unexpected";
 
 export type HttpErrorCode =
-	| GuardErrorCode
-	| ApprovalErrorCode
-	| PlatformErrorCode
-	| UnexpectedErrorCode;
+	GuardErrorCode | ApprovalErrorCode | PlatformErrorCode | UnexpectedErrorCode;
 
 /** HTTP status of a failure that happens before the response stream starts. */
 export const HTTP_STATUS_BY_CODE: Readonly<Record<HttpErrorCode, number>> = Object.freeze({

@@ -18,10 +18,7 @@ export class ProviderCredentialsMissingError extends PlatformError {
 }
 
 export type OllamaUnavailableReason =
-	| "unreachable"
-	| "http-status"
-	| "invalid-response"
-	| "model-missing";
+	"unreachable" | "http-status" | "invalid-response" | "model-missing";
 
 /** Ollama cannot serve the request in `local` mode; the message tells how to fix it. */
 export class OllamaUnavailableError extends PlatformError {
@@ -80,10 +77,7 @@ export class CapabilityUnsupportedError extends PlatformError {
 }
 
 export type ModelSelectionFailure =
-	| "unknown-model"
-	| "mode-mismatch"
-	| "no-default"
-	| "purpose-mismatch";
+	"unknown-model" | "mode-mismatch" | "no-default" | "purpose-mismatch";
 
 export interface ModelSelectionDetails {
 	readonly reason: ModelSelectionFailure;

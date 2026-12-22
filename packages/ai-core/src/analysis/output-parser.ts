@@ -62,8 +62,7 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/u;
 
 type Checked<T> =
-	| { readonly ok: true; readonly value: T }
-	| { readonly ok: false; readonly reason: string };
+	{ readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string };
 
 function fail<T>(reason: string): Checked<T> {
 	return { ok: false, reason };

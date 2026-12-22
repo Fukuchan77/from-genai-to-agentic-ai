@@ -147,7 +147,7 @@ LLM の呼び出し先は、コードを変えずに設定だけで3種を切り
 | 領域 | 採用技術 | 方針 |
 |---|---|---|
 | ランタイム / パッケージ | Node.js v26、pnpm | `mise.toml` で固定。先行版の採用は方針として許容する |
-| 言語 | TypeScript 7.1 先行版（strict） | 全ワークスペースで完全一致のビルドに固定。非互換のツール・ワークスペースに限り 6.x へ後退し、理由を記録する |
+| 言語 | TypeScript 7.1（strict） | 全ワークスペースで完全一致の版に固定。非互換のツール・ワークスペースに限り 6.x へ後退し、理由を記録する |
 | モノレポ | pnpm workspaces + Turborepo | 入口は mise タスク（`mise run gate`） |
 | Web | Next.js（App Router、Turbopack、React Compiler） | UI は shadcn/ui の基本部品と自前のチャット部品 |
 | AI | Vercel AI SDK v7 + Zod | エージェントは `ToolLoopAgent`、ワークフローは素の TypeScript。構造化出力は `Output.object`、ツール入力は `inputSchema` |

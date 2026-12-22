@@ -127,7 +127,7 @@ services:
       start_period: 1s
 
   redis:
-    image: redis:8@sha256:2c2dff791878316e3b083188be0d578423b24813cdda5de0e80ea4f7b3e6bfd6
+    image: redis:8@sha256:f0f308ce3b9a22a57e11df9e8d7fdfc48daf4351c3ca3d2c017a2fb0e9df071a
     profiles: [trace]
     restart: unless-stopped
     command:

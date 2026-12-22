@@ -27,8 +27,7 @@ export interface ToolFailure {
 
 /** The value a converted tool returns to the model. */
 export type ToolOutcome<T> =
-	| { readonly ok: true; readonly data: T }
-	| { readonly ok: false; readonly failure: ToolFailure };
+	{ readonly ok: true; readonly data: T } | { readonly ok: false; readonly failure: ToolFailure };
 
 /**
  * The part of a run's approval gate that tools read: the approval a learner gave for a tool call.
