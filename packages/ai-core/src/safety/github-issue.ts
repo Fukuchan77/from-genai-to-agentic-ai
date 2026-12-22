@@ -28,6 +28,13 @@ const AGENT_ID = "github-issue";
 /** A tool set must be given a time limit; `withoutTimeLimit` keeps this one from ever firing. */
 const UNUSED_TIMEOUT_MS = 1;
 
+/**
+ * For every failure of a request that was sent: a lost connection or a server error does not say
+ * whether the issue exists, so a retry could create it twice.
+ */
+const UNCONFIRMED_NEXT_ACTION =
+	"自動で再試行せず、issue が作成されていないかを学習者に確認してもらってください。作り直すには、改めて承認が必要です。";
+
 /** GitHub rejects a title over 256 characters and a body over 65,536. */
 const MAX_TITLE_LENGTH = 256;
 const MAX_BODY_LENGTH = 65_536;
@@ -156,9 +163,7 @@ async function callRegistryTool(
 	if (latch.error !== undefined) throw latch.error;
 	if (!outcome.ok) {
 		throw new ToolExecutionError(outcome.failure.summary, {
-			...(outcome.failure.nextAction === undefined
-				? {}
-				: { nextAction: outcome.failure.nextAction }),
+			nextAction: UNCONFIRMED_NEXT_ACTION,
 		});
 	}
 	return outcome.data;

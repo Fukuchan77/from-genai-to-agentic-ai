@@ -518,6 +518,12 @@ describe("createGithubIssueTool: a call that has begun", () => {
 		await expect(pending).resolves.toEqual({ ok: true, data: "created issue #7" });
 	});
 
+	/** A failed request may still have created the issue, so the model is not told to just retry. */
+	const NO_AUTOMATIC_RETRY = {
+		ok: false,
+		failure: { kind: "recoverable", nextAction: expect.stringContaining("自動で再試行せず") },
+	};
+
 	it("is reported as the server's failure when it fails after the time limit", async () => {
 		const { clock, pending, server } = await callAtTheServer({
 			reply: { text: "validation failed", isError: true },
@@ -526,14 +532,14 @@ describe("createGithubIssueTool: a call that has begun", () => {
 		await settle();
 		server.resolve();
 
-		await expect(pending).resolves.toMatchObject({ ok: false, failure: { kind: "recoverable" } });
+		await expect(pending).resolves.toMatchObject(NO_AUTOMATIC_RETRY);
 	});
 
 	it("ends with a failure when the connection is closed before the server answers", async () => {
 		const { pending, reg, server } = await callAtTheServer();
 		await reg.close();
 
-		await expect(pending).resolves.toMatchObject({ ok: false, failure: { kind: "recoverable" } });
+		await expect(pending).resolves.toMatchObject(NO_AUTOMATIC_RETRY);
 		server.resolve();
 	});
 
