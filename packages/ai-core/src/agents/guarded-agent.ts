@@ -1,7 +1,9 @@
 import {
 	APICallError,
+	InvalidToolInputError,
 	type LanguageModel,
 	type LanguageModelUsage,
+	NoSuchToolError,
 	type StepResult,
 	type StopCondition,
 	ToolLoopAgent,
@@ -165,7 +167,8 @@ export interface GuardedAgent<TOOLS extends ToolSet = ToolSet> {
 	/**
 	 * Pass to `createAgentUIStreamResponse` as `onError`. Finalises the summary (`aborted` /
 	 * `timeout` when the composed signal aborted, `error` otherwise) and returns a learner-facing
-	 * message that never contains the raw error.
+	 * message that never contains the raw error. A tool call the SDK rejected (unknown tool name,
+	 * invalid input) does not finalise: the model is told and the run goes on.
 	 */
 	readonly onError: (error: unknown) => string;
 	/** The finalised summary. Throws `PlatformError` before the run has ended. */
@@ -186,6 +189,18 @@ const ERROR_TEXT: Readonly<Record<StopReason, string>> = {
 	aborted: "エージェントの実行を中断しました。",
 	timeout: "実行時間の上限に達したため、エージェントを停止しました。",
 };
+
+const TOOL_CALL_ERROR_TEXT = "ツールを呼び出せませんでした。";
+
+/**
+ * The UI stream gives `onError` the failed tool calls as well as the errors that end a run. Only
+ * the SDK's two rejections of a call, found by their own markers, are known not to end it.
+ * Everything else counts as a run error, including what a tool's `execute` throws: the value alone
+ * cannot be told from a stream error. ACI tools return their failures as results instead.
+ */
+function isRejectedToolCall(error: unknown): boolean {
+	return NoSuchToolError.isInstance(error) || InvalidToolInputError.isInstance(error);
+}
 
 function assertValidLimits(limits: LoopLimits): void {
 	for (const field of LOOP_LIMIT_FIELDS) {
@@ -337,7 +352,7 @@ class GuardedToolLoopAgent<TOOLS extends ToolSet> extends ToolLoopAgent<never, T
  * call hangs, and the run summary is finalised exactly once — by `onEnd` on a normal end, by the
  * composed signal's `abort` event, by the `streamText` `onError` (which also replaces the AI SDK
  * default that logs the raw error), by a rejected `agent.generate()`, or by the UI stream's
- * `onError` — whichever comes first.
+ * `onError` (except for a rejected tool call) — whichever comes first.
  */
 export function createGuardedAgent<TOOLS extends ToolSet>(
 	options: GuardedAgentOptions<TOOLS>,
@@ -491,7 +506,8 @@ export function createGuardedAgent<TOOLS extends ToolSet>(
 		// every stop condition has been evaluated by then, so the result equals the `onEnd` one.
 		messageMetadata: ({ part }: { readonly part: { readonly type: string } }) =>
 			part.type === "finish" ? { run: finalise() } : undefined,
-		onError: (error: unknown) => ERROR_TEXT[finalise(error).stopReason],
+		onError: (error: unknown) =>
+			isRejectedToolCall(error) ? TOOL_CALL_ERROR_TEXT : ERROR_TEXT[finalise(error).stopReason],
 		summary: () => {
 			if (finalSummary === undefined) {
 				throw new PlatformError(
