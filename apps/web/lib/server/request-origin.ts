@@ -9,8 +9,7 @@ const LOOPBACK_HOSTNAMES: ReadonlySet<string> = new Set(["localhost", "127.0.0.1
 export type OriginRejection = "host-not-allowed" | "cross-site-request";
 
 export type OriginVerdict =
-	| { readonly ok: true }
-	| { readonly ok: false; readonly reason: OriginRejection };
+	{ readonly ok: true } | { readonly ok: false; readonly reason: OriginRejection };
 
 // `host` or `host:port`: a DNS-style name, an IPv4 literal or a bracketed IPv6 literal, then an
 // optional numeric port. Anything else (a second colon, text after `]`, a non-numeric port) is not

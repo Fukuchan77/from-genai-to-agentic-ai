@@ -44,12 +44,11 @@
 
 ## TypeScript
 
-TypeScript は 7.1 の beta を使っている。7.1 の RC か stable が公開されて 24 時間たったら切り替える。npm の `next` タグの
-夜間ビルド（`7.1.0-dev.YYYYMMDD.N`）は使わない。Dependabot は `.github/dependabot.yml` の `ignore` でこの範囲を飛ばす。
+TypeScript は 7.1 の stable を exact pin で使う。npm の `next` タグの夜間ビルドは使わない。
 
 ## 先行版（Node 27 alpha など）の扱い
 
-このリポジトリは Node 26 LTS と stable の版だけを使う（TypeScript 7.1 の prerelease は 7.1.0 stable までの例外）。
+このリポジトリは Node 26 LTS と stable の版だけを使う。
 Node 27 alpha のような先行版の検証は、検証用リポジトリ
 [next-agentic-stack](https://github.com/Fukuchan77/next-agentic-stack) の beta レーン（`docs/beta-lane/`）が担う。
 当初ここにあった Node 27 レーン（2026-11-23 の初回記録を含む）は、2026-12-11 にそちらへ移した。

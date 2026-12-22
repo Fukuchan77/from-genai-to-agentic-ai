@@ -41,8 +41,7 @@ export type GuardResult<T> =
 	| { readonly ok: false; readonly error: GuardError; readonly response: Response };
 
 export type RateLimitDecision =
-	| { readonly allowed: true }
-	| { readonly allowed: false; readonly retryAfterSeconds: number };
+	{ readonly allowed: true } | { readonly allowed: false; readonly retryAfterSeconds: number };
 
 export interface RateLimiter {
 	/** Counts one request against the current window, unless the window is already full. */

@@ -11,8 +11,8 @@
 
 | Layer | Choice | Notes |
 |-------|--------|-------|
-| Runtime | Node.js 26 | `mise.toml` で固定（先行版の採用は方針） |
-| Language | TypeScript 7.1 先行版 | 全ワークスペースで完全一致の版に固定。型検査は `tsc --noEmit` |
+| Runtime | Node.js 26 | `mise.toml` で固定 |
+| Language | TypeScript 7.1（stable） | 全ワークスペースで完全一致の版に固定。型検査は `tsc --noEmit` |
 | Monorepo | pnpm workspaces + Turborepo | 入口は mise タスク。turbo は `typecheck` / `test` / `build` を依存順に実行 |
 | Web | Next.js（App Router、Turbopack、React Compiler、`typedRoutes`） | UI は shadcn/ui + Tailwind CSS v4 の基本部品と自前のチャット部品（ADR-11） |
 | AI | Vercel AI SDK v7 + Zod | プロバイダ: Anthropic（`live` 既定）/ OpenAI / Azure / Google / Ollama |
@@ -22,7 +22,7 @@
 | Sandbox | E2B（`E2B_API_KEY` があるとき。`@e2b/code-interpreter`）、なければローカル Docker（Engine API を unix socket 越しに `node:http` で叩く。`dockerode` は使わない）。どちらも無ければ機能は起動しない | LLM 生成コードの実行専用（M3 から）。イメージは `mise run sandbox:build`、残骸は `sandbox:clean`（、6） |
 | MCP | `@ai-sdk/mcp`（クライアント）、`@modelcontextprotocol/server`（自作の stdio サーバー） | 依存は完全一致で固定。`@ai-sdk/mcp` は 24 時間規則のため plan 時に 2.0.76 を採った（現在の `package.json` は 2.0.83）。GitHub の MCP は `GITHUB_TOKEN` が無ければ接続しない |
 | arXiv | `HttpFetcher` + `fast-xml-parser`（`processEntities` 無効） | 利用規約: 3 秒に 1 リクエスト、日単位のキャッシュ。制限は複数インスタンスに跨らない |
-| Testing | Vitest（単体・回帰）、Playwright（3エンジン E2E）、Stryker（ミューテーション） | `@axe-core/playwright` で WCAG 2.2 AA。Stryker は TypeScript 7・Vitest 5 に未対応のため、`tsconfigFile` の回避と `@stryker-mutator/vitest-runner` へのパッチ（`patchedDependencies`）で動かす。対応版が出たら外す |
+| Testing | Vitest（単体・回帰）、Playwright（3エンジン E2E）、Stryker（ミューテーション） | `@axe-core/playwright` で WCAG 2.2 AA。Stryker は TypeScript 7 に未対応のため、`tsconfigFile` の回避で動かす。対応版が出たら外す |
 | Lint / Format | Biome（リポジトリ全体で単一規約） | `noUnusedVariables` / `noUnusedImports` は `error` |
 | Tooling | mise → `pnpm exec` | 素のツールを直接実行しない |
 

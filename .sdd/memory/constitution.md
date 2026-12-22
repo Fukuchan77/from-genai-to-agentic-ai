@@ -1,11 +1,9 @@
 <!--
 SYNC IMPACT REPORT
-Version Change: 1.1.0 → 1.2.0（MINOR: spec 参照規則の追加）
+Version Change: 1.2.0 → 1.3.0（MINOR: TypeScript を先行版から stable へ）
 Modified Principles:
-  - 1. ワークフローとエージェントを峻別する — 承認済みの spec が教材の対象として要求するマルチエージェント
-    構成（Supervisor + サブエージェント、合議）は、実測を採否の条件にしない
-    例外を追加した。代わりに、コスト上限（呼び出し回数、トークン予算、ラウンド数）の設計記録と、
-    単一エージェントとの比較の実測をモジュール解説に記録することを求める（003 plan の検証で決定）
+  - 8. 事実は実測で確定する — 先行版の例示から TypeScript 7.1 を外した
+  - Additional Constraints（ツールチェーン） — TypeScript を 7.1 系 stable の完全一致固定に変更
 Added Sections:
   - none
 Removed Sections:
@@ -154,7 +152,7 @@ RED（失敗を確認）→ GREEN（最小実装）→ REFACTOR の順序を守�
 
 - モデル ID はモデルカタログに一元管理する。カタログ外のモデル ID をコードや文書に書いてはならず、
   品質ゲートで検出する。解説でも例外を設けず、採用したモデルはカタログへの参照で書く。
-- 先行版（TypeScript 7.1、Node v26 等）は範囲指定ではなく完全一致の版で固定し、「なぜこの版か」を
+- 先行版（alpha / beta / RC / 夜間ビルド）は範囲指定ではなく完全一致の版で固定し、「なぜこの版か」を
   記録する。非互換で TypeScript 6.x へ後退する場合は、範囲・理由・解除条件を記録する。
 - 移植時の変更点（カリキュラム確定版の差分記録と、実測で確定した API・版）は、モジュール解説に
   明記する。
@@ -205,8 +203,8 @@ RED（失敗を確認）→ GREEN（最小実装）→ REFACTOR の順序を守�
 
 **ツールチェーン**: ランタイムとパッケージマネージャは `mise.toml` で固定する。pnpm workspaces +
 Turborepo のモノレポとし、コマンドは `mise run <task>` → `pnpm exec <cmd>` の順で実行する。素の
-ツールを直接実行しない。TypeScript は全ワークスペースで 7.1 先行版を完全一致で固定する（原則 8 の
-例外手続きを除く）。
+ツールを直接実行しない。TypeScript は全ワークスペースで 7.1 系の stable を完全一致で固定する
+（原則 8 の例外手続きを除く）。
 
 **lint / format**: 全ワークスペースに Biome を単一の規約として適用する。`noUnusedVariables` /
 `noUnusedImports` は `error` とする。具体的なスタイルは設計（ADR）で定める。
@@ -257,6 +255,7 @@ Reciprocal Rank Fusion、可観測性は OpenTelemetry（OTLP）とする。
 | 1.0.2 | 2026-09-27 | PATCH | 設計ドラフトの削除に伴い、原則 8 のドラフトのモデル ID の例外（1.0.1）を廃止し、差分の基準をカリキュラム確定版の差分記録に改めた（001 Clarifications Session 2026-09-27 (3)）。規範の範囲は 1.0.0 と同じ |
 | 1.1.0 | 2026-10-16 | MINOR | 原則 1 に、承認済みの spec が教材の対象として要求するマルチエージェント構成（003 Req 4.1、6.1）は実測を採否の条件にせず、コスト上限の設計記録と、単一エージェントとの比較の実測を解説に記録することで足りる、という例外を追加（003 plan の `/sdd-validate-plan` で、plan と憲章の文言の食い違いを解消するため） |
 | 1.2.0 | 2026-12-13 | MINOR | spec 参照規則（R-A: 完了 spec は `specs/archive/` へ、R-B: 成果物は spec を参照しない）を Governance に追加。本文の spec 引用を削除。 |
+| 1.3.0 | 2026-12-22 | MINOR | TypeScript 7.1 の正式版（7.1.2）が公開されたため、ツールチェーンの「7.1 先行版」を「7.1 系 stable の完全一致固定」に改めた（先行版は 7.1.0 stable までという版の方針による） |
 
 ### 未決事項（Deferred）
 
@@ -266,6 +265,6 @@ Reciprocal Rank Fusion、可観測性は OpenTelemetry（OTLP）とする。
 
 ---
 
-**Version**: 1.2.0 |
+**Version**: 1.3.0 |
 **Ratified**: 2026-09-27 |
-**Last amended**: 2026-12-13
+**Last amended**: 2026-12-22

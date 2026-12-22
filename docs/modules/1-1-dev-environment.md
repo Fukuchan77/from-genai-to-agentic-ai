@@ -12,7 +12,7 @@
 - コードを変えずに、環境変数だけで実行モード `mock` / `local` / `live` を切り替えられ、テストでは `mock` に固定されることを説明できる。
 - API キーがサーバー側（`server-only` と Route Handler）でだけ読まれ、ブラウザのバンドルに入らない仕組みを説明できる。
 - Streamlit の「全行再実行」と App Router + `useChat` の「イベント駆動 + 差分描画」を、状態の置き場所の違いとして説明できる。
-- ローカル依存サービス（Postgres + pgvector、Langfuse）に必要なリソースと、watsonx.ai をスキップした理由、TypeScript 7.1 先行版の方針を説明できる。
+- ローカル依存サービス（Postgres + pgvector、Langfuse）に必要なリソースと、watsonx.ai をスキップした理由、TypeScript 7.1 の版の方針を説明できる。
 
 ## 主要トピック
 
@@ -112,22 +112,21 @@ API キーは3つの層でサーバー側に閉じます。
 
 エラーメッセージにも注意が要ります。プロバイダの例外メッセージにはリクエストの内容やキーが含まれ得るので、`/api/chat` はクライアントに固定の日本語メッセージだけを返します。
 
-### 版の方針: TypeScript 7.1 先行版と後退の記録
+### 版の方針: TypeScript 7.1 と後退の記録
 
-版は「実装時点の最新安定版を、完全一致で固定する」のが原則です（範囲指定は使いません）。そのうえで次世代志向として、Node.js v26 と TypeScript 7.1 先行版を先行採用しています。
+版は「実装時点の最新安定版を、完全一致で固定する」のが原則です（範囲指定は使いません）。そのうえで次世代志向として、Node.js v26 と TypeScript 7.1 を早期に採用しています（TypeScript は 7.1 の正式版が出るまで先行版を使っていました）。
 
-- **完全一致の固定**: 4つの `package.json`（ルート、`apps/web`、`packages/ai-core`、`packages/eval-suite`）で、`typescript` は同じ先行版ビルドに固定しています（本書の執筆時点では `7.1.0-dev.20261009.1`）。
+- **完全一致の固定**: 4つの `package.json`（ルート、`apps/web`、`packages/ai-core`、`packages/eval-suite`）で、`typescript` は同じ版に固定しています（現在は `7.1.2`）。
 - **24 時間ルール**: `pnpm-workspace.yaml` の `minimumReleaseAge: 1440` により、公開から 24 時間未満の版は解決されません。インストールスクリプトの実行は `allowBuilds` で理由を付けて許可したパッケージに限ります。
 - **コンパイラ API に依存するツールは採らない**: TypeScript 7 はネイティブ実装で、JS のコンパイラ API を持ちません。`ts-morph`、型情報を使う `typescript-eslint` のルール、Stryker の `typescript-checker` は使いません。
-- **確認手段**: `mise run outdated` が、先行版の新しいビルドや正式版の公開（`scripts/check-updates.mjs`）と、`watsonx-ai-provider` の `ai@^7` 対応を報告します。
-- **後退の条件**: 先行版に起因する非互換があり、代替もない場合に限り、影響するツールまたはワークスペースだけを TypeScript 6.x 安定版へ後退させ、範囲・理由・解除条件を記録します。
+- **確認手段**: `mise run outdated` が、新しい TypeScript の正式版（`scripts/check-updates.mjs`）と、`watsonx-ai-provider` の `ai@^7` 対応を報告します。
+- **後退の条件**: TypeScript 7 に起因する非互換があり、代替もない場合に限り、影響するツールまたはワークスペースだけを TypeScript 6.x 安定版へ後退させ、範囲・理由・解除条件を記録します。
 
-**後退の記録（M1 時点）**: TypeScript 6.x へ後退したワークスペースとツールは**ありません**（research）。代わりに、TypeScript 7 と Vitest 5 の組み合わせで起きた Stryker の非互換には、後退ではなく**局所的な回避**を取りました。内容と解除条件は次のとおりです。
+**後退の記録（M1 時点）**: TypeScript 6.x へ後退したワークスペースとツールは**ありません**（research）。代わりに、TypeScript 7 と Vitest 5 の組み合わせで起きた Stryker の非互換には、後退ではなく**局所的な回避**を取りました。内容と解除条件は次のとおりです。Vitest 5 向けの `pnpm patch` は、`@stryker-mutator/vitest-runner` 10.2.0 が対応したため外しました。
 
 | 回避 | 理由 | 解除条件 |
 |---|---|---|
 | `stryker.config.mjs` の `tsconfigFile` を存在しないファイルに向ける | Stryker は `tsconfigFile` を TypeScript の JS API（`ts.parseConfigFileTextToJson`）で書き換えるが、TypeScript 7 にその API がない | Stryker が TypeScript 7 に対応したら外す |
-| `pnpm patch` で `@stryker-mutator/vitest-runner` を修正（`patchedDependencies`） | 変異ごとのテスト名の絞り込みが `suite test`（空白区切り）で、Vitest 5 の `suite > test` に一致せず、全変異が生き残る（実測 8.40%）。回避後は 88.80% | Stryker が Vitest 5 に対応したら外す |
 | `overrides` で `typed-rest-client>qs` を引き上げる | Stryker の推移的依存の脆弱性（GHSA）を避けるため | Stryker が修正版の依存を取り込んだら外す |
 
 各エントリの直前には、理由と外す条件のコメントが `pnpm-workspace.yaml` にあります。コメントのない `allowBuilds` / `overrides` / `patchedDependencies` は、`check:repo-rules` が失敗させます。
@@ -248,7 +247,7 @@ mise run check:client-bundle
 - [ ] 任意のコンポーネントについて、Server と Client のどちらに置くかを理由付きで決められる
 - [ ] Langfuse の構成サービス、推奨リソース、`db` と `trace` のプロファイルを分けた理由を説明できる
 - [ ] watsonx.ai をスキップした理由と、復活の条件を説明できる
-- [ ] TypeScript 7.1 先行版の方針（完全一致、24 時間ルール、後退の条件）と、Stryker の回避の理由を説明できる
+- [ ] TypeScript 7.1 の版の方針（完全一致、24 時間ルール、後退の条件）と、Stryker の回避の理由を説明できる
 
 ## リファレンス実装とテストの所在
 
@@ -268,7 +267,7 @@ mise run check:client-bundle
 | Server / Client の境界の実例 | `apps/web/app/chat/page.tsx`、`apps/web/components/chat/ChatPanel.tsx` |
 | ネットワーク遮断・空振り検査 | `tooling/vitest/{setup-hermetic,network-guard,gate-reporter}.ts` とそのテスト |
 | ゲート補助スクリプト | `scripts/gate/{count-biome,count-tsc}.mjs`、`scripts/check-{model-ids,repo-rules,client-bundle,updates,docs}.mjs` とそのテスト |
-| Stryker の回避 | `stryker.config.mjs`、`patches/` |
+| Stryker の回避 | `stryker.config.mjs` |
 
 ## 元教材との対照表
 
@@ -287,13 +286,13 @@ mise run check:client-bundle
 
 [changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) と実装時の実測から、このモジュールに関わる変更点を示します。
 
-- **版の方針（§2）**: 版の下限指定（`v26.10+` など）ではなく、実装時点の最新安定版を完全一致で固定します。実行環境は Node.js v26、TypeScript 7.1 先行版（全ワークスペース）、Zod 4、Next.js 16 に統一します。React 19 と React Compiler（Babel プラグイン）は別のパッケージとして固定します。TypeScript の後退は条件付きで、M1 時点で後退したものはありません（前掲の記録）。
+- **版の方針（§2）**: 版の下限指定（`v26.10+` など）ではなく、実装時点の最新安定版を完全一致で固定します。実行環境は Node.js v26、TypeScript 7.1（全ワークスペース）、Zod 4、Next.js 16 に統一します。React 19 と React Compiler（Babel プラグイン）は別のパッケージとして固定します。TypeScript の後退は条件付きで、M1 時点で後退したものはありません（前掲の記録）。
 - **実行モード（§2）**: 提供者を OpenAI / Anthropic / Google の3社とする記述を、`mock` / `local`（Ollama）/ `live`（Anthropic / OpenAI / Azure OpenAI / Google）の3層に改めました。watsonx.ai は v7 対応の実装がないためスキップしています。
 - **モデル ID（§2）**: コード例と本文に具体的なモデル ID を書く方式をやめ、モデルカタログに集約しました。用途別の既定もカタログで決めます。本書はカタログへの参照（`catalog: live.anthropic.chat` など）だけを書きます。採用したモデルの実体は `catalog.ts` を見てください。
 - **設定ファイル（§4）**: Biome は、タブ・ダブルクォート・行幅 100・セミコロンあり（ドラフトの 2 スペース・シングルクォートは採用しない）。`noUnusedVariables` と `noUnusedImports` は `error`。`next.config.ts` は `reactCompiler: true` と `typedRoutes: true`（ドラフトの `turbo: {}` と `experimental.reactCompiler` は使わない）。学習者と CI の入口は `turbo.json` ではなく mise のタスクです。
 - **リポジトリ構成（§5）**: パッケージ名は `@agentic/ai-core` ではなく `@platform/ai-core`、`@platform/eval-suite`、`web`（非公開）。3_genai-agent の `packages/agents/*` の構成は採らず、`packages/ai-core` に領域を足します。
 - **外部サービス（§6）**: ベクトルストアは、ローカルの Postgres + pgvector（Docker Compose）に統一しました。トレースは OTLP でエクスポートし、既定の収集先を Langfuse とします（Braintrust 連携は対象外）。
-- **実測で確定した事項**: pnpm 12 と Turborepo の組み合わせで `turbo run` が動くこと。TypeScript 7.1 先行版でも `tsc -p <tsconfig> --listFilesOnly` が使え、走査件数の検査（`count-tsc`）に利用できること。Stryker と Vitest 5 / TypeScript 7 の非互換と回避（前掲）。Langfuse の構成は research の調査時点から版が上がっていること（前掲）。
+- **実測で確定した事項**: pnpm 12 と Turborepo の組み合わせで `turbo run` が動くこと。TypeScript 7.1 でも `tsc -p <tsconfig> --listFilesOnly` が使え、走査件数の検査（`count-tsc`）に利用できること。Stryker と Vitest 5 / TypeScript 7 の非互換と回避（前掲）。Langfuse の構成は research の調査時点から版が上がっていること（前掲）。
 
 ## Python / Streamlit 経験者向けコラム
 

@@ -1,12 +1,7 @@
 import { PlatformError } from "../errors";
 
 export type SourceFetchFailureReason =
-	| "http-status"
-	| "empty-body"
-	| "network"
-	| "disallowed-url"
-	| "timeout"
-	| "too-large";
+	"http-status" | "empty-body" | "network" | "disallowed-url" | "timeout" | "too-large";
 
 export type TranscriptUnavailableReason = "no-captions" | "private" | "fetch-failed";
 

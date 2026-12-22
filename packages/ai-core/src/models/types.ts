@@ -5,12 +5,7 @@ export type RunMode = "mock" | "local" | "live";
 export type ModelId = string;
 
 export type Capability =
-	| "tools"
-	| "structuredOutput"
-	| "reasoning"
-	| "imageInput"
-	| "embedding"
-	| "promptCache";
+	"tools" | "structuredOutput" | "reasoning" | "imageInput" | "embedding" | "promptCache";
 
 export type ModelPurpose = "chat" | "structured" | "embedding" | "judge";
 

@@ -48,7 +48,7 @@ Phase 1 の解説には、Python / Streamlit 経験者向けの対比コラム�
   - Server Components と Client Components の境界。API キーをサーバー側でだけ扱う原則（001 Req 1.10）。
   - React Compiler による自動メモ化（手書きの `useMemo` / `useCallback` を前提にしない）。
   - エージェント基盤ライブラリ（`packages/ai-core`）を UI から分離する理由（001 Req 1.2）。
-  - 版の方針: 最新安定版の完全一致での固定、TypeScript 7.1 先行版と後退の条件、サプライチェーン対策（001 Technical Constraints、NFR）。
+  - 版の方針: 最新安定版の完全一致での固定、TypeScript 7.1 の固定と後退の条件、サプライチェーン対策（001 Technical Constraints、NFR）。
   - 実行モードとモデルカタログ（001 Req 2）。モデル ID をカタログの外に書かない理由（constitution 原則 8）。
   - 空振りしない品質ゲート: テスト中のネットワーク遮断、0 件を失敗にする検査（001 Req 1.15、2.11）。
 - **ハンズオン**
