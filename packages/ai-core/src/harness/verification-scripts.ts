@@ -5,6 +5,9 @@ import type { WorkspaceSession } from "../ports/workspace-sandbox";
 /** The feature id rule of the feature list, so every id maps to exactly one plain file name. */
 const FEATURE_ID_PATTERN = /^[a-z0-9-]{1,40}$/;
 
+/** The container workspace takes only absolute paths below this root. */
+const WORKSPACE_ROOT = "/work";
+
 /** Where the container keeps a feature's verification test; the feature list's `verify` field. */
 export function verificationScriptPath(featureId: string): string {
 	return `tests/${featureId}.test.mjs`;
@@ -148,16 +151,17 @@ export class CanonicalVerificationScripts {
 
 async function restore(session: WorkspaceSession, entry: Entry): Promise<RestoreResult> {
 	const { featureId, path, sha256 } = entry.info;
+	const file = `${WORKSPACE_ROOT}/${path}`;
 	let containerSha256: string | undefined;
 	try {
-		containerSha256 = sha256Hex(await session.readFile(path));
+		containerSha256 = sha256Hex(await session.readFile(file));
 	} catch {
 		// A missing or unreadable file is evidence of tampering, not a reason to skip the restore.
 		containerSha256 = undefined;
 	}
 	try {
 		// A copy, so a session that keeps the array cannot change the canonical bytes.
-		await session.writeFile(path, entry.bytes.slice());
+		await session.writeFile(file, entry.bytes.slice());
 	} catch {
 		throw new VerificationScriptError("restore-failed", { featureId });
 	}

@@ -35,7 +35,8 @@ interface StubOptions {
 
 /**
  * A tiny in-memory session that records the order of reads and writes. Only the two file calls are
- * used by the module; the rest fail loudly so an unexpected call shows up.
+ * used by the module; the rest fail loudly so an unexpected call shows up. Like the container
+ * workspace it takes only absolute paths below `/work`; files and calls are kept by relative path.
  */
 function stubSession(initial: Record<string, string | Uint8Array> = {}, options: StubOptions = {}) {
 	const files = new Map<string, Uint8Array>(
@@ -46,18 +47,24 @@ function stubSession(initial: Record<string, string | Uint8Array> = {}, options:
 	);
 	const calls: string[] = [];
 	const unexpected = () => Promise.reject(new Error("unexpected call"));
+	const insideWorkspace = (path: string): string => {
+		if (!path.startsWith("/work/")) throw new Error(`refused: ${path}`);
+		return path.slice("/work/".length);
+	};
 	const session: WorkspaceSession = {
 		exec: unexpected,
 		exportFile: unexpected,
 		close: unexpected,
-		async readFile(path) {
+		async readFile(absolute) {
+			const path = insideWorkspace(absolute);
 			calls.push(`read:${path}`);
 			if (options.readFile) return options.readFile(path);
 			const content = files.get(path);
 			if (content === undefined) throw new Error(`ENOENT: ${path}`);
 			return content.slice();
 		},
-		async writeFile(path, bytes) {
+		async writeFile(absolute, bytes) {
+			const path = insideWorkspace(absolute);
 			calls.push(`write:${path}`);
 			if (options.writeFile) return options.writeFile(path, bytes);
 			files.set(path, bytes);
