@@ -32,7 +32,8 @@ export interface E2bSandbox {
 export interface E2bCreateOptions {
 	readonly apiKey: string;
 	readonly timeoutMs: number;
-	readonly allowInternetAccess?: boolean;
+	/** Always `false`: generated code must not be able to send the uploaded data anywhere. */
+	readonly allowInternetAccess: false;
 }
 
 export interface E2bSdk {
@@ -44,18 +45,20 @@ export interface E2bProviderParams {
 	readonly apiKey: string | undefined;
 	/** The SDK, or a function that loads it on first use. Defaults to importing the real package. */
 	readonly sdk?: E2bSdk | (() => Promise<E2bSdk>);
-	/**
-	 * Set to `false` to cut outbound network access from the sandbox. Left out, the SDK's own
-	 * default applies (outbound access allowed; research S-4, handed to 004).
-	 */
-	readonly allowInternetAccess?: boolean;
 }
+
+// The `Pick` stops compiling if the SDK renames an option: passed as a plain object, an unknown name
+// would be accepted and silently ignored, which for the network option means access stays open.
+type SdkCreateOptions = Pick<import("@e2b/code-interpreter").SandboxOpts, keyof E2bCreateOptions>;
 
 async function loadRealSdk(): Promise<E2bSdk> {
 	const { Sandbox } = await import("@e2b/code-interpreter");
 	return {
 		Sandbox: {
-			create: (options) => Sandbox.create(options) as Promise<E2bSandbox>,
+			create: (options) => {
+				const checked: SdkCreateOptions = options;
+				return Sandbox.create(checked) as Promise<E2bSandbox>;
+			},
 		},
 	};
 }
@@ -74,7 +77,7 @@ const EXPIRED = "サンドボックスの有効期限が切れました。もう
 
 /** Runs generated code in an E2B cloud sandbox. */
 export function createE2bProvider(params: E2bProviderParams): SandboxProvider {
-	const { apiKey, allowInternetAccess } = params;
+	const { apiKey } = params;
 	let loading: Promise<E2bSdk> | undefined;
 
 	function sdk(): Promise<E2bSdk> {
@@ -101,7 +104,7 @@ export function createE2bProvider(params: E2bProviderParams): SandboxProvider {
 				sandbox = await loaded.Sandbox.create({
 					apiKey: key,
 					timeoutMs,
-					...(allowInternetAccess === undefined ? {} : { allowInternetAccess }),
+					allowInternetAccess: false,
 				});
 			} catch (error) {
 				throw errorName(error) === "AuthenticationError"

@@ -135,8 +135,9 @@ const TABLE: Readonly<Record<string, DefinitionFile>> = {
 		definitions: 1,
 		build: () => [createRunPythonTool({ session: unused, log: unused, executionTimeoutMs: 1 })],
 		tools: {
-			// An E2B sandbox keeps outbound network access, so generated code could still print a fetched
-			// page. That is bounded by the analysis agent holding no tool but this one.
+			// Neither sandbox provider allows outbound network access (not yet observed on a real E2B
+			// service), so generated code has nowhere to fetch a page from. The analysis agent also
+			// holds no tool but this one.
 			runPython: notDeclared("Output of code run on the learner's own upload, in a sandbox."),
 		},
 	},
@@ -262,13 +263,22 @@ function isNode(value: unknown): value is SyntaxNode {
 	return typeof value === "object" && value !== null && "type" in value;
 }
 
+/** A module name written out in the source: a string, or a template literal with no placeholder. */
+function moduleName(value: unknown): unknown {
+	if (isNode(value) && value.type === "TemplateLiteral") {
+		const quasis = value.quasis as readonly { value: { cooked: string } }[];
+		return quasis.length === 1 ? quasis[0]?.value.cooked : undefined;
+	}
+	return nameOf(value);
+}
+
 /** The name of an identifier, or the text of a string used as an import or export name. */
 function nameOf(value: unknown): unknown {
 	return isNode(value) ? (value.name ?? value.value) : undefined;
 }
 
 function isAiSdk(source: unknown): boolean {
-	const name = nameOf(source);
+	const name = moduleName(source);
 	return typeof name === "string" && (name === "ai" || name.startsWith("@ai-sdk/"));
 }
 
@@ -301,6 +311,14 @@ function scanSources(sources: ReadonlyMap<string, string>): Scan {
 					report(`${FACTORY} is used without being called`);
 				}
 			}
+			// A required module is a whole object: what is then taken from it is not followed.
+			const required =
+				type === "CallExpression" && nameOf(node.callee) === "require"
+					? (node.arguments as readonly unknown[])[0]
+					: type === "TSExternalModuleReference" && parent?.importKind !== "type"
+						? node.expression
+						: undefined;
+			if (file !== FACTORY_FILE && isAiSdk(required)) report("the AI SDK is required");
 			const isModuleLink =
 				type === "ImportDeclaration" ||
 				type === "ExportNamedDeclaration" ||
@@ -367,12 +385,24 @@ describe("external content declarations: every definition has a row", () => {
 		["takes the whole AI SDK", 'import * as ai from "ai";'],
 		["re-exports the whole AI SDK", 'export * from "ai";'],
 		["loads the AI SDK later", 'const ai = await import("ai");'],
+		["names the module of a later load in a template literal", "const ai = await import(`ai`);"],
+		["loads the AI SDK with require", 'const ai = require("ai");'],
+		[
+			"takes from an AI SDK package with require",
+			'const { tool } = require("@ai-sdk/provider-utils");',
+		],
+		["names the required module in a template literal", "const ai = require(`ai`);"],
+		["loads the AI SDK with an import assignment", 'import ai = require("ai");'],
 	])("does not accept code that %s", (_what, code) => {
 		expect(scanSources(new Map([["added.ts", code]])).unfollowed).not.toEqual([]);
 	});
 
-	it("ignores comments, strings and type imports", () => {
+	it("ignores comments, strings, type imports and other modules", () => {
 		const code = [
+			'const fs = require("node:fs");',
+			'const helpers = require("ai-helpers");',
+			'const text2 = require.resolve("ai");',
+			'import type sdk = require("ai");',
 			`// ${FACTORY}({})`,
 			`const text = "${FACTORY}({})";`,
 			'import type { Tool, tool } from "ai";',
