@@ -2,6 +2,33 @@
 
 ## 実装ログ
 
+### 2026-12-23 第 10 波の出荷の判定: **GO**（3 タスク: 11.5、14.6、18.8）
+
+- 検証: 統合後の `mise run gate` が緑（root 484 件、ai-core 6307 件・skipped 4（基準 6234 件 + 新規 73 件）、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 248 件）。`spec-refs.sh --base ee1ecd1` の違反なし。境界の違反なし。
+- 審査（Codex、3 つの範囲に分けて並行）: `-ship-w10-a-codex.md`（11.5）、`-b-`（14.6）、`-c-`（18.8）は、どれも裁定後 APPROVE_WITH_NOTES。MEDIUM 6 件は成立し、5 件を LOW に下げた（理由は各報告の Adjudication）。残る MEDIUM は 14.1 のプロセッサがスパン名・イベント名・リンクの属性を除去しない点で、第 3 波からのフォローアップ。
+- フォローアップ（LOW）: 14.6 の、自由文を入れた `Error.name` が残る点。18.8 に関わる、`runEvalSuite` が課題の ID・件数と Trial の形をスキーマと同じには検査しない点、レポートの集計と Trial の整合を検査しない点。
+- 学習者の判断を待つもの:
+  - **`GuardedAgent.done` が確定しない（出荷済みのコードの不具合、未修正）**: プロバイダのストリーム自体がエラーになると、`agent.stream()` を直接読んでも `createAgentUIStream` でも、`done` と `onRunEnd` が期限切れか中断まで来ない（一時テストで再現）。`done` を待つ既存のコードは `generate()` を使うので影響しない。15.2 は `agent.stream` を使うので、その前に直す必要がある。担当のタスクがない。
+  - `eval:accept` の移し先: 引数に領域の指定がなく、候補にはグレーダーがない。21.2 と 21.7 の前に決める。
+  - plan の C4 の `deps` に `onRecord` と `signal` を書き足すか。
+- 実際のトレース収集先、Ollama では確かめていない。
+
+### 2026-12-23 第 10 波の実装: **完了**（`/sdd-autopilot` の wave、11.5・14.6・18.8 の 3 タスク）
+
+- 境界: 3 タスクとも `tasks.md` の `_Boundary:_` に収まっている（枝ごとの変更ファイルを確認）。以下の RED と PROVE は worker の報告による。
+- 11.5: `createAgentMemory`（`91e75fc`）。RED: モジュールなし。PROVE: `state` に `semantic` のツールを含める → 5 件失敗; 常に全ツールを返す → 6 件失敗; `embedding` の検査を外す → 1 件失敗; `prepareStep` を返さない → 9 件失敗; ノートをメッセージに埋め込みストアに書かない → 2 件失敗。
+- 14.6: エラー文の除去（`a0f2d27`）。RED: 10 件失敗。PROVE: status の文を落とさない → 3 件失敗; `exception.message` を落とさない → 6 件失敗; `exception.stacktrace` を落とさない → 5 件失敗; 例外イベントごと落とす → 4 件失敗; `recordContent: true` でも落とす → 18 件失敗。
+- 18.8: スキーマと `evals` の公開 API（`5604a78`、`3a68c0b`）。RED: 27 件失敗。PROVE: `--count` と `--trials` に 0 を許す → 2 件失敗; manifest の値を任意の文字列にする → 失敗; `shouldAct` の必須を外す → 3 件失敗。公開の欠落は 21 の型検査が検出する。
+
+後のタスクへ引き継ぐもの（第 10 波）:
+
+- 11.5 → 11.6: `context/index.ts` は `createAgentMemory`、`MEMORY_KINDS`、型を再公開する。`compactLogArgsSchema` の `memory` の語彙は `MEMORY_KINDS` を使う。
+- 11.5 → 11.6、15.2: write のツールは承認ゲートと `bind` が要る。`prepareStep` と `signal` は生成時に固定される。
+- 14.6 → 14.4: スパン名に自由文を入れない。`span.recordException(error)` は、`error.code` があればそれを種類にする。
+- 18.8 → 21.2: 課題の ID は kebab-case にする。`runEvalSuite` は ID の形を検査しない。
+- 18.8 → 21.7: 読み込みは `parseManifest`、`parseCandidateFile`、`parseReportFile`、`parseHistory` を使う（`manifestSchema` だけでは重複キーがわからない）。合成は `synthesizeEvalTasksWithReport` に `evalCandidateSchema` を渡し、`buildCandidateFile` で ID の重複を直す。レポートのファイルは `{ report, trials }` で、Trial を必ず書く。ツールの入力は認証情報を含みうるので書かない。
+- 18.8 → 21.7: `EVAL_TRIALS` には上限がないが、実行器は 100 を超えると拒否する。`accept` は既存の課題との ID の衝突も検査する。
+
 ### 2026-12-23 第 9 波の出荷の判定: **GO**（5 タスク: 10.4、14.3、16.7、17.8、18.3）
 
 - 検証: 統合後の `mise run gate` が緑（root 484 件、ai-core 6234 件・skipped 4、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 248 件）。`spec-refs.sh --base ee1ecd1` の違反なし。境界の違反なし。

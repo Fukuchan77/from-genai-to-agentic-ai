@@ -468,7 +468,7 @@ _Traces:_ REQ-001, C4
   _Traces:_ REQ-001, REQ-004, C4
   _Done when:_ `writeNote({ key, content })`（`write`）、`readNotes({ key? })`（`read-only`）、`remember({ text })`（`write`）、`recall({ query, limit })`（`read-only`）が `defineAciTool` で定義され、ツールの入力に `scope` を含まず（`scope` は生成時に固定し、エージェントは別の名前空間を読めない）、`remember` と `recall` は注入した埋め込みモデルで本文と問い合わせを埋め込み、write の 2 ツールは承認ゲート付きの runtime で `buildToolSet` を通して実行される
   _Prove:_ リスク区分 → `writeNote` を `read-only` にする（区分の検査が落ちる）; scope の固定 → 入力に `scope` を受け付けて使う; 埋め込みの注入 → `recall` が問い合わせを埋め込まずに固定ベクトルで検索する; ゲート経由の実行 → テストが write のツールを `toTool` で直接呼ぶ（8.2 の印で `ConfigError` になる）
-- [ ] 11.5 (P) メモリ種別の設定からの組み立て
+- [x] 11.5 (P) メモリ種別の設定からの組み立て
   _Boundary:_ `ai-core/context/memory/agent-memory.ts`, `ai-core/context/memory/agent-memory.test.ts`
   _Depends:_ 11.4, 10.3, 10.4
   _Requirements:_ 1.1, 1.4, 1.7
@@ -489,6 +489,7 @@ _Traces:_ REQ-001, C4
 - 11.1: `agent_memories` の `scope` に索引を足した。HNSW は近い行を取った後で `scope` を絞るので、11.3 は「ほかの scope が多いときも `limit` 件返る」ことをテストする。
 - 11.2: キーと本文の長さは `char_length` と同じく文字（コードポイント）で数える。NUL と単独サロゲートは DB の前で拒否する。空白だけのキーと空の本文は表の CHECK が通すので受け入れる。`rag/db/index.ts` が `agentNotes` を出していないので、スキーマから直接 import している。
 - 11.3: HNSW は `scope` で絞る前に近い順の上位だけを返すので、`recall` は並べ替えの式を `(距離) + 0` にして索引を使わない（scope の行を正確に並べる）。コストは scope 内の行数に比例する。上限 `limit` は 100。`recall` は `similarity` を返す。11.4 は公開するか決める。
+- 11.5: `deps` に任意の `onRecord` と `signal` を足した（Compaction の記録の受け取りと要約の中断）。どちらも生成時に固定するので、run ごとに `signal` が違うなら run ごとに作る。要約器がない `short-term` と未知の種別は `ConfigError`。
 
 ---
 
@@ -623,7 +624,7 @@ _Traces:_ REQ-005, C17
   _Traces:_ REQ-005, C17
   _Done when:_ 5 種のワークフローの各ステップと、ヘルプデスクの計画・実行・回答の各段が `withSpan` で包まれ、`InMemorySpanExporter` を使うテストで、1 回のワークフロー実行（`mock`）が 1 つのトレースの親子のスパンになり、トレースが無効なら挙動と結果が変わらない（既存のテストが緑のまま）
   _Prove:_ ワークフローの親子 → プロンプトチェーンの各ステップの `withSpan` を外す（ステップのスパンが欠ける）; ヘルプデスクの各段 → 計画の段の `withSpan` を外す; 無効時は不変 → `withSpan` が無効時に `fn` を呼ばない（既存のテストが落ちる）
-- [ ] 14.6 (P) 本文を記録しないときのエラー文の除去
+- [x] 14.6 (P) 本文を記録しないときのエラー文の除去
   _Boundary:_ `ai-core/observability/redact.ts`, `ai-core/observability/redact.test.ts`, `ai-core/observability/tracing.test.ts`
   _Depends:_ 14.3
   _Requirements:_ 5.4
@@ -634,6 +635,7 @@ _Traces:_ REQ-005, C17
 ### Implementation Notes
 
 - 14.3: `trace.getTracer` の proxy は最初のプロバイダに固定されるので、AI SDK にはスパンごとに tracer を引くものを渡す（停止して再開した後もスパンが届く）。送信の失敗はエクスポーターの外側で成功に置き換え、固定コードの警告を 1 回だけ出す。
+- 14.6: `error.message` の属性も落とす（今の SDK は付けない）。`exception.type` は `error.name` なので、名前に自由文を入れたエラーは残る。スパン名、イベント名、リンクの属性は除去の対象外。
 
 ---
 
@@ -916,7 +918,7 @@ _Traces:_ REQ-003, C15
   _Traces:_ REQ-003, C15
   _Done when:_ `synthesizeEvalTasks({ model, brief, count, schema })` が構造化出力（`generateValidated`）で `count` 件の候補を返し、スキーマに合わない出力は再生成の上限まで試して失敗分を返さない
   _Prove:_ 件数 → `count` を無視して 1 件返す; スキーマの検証 → 検証を外して生の出力を返す; 失敗分を返さない → 失敗した候補を空のオブジェクトとして返す
-- [ ] 18.8 (P) 評価の CLI とデータファイルのスキーマ、`evals` の公開 API
+- [x] 18.8 (P) 評価の CLI とデータファイルのスキーマ、`evals` の公開 API
   _Boundary:_ `ai-core/evals/schemas.ts`, `ai-core/evals/schemas.test.ts`, `ai-core/evals/index.ts`
   _Depends:_ 18.2, 18.3, 18.5, 18.6, 18.7
   _Requirements:_ 3.1, 3.15
@@ -932,6 +934,7 @@ _Traces:_ REQ-003, C15
 - 18.2: スコアは 1〜5 の整数。`pass` は 4〜5、`fail` は 1〜2 でないと再生成する。`createFakeJudge` の表も同じ規則で検査するので、フェイクの表は 1〜5 を返す。資料は `<material>` で囲んだデータとして渡し、20,000 文字で切る。
 - 18.6 / 18.7: 履歴は 200 回までで、最新の回の課題を基準に飽和を判断する（新しい課題は連続の条件を満たすまで飽和を妨げる）。合成生成は候補ごとに 1 回の呼び出しで、重複は捨てる（再生成しない）。`synthesizeEvalTasksWithReport` が捨てた件数を返す。
 - 18.3: 失敗、拒否、承認待ちの呼び出しも、試みとして記録する。モデルが作った名前のツールは `destructive` になる。run の終了前に読むと例外にし、1 つの観測者は 1 つの run だけに使う。
+- 18.8: 課題の ID は `^[a-z0-9][a-z0-9-]*$`、100 文字まで。数値の引数は 10 進の数字の文字列だけを受け付ける（`trials` は 1〜100、`count` は 1〜50）。同じキーの重複は `parseManifest` だけが検出する（`manifestSchema` にはできない）。ファイルの配列は最初の不正で止める（要素ごとに問題を集めると、大きな壊れたファイルでメモリを使い切る）。
 
 ---
 
