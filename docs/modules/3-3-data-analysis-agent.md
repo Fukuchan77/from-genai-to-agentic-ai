@@ -51,7 +51,7 @@ W4 の実測（Rancher Desktop の Docker Engine 29.5.3）で、ネットワー�
 隔離には限界があります。**ここで書いたことは「確認できていないこと」の節と合わせて読んでください。**
 
 - Docker のコンテナはホストのカーネルを共有します。コンテナの設定が正しくても、カーネルやランタイムの脆弱性による脱出は防げません。信頼できないコードの本格的な隔離が要る本番では、マイクロ VM などの別の層を検討します。
-- E2B はクラウド側の隔離で、ホストとは分離されますが、**外向き通信の既定が許可**です（文書による。下の「確認できていないこと」）。
+- E2B はクラウド側の隔離で、ホストとは分離されます。E2B の既定は外向き通信の許可なので、提供者はサンドボックスの作成時に常に `allowInternetAccess: false` を渡して遮断します（実機では未確認。下の「確認できていないこと」）。
 - 実行時間・メモリ・出力の上限は暴走を止めるためのもので、悪意のあるコードを防ぐ保証ではありません。
 
 ### アップロードの検査
@@ -133,7 +133,7 @@ Rancher Desktop の Docker は、ソケットが `~/.rd/docker.sock` にあり�
 - 実行モード: `live` または `local`（モデルは自由。サンドボックスだけ E2B）
 - 外部サービス: `E2B_API_KEY`（任意。キーが無ければ手順 2 の Docker に落ちる）
 
-`.env.local` に `E2B_API_KEY` を設定して `mise run dev` を再起動すると、状態表示が「E2B のクラウドサンドボックス」になります。**この手順は、本リポジトリでまだ一度も実機で実行していません**（キーが無い）。実行したら、外向き通信が通るか（例: 外部の URL へ `urllib` で接続するコードを実行する）も確かめ、結果を の S-4 に追記してください。
+`.env.local` に `E2B_API_KEY` を設定して `mise run dev` を再起動すると、状態表示が「E2B のクラウドサンドボックス」になります。**この手順は、本リポジトリでまだ一度も実機で実行していません**（キーが無い）。実行したら、外向き通信が遮断されていること（例: 外部の URL へ `urllib` で接続するコードが失敗すること）も確かめ、結果を「確認できていないこと」の節に反映してください。
 
 ### 手順 4: コンテナのテストと `local` の評価を実行する
 
@@ -167,10 +167,11 @@ mise run test:local       # analysis-fix.local.test.ts を含むが、現状は�
 - [ ] アイドルがちょうど上限ならサンドボックスを残し、1 ミリ秒超えると閉じる <!-- test: packages/ai-core/src/sandbox/lifecycle.test.ts#keeps a sandbox idle for exactly the timeout, and closes it one millisecond later -->
 - [ ] 実行中のセッションは、どれだけ長くても破棄しない <!-- test: packages/ai-core/src/sandbox/lifecycle.test.ts#never closes a session that is in use, however long the run takes -->
 - [ ] 接続が切れたら、サンドボックスを閉じて以降のコードを実行しない <!-- test: apps/web/app/api/analysis/route.test.ts#closes the sandbox and runs no further code when the connection is lost -->
-- [ ] E2B の作成時に、ネットワークの既定を変更しない（設定したときだけ `allowInternetAccess` を渡す） <!-- test: packages/ai-core/src/sandbox/e2b.test.ts#passes the key and the lifetime to the SDK and does not change its network default -->
+- [ ] E2B の作成時に、常に `allowInternetAccess: false` を渡して外向き通信を遮断する（偽の SDK で確認。実機は未確認） <!-- test: packages/ai-core/src/sandbox/e2b.test.ts#passes the key and the lifetime to the SDK and always cuts outbound network access -->
+- [ ] 呼び出し側が許可を指定しても、E2B の外向き通信は遮断のまま <!-- test: packages/ai-core/src/sandbox/e2b.test.ts#keeps outbound access off when a caller tries to turn it on -->
 - [ ] （`container` 専用。Docker が無ければスキップされる）コンテナの中からネットワークが使えない <!-- test: packages/ai-core/src/sandbox/docker/provider.container.test.ts#has no network: neither a connection nor a name lookup works -->
 - [ ] （`local` 専用。**現状はどのレーンでも実行されず、理由付きでスキップされます**。ここでの合格は確認になりません）実モデルが誤ったコードを修正上限内で直す <!-- test: packages/eval-suite/tests/capability/analysis-fix.local.test.ts#repairs deliberately wrong code within the fix limit and finishes the run -->
-- [ ] `E2B_API_KEY` を使った実機の分析と、外向き通信の確認（手で確かめる。この教材はまだ実行していない）
+- [ ] `E2B_API_KEY` を使った実機の分析と、外向き通信が遮断されていることの確認（手で確かめる。この教材はまだ実行していない）
 - [ ] 自分の環境の Docker（Docker Desktop、Linux のネイティブ）で `mise run test:container` を実行し、結果を記録する（手で確かめる）
 
 ## リファレンス実装とテストの所在
@@ -203,21 +204,20 @@ mise run test:local       # analysis-fix.local.test.ts を含むが、現状は�
 - AE（エージェンティックエンジニアリング）: [`agentic-engineering.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/agentic-engineering.md)
 - HE（ハーネスエンジニアリング）: [`harness-engineering.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/harness-engineering.md)
 
-本リポジトリのサンドボックスは、学習者のコンテナ内で完結し、承認待ちの保持、再開、本番の監査ログ保管を扱いません（005）。サンドボックスの外向き通信の制限とリスク区分の承認ゲートは、004 で再検討します（下の「確認できていないこと」）。
+本リポジトリのサンドボックスは、学習者のコンテナ内で完結し、承認待ちの保持、再開、本番の監査ログ保管を扱いません（005）。サンドボックスの外向き通信は、Docker でも E2B でも遮断します（E2B は実機では未確認。下の「確認できていないこと」）。
 
 ## 確認できていないこと
 
 `mise run gate` は `mock` で動き、Docker も E2B も使いません。したがって、gate が緑でも次は**保証されていません**。
 
-### E2B の外向き通信の既定（S-4。実測なし）
+### E2B の外向き通信の遮断（実機では未確認）
 
-E2B の文書は「すべてのサンドボックスは、既定でインターネットへの外向き通信が可能」と述べています。`Sandbox.create({ allowInternetAccess: false })` で無効にできます（`e2b` パッケージの型に `allowInternetAccess` が存在することは、型定義を読んで確かめました）。**ただし `E2B_API_KEY` が無く、実機では一度も測っていません。** 文書の記述のまま、既定は許可だと読んでいます。リポジトリの E2B の提供者は、設定したときだけ `allowInternetAccess` を渡し、既定を変えません（テストで固定）。
+E2B の文書は「すべてのサンドボックスは、既定でインターネットへの外向き通信が可能」と述べています。このままだと、サンドボックスの中のコードが、アップロードされた学習者のデータを外部へ送れます。そこでリポジトリの E2B の提供者は、サンドボックスの作成時に常に `allowInternetAccess: false` を渡し、許可に切り替える設定を持ちません（テストで固定）。Docker は `NetworkMode: none` なので、どちらの提供者でも、`runPython` の説明にある「ネットワークへの接続はできない」が成り立つ前提です。`runPython` のリスク区分が `read-only` なのも、作用がサンドボックスの中だけに収まるからです。
 
-これは `runPython` の設計に関わります。`runPython` は `risk: "read-only"` です（作用はサンドボックスの中だけ、という理由）。しかし E2B の外向き通信が許可されていると、サンドボックスの中のコードが、アップロードされた学習者のデータを外部へ送れます。Docker は `NetworkMode: none` なので該当しません。
+**ただし `E2B_API_KEY` が無く、実機では一度も確かめていません。** 確認したのは、`e2b` パッケージの型定義に `allowInternetAccess` があり、`false` はネットワーク設定の `denyOut: ['0.0.0.0/0']` と同じ扱いだと説明されていることと、提供者がその値を SDK へ渡すこと（偽の SDK を使うテスト）までです。名前解決や IPv6 まで止まるかは、型定義の説明からは分かりません。また、遮断しているのでサンドボックスの中で `pip install` はできません。E2B の標準の環境に、必要なライブラリ（pandas、matplotlib、openpyxl、`.xls` 用の xlrd）がそろっているかも、実機では未確認です。
 
 ### 004 への引き継ぎ事項
 
-- 承認ゲートの実装時に、**`runPython` のリスク区分（現在 `read-only`）と、サンドボックスのネットワーク制限を再検討する**。`allowInternetAccess: false` を既定にできるか、その場合に `pip install` などが使えなくなる影響も含めて決める。
 - 外部コンテンツの汚染状態は、M3 では取り込みの記録口だけを置く。判定と遮断は 004。
 
 ### Docker の隔離の限界
@@ -269,4 +269,4 @@ Phase 3 の解説では必須ではありません。Phase 1 のコラムを参�
 
 - **タグ**: `module/3-3`
 - **含まれるもの**: サンドボックスの3実装と選択、アイドル破棄、アップロードの検査、修正ループ、図表の目印の行、`/analysis` 画面と `/api/analysis`、`mock` のシナリオ、コンテナのテストと `local` の評価（ただし `analysis-fix.local.test.ts` は現状スキップされます）、E2E テスト（`apps/web/e2e/analysis.spec.ts`、3 エンジン）、この解説
-- **含まれないもの**: E2B の実機での実行と外向き通信の確認、Docker Desktop・Linux のネイティブでの確認、`runPython` のリスク区分とネットワーク制限の再検討（004）、`analysis-fix.local.test.ts` を実行できるレーン
+- **含まれないもの**: E2B の実機での実行と外向き通信の確認、Docker Desktop・Linux のネイティブでの確認、`runPython` のリスク区分とネットワーク制限の再検討（004。このタグより後で、E2B の外向き通信も遮断しました）、`analysis-fix.local.test.ts` を実行できるレーン
