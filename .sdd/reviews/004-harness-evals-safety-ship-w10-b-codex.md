@@ -24,7 +24,7 @@ REQUEST_CHANGES
 
 | Finding | Decision | Evidence |
 |---------|----------|----------|
-| MEDIUM: span names, event names and link attributes are exported as they are | stands at MEDIUM, as decided in the wave 3 ship review; still an open follow-up | Confirmed by reading `redactSpan`. In the installed `@ai-sdk/otel` 1.0.207 the names are built from the operation, the model ID, the step number and the tool name, the event names are constants, and nothing creates links, so no error text reaches them today. Follow-up; 14.4 must not put free text in a span name. |
+| MEDIUM: span names, event names and link attributes are exported as they are | stands at MEDIUM, as decided in the wave 3 ship review; still an open follow-up | Confirmed by reading `redactSpan`. In the installed `@ai-sdk/otel` 1.0.207 the names are built from the operation, the model ID, the step number and the tool name, the event names are constants, and nothing creates links, so no error text reaches them today. 14.4 must not put free text in a span name. Decided by the learner (2026-12-23): fix it before 14.4, in the new task 14.7. Not fixed yet. |
 | MEDIUM: an error text placed in `Error.name` stays in `exception.type` | stands, lowered to LOW | Confirmed by reading: `recordErrorOnSpan` passes `error.name`. The task asks to keep the type, and it takes an error whose name is set to free text. Follow-up. |
 
 Verdict after adjudication: APPROVE_WITH_NOTES.

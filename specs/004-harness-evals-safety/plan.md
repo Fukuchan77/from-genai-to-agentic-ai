@@ -307,7 +307,7 @@ flowchart TD
   - `createRedactingProcessor(next: SpanProcessor, secretValues: readonly string[]): SpanProcessor`
   - `createTracingObserver(): RunObserver`（`onRunEnd` で停止理由、ステップ数、累積トークン、経過時間を現在の run のスパンの属性にする）
   - `withRunSpan<T>(name: string, options: { runId: string; traceParent?: string }, fn: (traceParent: string | undefined) => Promise<T>): Promise<T>`（run のルートスパン。`langfuse.session.id` に `runId` を入れ、再開時は保存した親から続ける）
-- **Owns**: プロバイダの寿命、`registerTelemetry` の一度だけの登録、秘密情報の除去、送信失敗の警告化、**本文記録の切り替えの一元化**（`recordContent: false` のとき、除去プロセッサがすべてのスパンから本文の属性 `gen_ai.input.messages`、`gen_ai.output.messages`、`gen_ai.system_instructions`、`gen_ai.tool.call.arguments`、`gen_ai.tool.call.result` と旧形式の `ai.prompt*`・`ai.response.*`・`ai.toolCall.args/result` を落とす。登録後は `createGuardedAgent` 以外の AI SDK 呼び出し（`generateValidated`、ワークフロー、要約、Judge、埋め込み）も既定で計測されるため、呼び出しごとの設定には頼らない）。エラー文もプロンプトや引数を引用しうるので本文として扱い、`recordContent: false` のとき status のエラー文と例外イベントの文・スタックを落とし、例外の種類だけを残す。
+- **Owns**: プロバイダの寿命、`registerTelemetry` の一度だけの登録、秘密情報の除去、送信失敗の警告化、**本文記録の切り替えの一元化**（`recordContent: false` のとき、除去プロセッサがすべてのスパンから本文の属性 `gen_ai.input.messages`、`gen_ai.output.messages`、`gen_ai.system_instructions`、`gen_ai.tool.call.arguments`、`gen_ai.tool.call.result` と旧形式の `ai.prompt*`・`ai.response.*`・`ai.toolCall.args/result` を落とす。登録後は `createGuardedAgent` 以外の AI SDK 呼び出し（`generateValidated`、ワークフロー、要約、Judge、埋め込み）も既定で計測されるため、呼び出しごとの設定には頼らない）。エラー文もプロンプトや引数を引用しうるので本文として扱い、`recordContent: false` のとき status のエラー文と例外イベントの文・スタックを落とし、例外の種類だけを残す。秘密情報の除去は、属性と status の文に加えて、スパン名、イベント名、リンクの属性にも `recordContent` によらず掛ける。名前の中の自由文は見分けられないので、呼び出し側は名前に自由文を入れない。
 - **Does NOT own**: スパンの中身の大部分（`@ai-sdk/otel` が作る）、Langfuse の起動（Compose）。
 - **種別**: 基盤。
 - **Requirements**: 5.1、5.2、5.3、5.4、5.5、5.6

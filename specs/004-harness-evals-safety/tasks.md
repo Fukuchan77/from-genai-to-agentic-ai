@@ -47,6 +47,7 @@
   `recordContent: false` でスパンのエラー文も落とす 14.6 を足し、14.4 をその後に置いた（plan の C17 に追記）。
 - 出荷の審査で学習者が承認した変更（2026-12-23、第 10 波）: プロバイダのストリームのエラーで `GuardedAgent.done` が確定しない既存の不具合を直す 9.4 を足し、`agent.stream` を使う 15.2 をその後に置いた
   （plan の C5 とエラー処理に追記）。11.5 で足した任意の `onRecord` と `signal` を plan の C4 の `deps` に書いた。
+  第 3 波から持ち越した MEDIUM（スパン名・イベント名・リンクの属性が除去の対象外）を直す 14.7 を足し、スパンに名前を付ける API を作る 14.4 をその後に置いた（plan の C17 に追記）。
 - `zod` を依存に持つのは `packages/ai-core` だけ。`apps/web`、`packages/eval-suite`、`scripts/` が検証に使うスキーマは `ai-core` に置き、公開 API から使う。
 - 8.2 以降に書くテストは、`externalContent` を宣言したツールを含む集合を `buildToolSet` で組み立てるとき、20.13 より前でも `createRunSafety` を
   `runtime.safety` に渡す（20.13 で必須になる。渡さないテストを残すと、20.13 の境界の外のテストが落ちる）。
@@ -622,7 +623,7 @@ _Traces:_ REQ-005, C17
   _Prove:_ 親子のスパン → コンテキストマネージャーを登録しない（子のスパンが別のトレースになる）; LLM のスパンの属性 → `gen_ai.usage.input_tokens` を落とすプロセッサを入れる; エージェント以外の本文 → 本文の除去を `invoke_agent` の子孫のスパンだけに限る; 失敗で続行 → エクスポートの失敗を run へ投げる; 警告は 1 回 → 失敗のたびに警告する; 停止で送る → `shutdown` で `forceFlush` しない
 - [ ] 14.4 (P) 親スパン、run のルートスパン、トレースの観測者、公開 API
   _Boundary:_ `ai-core/observability/span.ts`, `ai-core/observability/span.test.ts`, `ai-core/observability/index.ts`, `ai-core/observability/index.test.ts`
-  _Depends:_ 14.3, 14.6
+  _Depends:_ 14.3, 14.6, 14.7
   _Requirements:_ 5.1, 5.3
   _Traces:_ REQ-005, C17
   _Done when:_ `withSpan(name, attributes, fn)` が親スパンを作って `fn` の中の AI SDK のスパンを子にし、プロバイダが未登録なら何もせず `fn` の結果を返し、例外をスパンに記録して投げ直す。`withRunSpan(name, { runId, traceParent? }, fn)` が `langfuse.session.id` に `runId` を入れ、`traceParent` があればその親から続けて同じトレース ID になり、`fn` に自分の traceparent を渡す。`createTracingObserver()` の `onRunEnd` が停止理由、ステップ数、累積トークン、経過時間を現在の run のスパンの属性にする。`observability/index.ts` が `TracingConfig` を再公開し、C17 の公開 API を出す
@@ -641,11 +642,18 @@ _Traces:_ REQ-005, C17
   _Traces:_ REQ-005, C17
   _Done when:_ `recordContent: false` のとき、すべてのスパンから status のエラー文と、例外イベントの `exception.message`、`exception.stacktrace` を落とし、例外の種類（`exception.type`）と status のコードは残す。`mock` のガード付きエージェントの run で、ツールの例外文とプロバイダのエラー文がどのスパンにも残らない。`recordContent: true` では今までどおり、秘密値と認証情報の形だけを除いて残す
   _Prove:_ status のエラー文 → status の文を落とさない; 例外文 → `exception.message` を落とさない; スタック → `exception.stacktrace` を落とさない（スタックの先頭にもエラー文が入る）; 種類は残す → 例外イベントごと落とす; 記録するときは残す → `recordContent: true` でも落とす
+- [ ] 14.7 (P) スパン名・イベント名・リンクの属性からの秘密情報の除去
+  _Boundary:_ `ai-core/observability/redact.ts`, `ai-core/observability/redact.test.ts`
+  _Depends:_ 14.6
+  _Requirements:_ 5.4
+  _Traces:_ REQ-005, C17
+  _Done when:_ `createRedactingProcessor` が、`recordContent` の値によらず、スパン名、イベント名（属性のないイベントも含む）、リンクの属性から `secretValues` の値と認証情報の形を除いてから `next` に渡す。`recordContent: false` のときは、リンクの属性からも本文とエラー文の属性を落とす。リンク先（`context`）とリンクの件数、イベントの時刻、秘密情報を含まない名前は変わらない。元のスパンのイベントとリンクは書き換えない。名前の中の自由文は秘密情報と違って見分けられないので除去の対象にせず、名前に自由文を入れないことを関数の説明に書く
+  _Prove:_ スパン名 → `span.name` をそのまま渡す; イベント名 → `event.name` をそのまま渡す; 属性のないイベント → 属性がないイベントをそのまま返す; リンクの属性 → `span.links` をそのまま渡す; リンクの本文 → `recordContent: false` でもリンクの本文の属性を残す; 記録しないときも除く → `recordContent: false` のとき名前の除去を飛ばす; リンク先は残す → リンクごと落とす; 元を書き換えない → 元のリンクの属性を直接書き換える
 
 ### Implementation Notes
 
 - 14.3: `trace.getTracer` の proxy は最初のプロバイダに固定されるので、AI SDK にはスパンごとに tracer を引くものを渡す（停止して再開した後もスパンが届く）。送信の失敗はエクスポーターの外側で成功に置き換え、固定コードの警告を 1 回だけ出す。
-- 14.6: `error.message` の属性も落とす（今の SDK は付けない）。`exception.type` は `error.name` なので、名前に自由文を入れたエラーは残る。スパン名、イベント名、リンクの属性は除去の対象外。
+- 14.6: `error.message` の属性も落とす（今の SDK は付けない）。`exception.type` は `error.name` なので、名前に自由文を入れたエラーは残る。スパン名、イベント名、リンクの属性は 14.7 で扱う。
 
 ---
 
