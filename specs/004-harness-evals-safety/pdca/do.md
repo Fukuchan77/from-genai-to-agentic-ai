@@ -7,10 +7,10 @@
 - 検証: 統合後の `mise run gate` が緑（root 484 件、ai-core 6307 件・skipped 4（基準 6234 件 + 新規 73 件）、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 248 件）。`spec-refs.sh --base ee1ecd1` の違反なし。境界の違反なし。
 - 審査（Codex、3 つの範囲に分けて並行）: `-ship-w10-a-codex.md`（11.5）、`-b-`（14.6）、`-c-`（18.8）は、どれも裁定後 APPROVE_WITH_NOTES。MEDIUM 6 件は成立し、5 件を LOW に下げた（理由は各報告の Adjudication）。残る MEDIUM は 14.1 のプロセッサがスパン名・イベント名・リンクの属性を除去しない点で、第 3 波からのフォローアップ。
 - フォローアップ（LOW）: 14.6 の、自由文を入れた `Error.name` が残る点。18.8 に関わる、`runEvalSuite` が課題の ID・件数と Trial の形をスキーマと同じには検査しない点、レポートの集計と Trial の整合を検査しない点。
-- 学習者の判断を待つもの:
-  - **`GuardedAgent.done` が確定しない（出荷済みのコードの不具合、未修正）**: プロバイダのストリーム自体がエラーになると、`agent.stream()` を直接読んでも `createAgentUIStream` でも、`done` と `onRunEnd` が期限切れか中断まで来ない（一時テストで再現）。`done` を待つ既存のコードは `generate()` を使うので影響しない。15.2 は `agent.stream` を使うので、その前に直す必要がある。担当のタスクがない。
-  - `eval:accept` の移し先: 引数に領域の指定がなく、候補にはグレーダーがない。21.2 と 21.7 の前に決める。
-  - plan の C4 の `deps` に `onRecord` と `signal` を書き足すか。
+- 学習者の判断（2026-12-23）:
+  - `GuardedAgent.done` の不具合を直す 9.4 を足した（15.2 の前）。プロバイダのストリーム自体がエラーになると、`agent.stream()` を直接読んでも `createAgentUIStream` でも、`done` と `onRunEnd` が期限切れか中断まで来ない（出荷済みのコード。一時テストで再現）。`done` を待つ既存のコードは `generate()` を使うので影響しない。
+  - plan の C4 の `deps` に `onRecord` と `signal` を書いた。
+- 学習者の判断を待つもの: `eval:accept` の移し先。引数に領域の指定がなく、候補にはグレーダーがない。21.2 と 21.7 の前に決める。
 - 実際のトレース収集先、Ollama では確かめていない。
 
 ### 2026-12-23 第 10 波の実装: **完了**（`/sdd-autopilot` の wave、11.5・14.6・18.8 の 3 タスク）

@@ -45,6 +45,8 @@
   （境界の `plan.md` は C2 に規則を書くため）。E2B の外向き通信を遮断する 16.7 を足した。
 - 出荷の審査で学習者が承認した変更（2026-12-23、第 9 波）: 17.10 は、終了の判定と書き出しの前に合格済みの全機能を再検証する（plan の C14 とエラー処理に追記）。
   `recordContent: false` でスパンのエラー文も落とす 14.6 を足し、14.4 をその後に置いた（plan の C17 に追記）。
+- 出荷の審査で学習者が承認した変更（2026-12-23、第 10 波）: プロバイダのストリームのエラーで `GuardedAgent.done` が確定しない既存の不具合を直す 9.4 を足し、`agent.stream` を使う 15.2 をその後に置いた
+  （plan の C5 とエラー処理に追記）。11.5 で足した任意の `onRecord` と `signal` を plan の C4 の `deps` に書いた。
 - `zod` を依存に持つのは `packages/ai-core` だけ。`apps/web`、`packages/eval-suite`、`scripts/` が検証に使うスキーマは `ai-core` に置き、公開 API から使う。
 - 8.2 以降に書くテストは、`externalContent` を宣言したツールを含む集合を `buildToolSet` で組み立てるとき、20.13 より前でも `createRunSafety` を
   `runtime.safety` に渡す（20.13 で必須になる。渡さないテストを残すと、20.13 の境界の外のテストが落ちる）。
@@ -381,6 +383,14 @@ _Traces:_ REQ-001, REQ-004, REQ-005, C5
   _Done when:_ `createAgentUIStream` に `GuardedAgent.onError` を渡した run で、モデルが存在しないツール名か不正な入力でツールを呼んでも実行サマリが確定せず、以降のステップが `steps`、`toolsCalled`、`totalTokens`、`onStepEnd` に入り、最後の停止理由が実際の終わり方（`completed` など）になる。ツールのエラーに返す文は元のエラーの内容を含まない固定の文にする。ストリーム自体のエラー、中断、時間切れ、致命的エラーのラッチでの確定は変わらない
   _Prove:_ 存在しないツール名で確定しない → 名前のエラーでも確定する; 不正な入力で確定しない → 入力のエラーでも確定する; 内容を含まない → 元のエラーの文をそのまま返す; ストリームのエラーでは確定する → すべてのエラーで確定しない
 
+- [ ] 9.4 (P) プロバイダのストリームのエラーで run を確定する
+  _Boundary:_ `ai-core/agents/guarded-agent.ts`, `ai-core/agents/guarded-agent.test.ts`
+  _Depends:_ 9.3
+  _Requirements:_ 5.1
+  _Traces:_ REQ-005, C5
+  _Done when:_ プロバイダのストリーム（`doStream` が返す `ReadableStream`）が途中でエラーになったとき、`agent.stream()` の結果を直接読む経路と `createAgentUIStream` の経路の両方で、時計を進めなくても `done` が停止理由 `error` で確定し、`onRunEnd` が 1 回だけ呼ばれる。途中まで終わったステップの `steps`、`toolsCalled`、`totalTokens` はサマリに残り、サマリに元のエラーの文は入らない。読み手には今までどおり元のエラーが届く。中断か時間切れの後に壊れたストリームは、`aborted` / `timeout` のまま変わらない。正常終了、`error` パーツ、拒否されたツール呼び出し、`generate()` の確定は変わらず、`GuardedAgent.done` の説明が実際の挙動と一致する
+  _Prove:_ 直接の読み取り → ストリームのエラーで確定しない（`done` が保留のままになる）; UI ストリーム → 直接の読み取りだけで確定する; 途中のステップ → サマリの `steps` を 0 にする; 1 回だけ → 確定済みの検査を外す（`onRunEnd` が 2 回呼ばれる）; 内容を含まない → 元のエラーの文をサマリに入れる; 読み手に届く → エラーを握りつぶしてストリームを正常に終える; 中断を優先 → 中断の後のエラーで停止理由を `error` にする
+
 ### Implementation Notes
 
 - 9.1: ゲートの同一性は `.gate` と `.runId` で比べる（`bind()` は毎回新しいハンドルを作る）。名前のないハンドルは不一致として拒否する。拒否した呼び出しは SDK が自動の承認要求（`isAutomatic: true`）として流すので、承認要求を扱う側は自動のものを飛ばす。
@@ -655,7 +665,7 @@ _Traces:_ REQ-004, REQ-005, C12
   _Prove:_ 未知の ID の拒否 → 未知の `approvalId` を追加する; 二重の判断の拒否 → 記録済みの判断を上書きする; 全件がそろう判定 → 1 件の判断でそろったと見なす; 残り予算 → 使用済みのトークンを引かない; 承認待ちの時間を数えない → 判断を待った時間を `usedMs` に足す; 0 以下で停止理由 → 残りのステップが 0 でも停止理由を返さない
 - [ ] 15.2 (P) 安全設計のエージェントと run の開始
   _Boundary:_ `ai-core/safety/prompt.ts`, `ai-core/safety/agent.ts`, `ai-core/safety/agent.test.ts`
-  _Depends:_ 15.1, 5.2, 9.2, 11.5, 13.1, 13.3, 13.4, 13.5, 14.4
+  _Depends:_ 15.1, 5.2, 9.2, 9.4, 11.5, 13.1, 13.3, 13.4, 13.5, 14.4
   _Requirements:_ 4.2, 4.6, 4.8, 4.11, 4.15, 5.3
   _Traces:_ REQ-004, REQ-005, C12
   _Done when:_ `SAFETY_SYSTEM_PROMPT` が 3 区分のテンプレートで定義され、`startSafetyRun` がファイル操作・ヘルプデスクの回答送信とチケット読み取り・GitHub の issue 作成・メモリ（`short-term` と `state`）のツール（合計 20 以下）を承認ゲートに結合したガード付きエージェントで `agent.stream` を走らせ、`toUIMessageStream()` を `createSanitizingUIStream` に通したストリームを返す。`mock` で、破壊的ツールの呼び出しで `settled` が `{ status: "awaiting-approval", pending }`（保持したメッセージ、発行した承認、taint、使用済みの予算、`traceParent`）になり、台帳に発行が記録され、ストリームに `approval-requested` の部品（`toolName` と `input`）が出る。`readOnly: true` では write / destructive のツールがモデルに渡らない。外部コンテンツ（チケット、ファイル）を読んだ後の `writeFile` が承認要求になる。最終出力の `<script>` と `javascript:` のリンクが除去される。トークンのない GitHub の issue 作成は `disabled` で他のツールは動く。`withRunSpan` で run のルートスパンを作る

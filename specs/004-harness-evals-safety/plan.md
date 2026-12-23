@@ -119,7 +119,9 @@ flowchart TD
 - **Responsibility**: 短期・長期セマンティック・外部状態ストアの 3 種のメモリを、エージェントごとの設定で選んで、ツールと `prepareStep` として提供する。ノートは外部状態ストアに置く。
 - **Public interface**:
   - `type MemoryKind = "short-term" | "semantic" | "state"`、`AgentMemoryConfig = { scope: string; kinds: readonly MemoryKind[]; compaction?: { ratio: number; keepRecentExchanges: number } }`
-  - `createAgentMemory(config: AgentMemoryConfig, deps: { db?: RagDatabase; embedding?: ResolvedEmbeddingModel; summarizer?: CompactionSummarizer; entry: ModelEntry; clock: Clock }): AgentMemory`
+  - `createAgentMemory(config: AgentMemoryConfig, deps: { db?: RagDatabase; embedding?: ResolvedEmbeddingModel; summarizer?: CompactionSummarizer; entry: ModelEntry; clock: Clock; onRecord?: (outcome: CompactionOutcome) => void; signal?: AbortSignal }): AgentMemory`
+  - `onRecord` と `signal` は `short-term` の Compaction にそのまま渡す（C2）。run の中断シグナルは `prepareStep` に届かないので、中断や時間切れで要約の呼び出しも止めたい呼び出し側が、合成した `signal` を渡す。どちらも生成時に固定されるため、run ごとに違うなら `AgentMemory` も run ごとに作る
+  - 選んだ種別の依存（`short-term` の `summarizer`、`semantic` の `db` と `embedding`、`state` の `db`）が欠けていれば `ConfigError`
   - `AgentMemory = { tools: readonly AnyAciTool[]; prepareStep?: PrepareStepFunction; kinds: readonly MemoryKind[] }`
   - ツール: `writeNote({ key, content })`（`write`）、`readNotes({ key? })`（`read-only`）、`remember({ text })`（`write`）、`recall({ query, limit })`（`read-only`）
   - ストア: `createNoteStore(db, { clock }): NoteStore`、`createSemanticMemoryStore(db, { clock }): SemanticMemoryStore`
@@ -138,6 +140,7 @@ flowchart TD
   - `telemetry?: { functionId: string; recordContent: boolean }`
   - `RunObserver` に任意の `onStepEnd?(step: StepView): void` を追加（評価の Transcript とトレースが使う）
 - **Owns**: ツール集合と承認ゲートの結合の検査（write / destructive を含むツール集合に `approval` がなければ `ConfigError`、ゲートの同一性を検査）。
+- **run の確定**: `done` と `onRunEnd` は、`agent.generate()`、`agent.stream()` の直接の読み取り、UI ストリームのどの経路でも、run ごとに 1 回だけ、正常終了、エラー、中断、時間切れのどれかで確定する。プロバイダのストリーム自体がエラーになった場合も、時間切れを待たずに `error` で確定する。
 - **Does NOT own**: 承認方針（C7）、Compaction（C2）、トレースの送信先（C17）。
 - **種別**: エージェントの唯一の生成経路。
 - **Requirements**: 4.2、4.8（結合の強制）、1.1（`prepareStep`）、1.8、5.1、001 Req 6.5（停止理由をトレースと評価へ）
@@ -721,6 +724,8 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 - インジェクションのパターン検出 → `data-injection-warning` を送り、`ExternalContentLog` に記録。承認要否は変えない（4.10）
 - 書き込み用 GitHub 接続のトークンなし → issue 作成ツールを `disabled`（理由 `token-missing`）にして他のツールで続行（4.15）
 - 監査ログのファイルに書けない → 承認を要するツールを実行せず拒否として扱う（記録のない承認を作らない）（4.9）
+
+- プロバイダのストリームが途中でエラーになる（接続の切断など）→ `agent.stream()` でも UI ストリームでも、読み手にエラーが届いた時点で run を停止理由 `error` で確定し、固定の文だけをサマリに入れる。元のエラーは読み手にそのまま届く（5.1、001 Req 6.5）
 
 ### ハーネス
 

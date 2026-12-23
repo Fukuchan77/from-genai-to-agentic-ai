@@ -16,6 +16,6 @@ REQUEST_CHANGES
 
 | Finding | Decision | Evidence |
 |---------|----------|----------|
-| MEDIUM: `onRecord` and `signal` are not in the plan's `createAgentMemory` contract | stands, lowered to LOW; the plan text is the learner's decision | Confirmed by reading: both are optional and are passed unchanged to `createCompactionStep`, which already has them. Nothing the plan names is changed or removed. Without them the callers of 11.6 and 15.2 could not receive the compaction records or cancel the summarizer. Open: add the two fields to C4 in plan.md. |
+| MEDIUM: `onRecord` and `signal` are not in the plan's `createAgentMemory` contract | stands, lowered to LOW; the plan text is the learner's decision | Confirmed by reading: both are optional and are passed unchanged to `createCompactionStep`, which already has them. Nothing the plan names is changed or removed. Without them the callers of 11.6 and 15.2 could not receive the compaction records or cancel the summarizer. Decided by the learner (2026-12-23): the two fields are now in C4 of plan.md. |
 
 Verdict after adjudication: APPROVE_WITH_NOTES.
