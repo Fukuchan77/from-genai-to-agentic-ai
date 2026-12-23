@@ -125,8 +125,31 @@ function splitTurns(messages: readonly ModelMessage[]): { lead: ModelMessage[]; 
 	return { lead, turns };
 }
 
+/** A turn the log leaves at its question or at a tool result still needs the agent's answer. */
+function isAnswered({ replies }: Turn): boolean {
+	const last = replies.findLast(({ role }) => role !== "user");
+	if (last?.role !== "assistant") return false;
+	// A result of a tool the provider ran sits in the assistant's own message.
+	return typeof last.content === "string" || last.content.at(-1)?.type !== "tool-result";
+}
+
 function holdsExternalContent(messages: readonly ModelMessage[]): boolean {
 	return JSON.stringify(messages).includes("<external-content");
+}
+
+/**
+ * A log does not say where its tool results came from, so each one counts as external content,
+ * marked or not. So does an earlier summary: it may have replaced such results.
+ */
+function holdsToolOutput(messages: readonly ModelMessage[]): boolean {
+	return messages.some(
+		(message) =>
+			message.role === "tool" ||
+			isSummaryMessage(message) ||
+			(message.role === "assistant" &&
+				typeof message.content !== "string" &&
+				message.content.some(({ type }) => type === "tool-result")),
+	);
 }
 
 /** Remembers what the last call returned, because a compaction outcome only holds the message. */
@@ -158,9 +181,10 @@ function turnFailure(turn: number, run: AgentRunSummary): PlatformError {
 /**
  * Replays a conversation log through a guarded agent, one run per turn, compacting the history
  * between turns. The log's own replies are the history; the agent's reply is kept only for a turn
- * the log does not answer. Each run gets the configured memory: `short-term` also compacts inside
+ * the log leaves without an answer, which the agent then gives from what the log holds. Each run gets the configured memory: `short-term` also compacts inside
  * a long tool loop, and `state` and `semantic` add their tools. There is no learner to ask, so the
- * writing tools run until the conversation has taken in external content, and are denied after.
+ * writing tools run until the conversation has taken in external content, which includes every tool
+ * result in the log, and are denied after.
  */
 export async function runConversation(
 	options: RunConversationOptions,
@@ -218,11 +242,15 @@ export async function runConversation(
 	const { lead, turns } = splitTurns(options.messages);
 	let history: ModelMessage[] = [...lead];
 	// A latch: compaction can remove every mark of external content, but not what it led to.
-	let tainted = holdsExternalContent(history);
+	let tainted = holdsExternalContent(history) || holdsToolOutput(history);
 	const append = (messages: readonly ModelMessage[]) => {
 		// One at a time: spreading a very long turn into `push` overflows the call stack.
 		for (const message of messages) history.push(message);
 		tainted ||= holdsExternalContent(messages);
+	};
+	const appendLogged = (messages: readonly ModelMessage[]) => {
+		append(messages);
+		tainted ||= holdsToolOutput(messages);
 	};
 
 	const compactHistory = async (turn: number, phase: "before-turn" | "after-last-turn") => {
@@ -280,14 +308,17 @@ export async function runConversation(
 	};
 
 	const runs: AgentRunSummary[] = [];
-	for (const [index, { question, replies }] of turns.entries()) {
+	for (const [index, logged] of turns.entries()) {
 		const turn = index + 1;
-		append([question]);
+		const answered = isAnswered(logged);
+		appendLogged([logged.question]);
+		if (!answered) appendLogged(logged.replies);
 		await compactHistory(turn, "before-turn");
 		const result = await runTurn(turn);
 		runs.push(result.run);
-		const answered = replies.some(({ role }) => role === "assistant");
-		append(answered ? replies : [...replies, ...result.replies]);
+		if (answered) appendLogged(logged.replies);
+		// The agent's own memory results are not external; anything marked as external still counts.
+		else append(result.replies);
 	}
 	await compactHistory(turns.length, "after-last-turn");
 
@@ -367,7 +398,7 @@ const logMessageSchema = z.unknown().transform((value, context): ModelMessage =>
 
 /** The content of a conversation log file. */
 export const conversationLogSchema = z
-	.object({ messages: z.array(logMessageSchema).min(1) })
+	.strictObject({ messages: z.array(logMessageSchema).min(1) })
 	.superRefine(({ messages }, context) => {
 		const validation = validateModelMessages({ messages });
 		if (!validation.valid) {
