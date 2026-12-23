@@ -97,10 +97,13 @@ function redactStatus(
 
 /**
  * Wraps a span processor so that every finished span reaches it without secrets: configured
- * secret values and credential shapes are removed from attributes, event attributes and the status
- * message, and with `recordContent: false` the body attributes and the error text are dropped as
- * well. The rule is on the processor, not on each call site, so spans from any AI SDK call are
- * covered.
+ * secret values and credential shapes are removed from the span name, event names, the attributes
+ * of the span, its events and its links, and the status message. With `recordContent: false` the
+ * body attributes and the error text are dropped as well. The rule is on the processor, not on each
+ * call site, so spans from any AI SDK call are covered.
+ *
+ * Free text in a name cannot be told apart from a safe name, so it passes through: callers must not
+ * put free text (a prompt, a tool argument, an error message) in span or event names.
  */
 export function createRedactingProcessor(
 	next: SpanProcessor,
@@ -117,6 +120,16 @@ export function createRedactingProcessor(
 	};
 }
 
+/** A copy of an event or a link with its attributes redacted; the span's own stays as it was. */
+function redactCarrier<T extends { attributes?: Attributes }>(
+	carrier: T,
+	scrub: (text: string) => string,
+	dropBodies: boolean,
+): T {
+	if (carrier.attributes === undefined) return carrier;
+	return { ...carrier, attributes: scrubAttributes(carrier.attributes, scrub, dropBodies) };
+}
+
 function redactSpan(
 	span: ReadableSpan,
 	scrub: (text: string) => string,
@@ -124,7 +137,7 @@ function redactSpan(
 ): ReadableSpan {
 	// An explicit object, not a spread: a span is a class instance whose fields sit behind getters.
 	return {
-		name: span.name,
+		name: scrub(span.name),
 		kind: span.kind,
 		spanContext: () => span.spanContext(),
 		...(span.parentSpanContext === undefined ? {} : { parentSpanContext: span.parentSpanContext }),
@@ -132,12 +145,11 @@ function redactSpan(
 		endTime: span.endTime,
 		status: redactStatus(span.status, scrub, dropBodies),
 		attributes: scrubAttributes(span.attributes, scrub, dropBodies),
-		links: span.links,
-		events: span.events.map((event) =>
-			event.attributes === undefined
-				? event
-				: { ...event, attributes: scrubAttributes(event.attributes, scrub, dropBodies) },
-		),
+		links: span.links.map((link) => redactCarrier(link, scrub, dropBodies)),
+		events: span.events.map((event) => ({
+			...redactCarrier(event, scrub, dropBodies),
+			name: scrub(event.name),
+		})),
 		duration: span.duration,
 		ended: span.ended,
 		resource: span.resource,
