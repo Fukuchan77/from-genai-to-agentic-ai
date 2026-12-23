@@ -392,7 +392,7 @@ describe("synthesis candidates", () => {
 
 	// Collecting one issue per element would exhaust memory on a large corrupt file.
 	it("stops at the first bad entry of a list instead of collecting an issue for each", () => {
-		const entries = [candidate(), 1, 2, 3].map((entry) => entry);
+		const entries = [candidate(), 1, 2, 3];
 		const result = candidateFileSchema.safeParse({ candidates: entries });
 		expect(result.error?.issues).toHaveLength(1);
 		expect(result.error?.issues[0]?.path.slice(0, 2)).toEqual(["candidates", 1]);
