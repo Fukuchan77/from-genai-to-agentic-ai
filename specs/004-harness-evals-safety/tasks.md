@@ -487,13 +487,13 @@ _Traces:_ REQ-001, C4
   _Traces:_ REQ-001, C4
   _Done when:_ `createAgentMemory({ scope, kinds, compaction? }, deps)` が、`short-term` で Compaction の `prepareStep` を、`state` でノートの 2 ツールを、`semantic` で `remember` / `recall` を返し、指定しない種別のツールを含めず、`semantic` に `db` か `embedding` がなければ、`state` に `db` がなければ `ConfigError` を投げる。Compaction 後もノートの内容が `readNotes` で読める（ノートはメッセージ配列の外にある）
   _Prove:_ 種別ごとの構成 → `state` を指定しても `semantic` のツールを含める; 指定外を含めない → 常に全ツールを返す; 依存の不足 → `embedding` の検査を外す; `short-term` の `prepareStep` → `short-term` でも `prepareStep` を返さない; Compaction 後のノートの保持 → ノートを `prepareStep` のメッセージに埋め込み、ストアに書かない（Compaction で消える）
-- [ ] 11.6 (P) 会話管理エンジンと `context` の公開 API
+- [x] 11.6 (P) 会話管理エンジンと `context` の公開 API
   _Boundary:_ `ai-core/context/conversation.ts`, `ai-core/context/conversation.test.ts`, `ai-core/context/index.ts`, `ai-core/context/index.test.ts`
   _Depends:_ 11.5
-  _Requirements:_ 1.1, 1.3, 1.7
+  _Requirements:_ 1.1, 1.3, 1.7, 4.8
   _Traces:_ REQ-001, C2, C4
-  _Done when:_ `runConversation`（名前は実装で確定）が会話ログを 1 ターンずつ別の run としてガード付きエージェントへ流し、ターンの間で `compactMessages` を適用し（閾値は `compactionThreshold`）、メモリ種別の設定（`short-term` / `semantic` / `state` の組み合わせ）を受け（write のツール `writeNote` / `remember` は、`createMemoryAuditLog` を持つ承認ゲートに非対話で結合して登録する）、各 Compaction の記録（前後のトークン数と削減率）と保持された未解決事項・決定事項・重要な値を返す。`mock` で、閾値を超える長い会話ログに対して記録が 1 件以上返り、ターンの間の Compaction の後もツールのやり取りの組が保たれる。CLI の引数の Zod スキーマ `compactLogArgsSchema`（`log`、`model`、`ratio` は「0 < x < 1」、`memory` は `short-term` / `semantic` / `state` の 1 つ以上）と、会話ログのファイルの中身（`{ messages: ModelMessage[] }`）を検証する `conversationLogSchema` を `ai-core` 側に置く（ルートの `scripts/` からは `zod` を解決できないため。22.1 が使う）。`context/index.ts` が C1〜C4 の公開 API とこの 2 つのスキーマを出す
-  _Prove:_ ターンの間の適用 → ターンの間で `compactMessages` を呼ばない（記録が 0 件）; メモリ種別の受け渡し → 設定を無視して `short-term` だけにする; write のツールの登録 → 承認ゲートを渡さない（`state` を選ぶと `ConfigError` になる）; 記録の返却 → `failed` の記録を捨てる; 組の保持（10.2 の性質の統合での確認） → ターンの間で `compactMessages` の代わりに古いメッセージを件数で切り詰める（ツール呼び出しと結果が分かれる）; 比率の範囲 → スキーマの `ratio` の上限を外す; メモリ種別の語彙 → `memory` を任意の文字列にする; 会話ログの形 → `messages` の要素を検証しない（役割のない要素が通る）; 公開 → `index.ts` から `compactMessages` を外す（`index.test.ts` が落ちる）
+  _Done when:_ `runConversation`（名前は実装で確定）が会話ログを 1 ターンずつ別の run としてガード付きエージェントへ流し、ターンの間で `compactMessages` を適用し（閾値は `compactionThreshold`）、メモリ種別の設定（`short-term` / `semantic` / `state` の組み合わせ）を受け（write のツール `writeNote` / `remember` は、`createMemoryAuditLog` を持つ承認ゲートに非対話で結合して登録する）、各 Compaction の記録（前後のトークン数と削減率）と保持された未解決事項・決定事項・重要な値を返す。会話ログのツール結果か以前の要約が履歴に入った後は、区切りの有無を問わず write のツールを拒否する。質問かツール結果で終わるターンは、エージェントの回答を履歴に入れる。`mock` で、閾値を超える長い会話ログに対して記録が 1 件以上返り、ターンの間の Compaction の後もツールのやり取りの組が保たれる。CLI の引数の Zod スキーマ `compactLogArgsSchema`（`log`、`model`、`ratio` は「0 < x < 1」、`memory` は `short-term` / `semantic` / `state` の 1 つ以上）と、会話ログのファイルの中身（`{ messages: ModelMessage[] }`）を検証する `conversationLogSchema` を `ai-core` 側に置く（ルートの `scripts/` からは `zod` を解決できないため。22.1 が使う）。`context/index.ts` が C1〜C4 の公開 API とこの 2 つのスキーマを出す
+  _Prove:_ ターンの間の適用 → ターンの間で `compactMessages` を呼ばない（記録が 0 件）; メモリ種別の受け渡し → 設定を無視して `short-term` だけにする; write のツールの登録 → 承認ゲートを渡さない（`state` を選ぶと `ConfigError` になる）; 記録の返却 → `failed` の記録を捨てる; 組の保持（10.2 の性質の統合での確認） → ターンの間で `compactMessages` の代わりに古いメッセージを件数で切り詰める（ツール呼び出しと結果が分かれる）; 比率の範囲 → スキーマの `ratio` の上限を外す; メモリ種別の語彙 → `memory` を任意の文字列にする; 会話ログの形 → `messages` の要素を検証しない（役割のない要素が通る）; 公開 → `index.ts` から `compactMessages` を外す（`index.test.ts` が落ちる）; ログのツール結果での拒否 → 区切りの印だけで判定する; 未回答のターン → 生成した回答を履歴に入れない
 
 ### Implementation Notes
 
@@ -502,6 +502,7 @@ _Traces:_ REQ-001, C4
 - 11.2: キーと本文の長さは `char_length` と同じく文字（コードポイント）で数える。NUL と単独サロゲートは DB の前で拒否する。空白だけのキーと空の本文は表の CHECK が通すので受け入れる。`rag/db/index.ts` が `agentNotes` を出していないので、スキーマから直接 import している。
 - 11.3: HNSW は `scope` で絞る前に近い順の上位だけを返すので、`recall` は並べ替えの式を `(距離) + 0` にして索引を使わない（scope の行を正確に並べる）。コストは scope 内の行数に比例する。上限 `limit` は 100。`recall` は `similarity` を返す。11.4 は公開するか決める。
 - 11.5: `deps` に任意の `onRecord` と `signal` を足した（Compaction の記録の受け取りと要約の中断）。どちらも生成時に固定するので、run ごとに `signal` が違うなら run ごとに作る。要約器がない `short-term` と未知の種別は `ConfigError`。
+- 11.6: ログのツール結果と以前の要約は、ツール名や区切りによらず外部コンテンツとして扱う（ログの中のツール名は出所の証拠にならない）。その後の write は拒否される。ツール結果で終わるターンは、その結果を渡してから回答させる。推論だけ、空白だけの assistant の返信はログの回答とみなす。
 
 ---
 

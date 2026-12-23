@@ -125,6 +125,8 @@ flowchart TD
   - `AgentMemory = { tools: readonly AnyAciTool[]; prepareStep?: PrepareStepFunction; kinds: readonly MemoryKind[] }`
   - ツール: `writeNote({ key, content })`（`write`）、`readNotes({ key? })`（`read-only`）、`remember({ text })`（`write`）、`recall({ query, limit })`（`read-only`）
   - ストア: `createNoteStore(db, { clock }): NoteStore`、`createSemanticMemoryStore(db, { clock }): SemanticMemoryStore`
+- 会話管理エンジンは、会話ログのツール結果（区切りの有無を問わない）とログにある以前の要約を、出所が分からない外部コンテンツとして扱う。どれかが履歴に入った時点から、以後のターンの run は taint が立った状態で始まり、非対話なので `writeNote` / `remember` は拒否される（4.8）。エージェント自身の `readNotes` / `recall` の結果は外部コンテンツに含めない
+- 会話ログが質問かツール結果で終わるターンは未回答とし、ログの返信までを渡してエージェントに答えさせ、その回答を履歴に入れる。assistant の返信で終わるターンは、ログの返信を履歴に使う
 - **Owns**: `agent_notes`、`agent_memories` の表とその操作、メモリ種別ごとのツール構成。利用する側: 会話管理エンジン（`context/conversation.ts`、3 種を設定で選ぶ）、安全設計の run（`short-term` + `state`）、ハーネスの Worker（`short-term` のみ。セッションをまたぐ記憶は進捗ログと git 履歴が担う）。
 - **Does NOT own**: Compaction の手順（C2 を呼ぶだけ）、知識ベースの表（`rag/`）。
 - **種別**: ストア + ツール定義（ツールはエージェントが呼ぶ）。
