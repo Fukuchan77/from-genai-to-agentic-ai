@@ -257,7 +257,7 @@ flowchart TD
   - `verifyFeature(session, feature, timeoutMs): Promise<VerifyResult>`、`createProgressLog()`、`writeExport(params: { exportDir: string; fileName: string; bytes: Uint8Array }): Promise<string>`（エクスポート先の直下の 1 ファイルだけを書く）
   - `INITIALIZER_PROMPT`、`WORKER_PROMPT: SystemPromptTemplate`
   - ハーネスのツールは `externalContent` を宣言しない（コンテナ内でハーネス自身のエージェントが作ったファイルと出力は外部コンテンツに含めない。research ADR-2）。したがって Worker の run は taint せず、write のツールは承認なしで動く
-- **Owns**: 機能リストの正本（ホスト）、最初のセッションの前に各検証テストが成功しないことの確認、検証テストの正本（Initializer が作った各 `tests/<id>.test.mjs` の内容と SHA-256 をホストが保持し、退行検証と `markFeaturePassing` の検証の直前に必ず書き戻す）、退行検証、1 セッション 1 機能の強制、コミットと進捗ログ、最大セッション数、エクスポート。
+- **Owns**: 機能リストの正本（ホスト）、最初のセッションの前に各検証テストが成功しないことの確認、検証テストの正本（Initializer が作った各 `tests/<id>.test.mjs` の内容と SHA-256 をホストが保持し、退行検証と `markFeaturePassing` の検証の直前に必ず書き戻す）、退行検証（各セッションの開始時と、終了の判定・書き出しの前）、1 セッション 1 機能の強制、コミットと進捗ログ、最大セッション数、エクスポート。
 - **Does NOT own**: コンテナの作成と破棄（C13）、停止条件（C5）。
 - **ホストへの書き込み**: エクスポート先の 1 ファイルだけ（2.9）。非対話の承認ゲートの監査はメモリ上の実装（`createMemoryAuditLog`）にだけ記録し、プロセスの終了で消える。`HarnessReport` と進捗ログには自動拒否の件数とツール名だけを載せ、引数は載せない（進捗ログはコミット・エクスポートされるため。原則 7 の例外 (a) の条件を満たさない場所に引数を置かない）。トレースはネットワーク送信でファイルを書かない。
 - **種別**: ワークフロー（`runHarness`）+ 各セッションはエージェント。
@@ -304,7 +304,7 @@ flowchart TD
   - `createRedactingProcessor(next: SpanProcessor, secretValues: readonly string[]): SpanProcessor`
   - `createTracingObserver(): RunObserver`（`onRunEnd` で停止理由、ステップ数、累積トークン、経過時間を現在の run のスパンの属性にする）
   - `withRunSpan<T>(name: string, options: { runId: string; traceParent?: string }, fn: (traceParent: string | undefined) => Promise<T>): Promise<T>`（run のルートスパン。`langfuse.session.id` に `runId` を入れ、再開時は保存した親から続ける）
-- **Owns**: プロバイダの寿命、`registerTelemetry` の一度だけの登録、秘密情報の除去、送信失敗の警告化、**本文記録の切り替えの一元化**（`recordContent: false` のとき、除去プロセッサがすべてのスパンから本文の属性 `gen_ai.input.messages`、`gen_ai.output.messages`、`gen_ai.system_instructions`、`gen_ai.tool.call.arguments`、`gen_ai.tool.call.result` と旧形式の `ai.prompt*`・`ai.response.*`・`ai.toolCall.args/result` を落とす。登録後は `createGuardedAgent` 以外の AI SDK 呼び出し（`generateValidated`、ワークフロー、要約、Judge、埋め込み）も既定で計測されるため、呼び出しごとの設定には頼らない）。
+- **Owns**: プロバイダの寿命、`registerTelemetry` の一度だけの登録、秘密情報の除去、送信失敗の警告化、**本文記録の切り替えの一元化**（`recordContent: false` のとき、除去プロセッサがすべてのスパンから本文の属性 `gen_ai.input.messages`、`gen_ai.output.messages`、`gen_ai.system_instructions`、`gen_ai.tool.call.arguments`、`gen_ai.tool.call.result` と旧形式の `ai.prompt*`・`ai.response.*`・`ai.toolCall.args/result` を落とす。登録後は `createGuardedAgent` 以外の AI SDK 呼び出し（`generateValidated`、ワークフロー、要約、Judge、埋め込み）も既定で計測されるため、呼び出しごとの設定には頼らない）。エラー文もプロンプトや引数を引用しうるので本文として扱い、`recordContent: false` のとき status のエラー文と例外イベントの文・スタックを落とし、例外の種類だけを残す。
 - **Does NOT own**: スパンの中身の大部分（`@ai-sdk/otel` が作る）、Langfuse の起動（Compose）。
 - **種別**: 基盤。
 - **Requirements**: 5.1、5.2、5.3、5.4、5.5、5.6
@@ -726,6 +726,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 
 - Docker に届かない、またはイメージがない → 起動せず、`mise run harness:build` と Docker の起動を案内して `sandbox-unavailable` で終わる（2.13）
 - Initializer の機能リストがスキーマに合わない、検証スクリプトがない → 1 回だけ再生成を求め、なお失敗なら `initializer-failed`（2.1）
+- 最後のセッションが合格済みの機能を壊す → 終了を決める前に `passes` が `true` の全機能を再検証し、失敗した機能を `false` に戻して退行として記録する。セッションが残っていれば続け、なければ戻した後の件数で `max-sessions` を返す（2.2、2.8）
 - 検証テストが機能の実装前に成功する（中身のないテスト、Initializer による先回りの実装）→ 受け入れる前にコンテナ内で各テストを 1 回実行して見つけ、成果物の不備として同じ 1 回の再生成の対象にする（2.1、2.3）。制約: 自分の結果を細工するテスト（最初は失敗し、残した状態で次に成功するもの）と、import の失敗だけで落ちる assert のないテストは見つけられない
 - Initializer の機能リストに `passes: true` が含まれる → ハーネスが `false` に書き換える（2.1）
 - セッション開始時の退行（検証が失敗）→ `passes` を `false` に戻し、進捗ログに退行として記録（2.2）

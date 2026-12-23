@@ -43,6 +43,8 @@
 - 出荷の審査で学習者が承認した変更（2026-12-22、第 8 波）: 17.7 は、実装前に成功する検証テストを不備として再生成の対象にする（plan の C14 とエラー処理に追記）。
   出荷済みの 17.2 の相対パスの不具合を直す 17.11 を足して第 8 波で出荷し、17.8 をその後に置いた。1 つの質問の長いツールループを要約する 10.4 を足し、11.5 をその後に置いた
   （境界の `plan.md` は C2 に規則を書くため）。E2B の外向き通信を遮断する 16.7 を足した。
+- 出荷の審査で学習者が承認した変更（2026-12-23、第 9 波）: 17.10 は、終了の判定と書き出しの前に合格済みの全機能を再検証する（plan の C14 とエラー処理に追記）。
+  `recordContent: false` でスパンのエラー文も落とす 14.6 を足し、14.4 をその後に置いた（plan の C17 に追記）。
 - `zod` を依存に持つのは `packages/ai-core` だけ。`apps/web`、`packages/eval-suite`、`scripts/` が検証に使うスキーマは `ai-core` に置き、公開 API から使う。
 - 8.2 以降に書くテストは、`externalContent` を宣言したツールを含む集合を `buildToolSet` で組み立てるとき、20.13 より前でも `createRunSafety` を
   `runtime.safety` に渡す（20.13 で必須になる。渡さないテストを残すと、20.13 の境界の外のテストが落ちる）。
@@ -415,7 +417,7 @@ _Traces:_ REQ-001, REQ-004, C2
   _Traces:_ REQ-001, C2, C5
   _Done when:_ `createCompactionStep({ entry, summarizer, ratio?, onRecord? })` が `prepareStep` として閾値を超えたステップで要約済みのメッセージを返し、すべての結果（`skipped` / `compacted` / `failed`）を `onRecord` に渡し、`composePrepareSteps(...steps)` が前の関数の結果（メッセージと `activeTools`）を次へ引き継いで合成する。小さい `contextWindow` のモデル項目と `mock` のモデルで、`createGuardedAgent` の run の中で Compaction が発火し、以後のステップのモデル呼び出しに要約済みのメッセージが届く
   _Prove:_ 閾値超過で置き換え → 要約結果を返さず元のメッセージを返す; 記録の通知 → `failed` を `onRecord` に渡さない; 合成の引き継ぎ → 後の関数が前の関数のメッセージでなく元のメッセージを受け取る; `activeTools` の引き継ぎ → 合成で `activeTools` を落とす; run の中の発火 → `createGuardedAgent` に `prepareStep` を渡さない（9.2 の写像を外すのと同じ効果。モデルの呼び出し記録に要約が現れない）
-- [ ] 10.4 (P) 1 つの質問の長いツールループの Compaction
+- [x] 10.4 (P) 1 つの質問の長いツールループの Compaction
   _Boundary:_ `ai-core/context/compaction.ts`, `ai-core/context/compaction.test.ts`, `ai-core/context/compaction-step.ts`, `ai-core/context/compaction-step.test.ts`, `specs/004-harness-evals-safety/plan.md`
   _Depends:_ 10.3
   _Requirements:_ 1.1, 1.2, 1.3, 1.9
@@ -427,6 +429,7 @@ _Traces:_ REQ-001, REQ-004, C2
 
 - 10.1: 画像などのバイナリは 1 件 1,024 トークンの固定値で数える（base64 を文字として数えない）。未知の部品も同じ固定値で数え、0 にしない。
 - 10.3: 最新のユーザーの発言から後は要約しない（`splitMessages` の既定）。1 つの質問の長いツールループは閾値を超えても `skipped` になる。要約器の中断は `signal` で渡す。合成では `activeTools` は積集合、`providerOptions` はプロバイダーごとに合わせ、ほかは後の値を採る。
+- 10.4: 同じターンを要約しても、要約は質問の前に置く（`mock` のシナリオは最後のユーザーの発言で照合する）。古いターンの要約だけで足りるかは作ってみないとわからないことがあり、そのときだけ要約を 2 回呼ぶ。
 
 ---
 
@@ -599,7 +602,7 @@ _Traces:_ REQ-005, C17
   _Traces:_ REQ-005, C17
   _Done when:_ `startTracing({ enabled: false })` がプロバイダもエクスポーターも作らず、`telemetry()` が `undefined` を返し、ネットワーク接続を一切試みない（テストのネットワーク遮断で検査）。有効時は `NodeTracerProvider`（`service.name` 付き）、14.1 のプロセッサ越しの `BatchSpanProcessor`、設定の `url` と `headers` をそのまま使う `OTLPTraceExporter` を作り、`@ai-sdk/otel` の登録は 1 回だけで（2 回目の `startTracing` は登録を重ねない）、`telemetry(functionId)` が `recordContent` に従う設定を返す
   _Prove:_ 無効時は作らない → 無効でもエクスポーターを作って送る（ネットワーク遮断が落とす）; 無効時は `undefined` → 無効でも設定を返す; `service.name` → リソースを渡さない; プロセッサ越し → 除去のプロセッサを挟まない; 設定の URL → `url` をエクスポーターに渡さない（既定の宛先へ送る）; 設定のヘッダー → `headers` をエクスポーターに渡さない; 1 回だけ登録 → 呼ぶたびに `registerTelemetry` する; 本文の設定 → `recordContent` を無視して常に `true` にする
-- [ ] 14.3 (P) エージェントのスパンの構造、送信の失敗、停止
+- [x] 14.3 (P) エージェントのスパンの構造、送信の失敗、停止
   _Boundary:_ `ai-core/observability/tracing.ts`, `ai-core/observability/tracing.test.ts`
   _Depends:_ 14.2, 9.2, 9.3
   _Requirements:_ 5.1, 5.2, 5.4, 5.5
@@ -608,7 +611,7 @@ _Traces:_ REQ-005, C17
   _Prove:_ 親子のスパン → コンテキストマネージャーを登録しない（子のスパンが別のトレースになる）; LLM のスパンの属性 → `gen_ai.usage.input_tokens` を落とすプロセッサを入れる; エージェント以外の本文 → 本文の除去を `invoke_agent` の子孫のスパンだけに限る; 失敗で続行 → エクスポートの失敗を run へ投げる; 警告は 1 回 → 失敗のたびに警告する; 停止で送る → `shutdown` で `forceFlush` しない
 - [ ] 14.4 (P) 親スパン、run のルートスパン、トレースの観測者、公開 API
   _Boundary:_ `ai-core/observability/span.ts`, `ai-core/observability/span.test.ts`, `ai-core/observability/index.ts`, `ai-core/observability/index.test.ts`
-  _Depends:_ 14.3
+  _Depends:_ 14.3, 14.6
   _Requirements:_ 5.1, 5.3
   _Traces:_ REQ-005, C17
   _Done when:_ `withSpan(name, attributes, fn)` が親スパンを作って `fn` の中の AI SDK のスパンを子にし、プロバイダが未登録なら何もせず `fn` の結果を返し、例外をスパンに記録して投げ直す。`withRunSpan(name, { runId, traceParent? }, fn)` が `langfuse.session.id` に `runId` を入れ、`traceParent` があればその親から続けて同じトレース ID になり、`fn` に自分の traceparent を渡す。`createTracingObserver()` の `onRunEnd` が停止理由、ステップ数、累積トークン、経過時間を現在の run のスパンの属性にする。`observability/index.ts` が `TracingConfig` を再公開し、C17 の公開 API を出す
@@ -620,10 +623,17 @@ _Traces:_ REQ-005, C17
   _Traces:_ REQ-005, C17
   _Done when:_ 5 種のワークフローの各ステップと、ヘルプデスクの計画・実行・回答の各段が `withSpan` で包まれ、`InMemorySpanExporter` を使うテストで、1 回のワークフロー実行（`mock`）が 1 つのトレースの親子のスパンになり、トレースが無効なら挙動と結果が変わらない（既存のテストが緑のまま）
   _Prove:_ ワークフローの親子 → プロンプトチェーンの各ステップの `withSpan` を外す（ステップのスパンが欠ける）; ヘルプデスクの各段 → 計画の段の `withSpan` を外す; 無効時は不変 → `withSpan` が無効時に `fn` を呼ばない（既存のテストが落ちる）
+- [ ] 14.6 (P) 本文を記録しないときのエラー文の除去
+  _Boundary:_ `ai-core/observability/redact.ts`, `ai-core/observability/redact.test.ts`, `ai-core/observability/tracing.test.ts`
+  _Depends:_ 14.3
+  _Requirements:_ 5.4
+  _Traces:_ REQ-005, C17
+  _Done when:_ `recordContent: false` のとき、すべてのスパンから status のエラー文と、例外イベントの `exception.message`、`exception.stacktrace` を落とし、例外の種類（`exception.type`）と status のコードは残す。`mock` のガード付きエージェントの run で、ツールの例外文とプロバイダのエラー文がどのスパンにも残らない。`recordContent: true` では今までどおり、秘密値と認証情報の形だけを除いて残す
+  _Prove:_ status のエラー文 → status の文を落とさない; 例外文 → `exception.message` を落とさない; スタック → `exception.stacktrace` を落とさない（スタックの先頭にもエラー文が入る）; 種類は残す → 例外イベントごと落とす; 記録するときは残す → `recordContent: true` でも落とす
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 14.3: `trace.getTracer` の proxy は最初のプロバイダに固定されるので、AI SDK にはスパンごとに tracer を引くものを渡す（停止して再開した後もスパンが届く）。送信の失敗はエクスポーターの外側で成功に置き換え、固定コードの警告を 1 回だけ出す。
 
 ---
 
@@ -732,7 +742,7 @@ _Traces:_ REQ-002, C13
   _Traces:_ REQ-002, C13
   _Done when:_ `selectWorkspaceSandbox({ reachable, imagePresent })` が両方そろえば `{ kind: "docker" }`、Docker に届かなければ Docker の起動を、イメージがなければ `mise run harness:build` を案内する `{ kind: "disabled", reason, guidance }` を返し（E2B だけでは有効にならない）、`sandbox/index.ts` が C13 の公開 API を出す
   _Prove:_ 両方そろえば有効 → `imagePresent` を見ない; Docker に届かない案内 → 案内を空にする; イメージがない案内 → 案内から `harness:build` を落とす; 公開 → `index.ts` から `createFakeWorkspaceSandbox` を外す（`index.test.ts` が落ちる）
-- [ ] 16.7 (P) E2B のサンドボックスの外向き通信の遮断
+- [x] 16.7 (P) E2B のサンドボックスの外向き通信の遮断
   _Boundary:_ `ai-core/sandbox/e2b.ts`, `ai-core/sandbox/e2b.test.ts`, `ai-core/safety/external-content-declarations.test.ts`, `docs/modules/3-3-data-analysis-agent.md`, `docs/phases/phase-3.md`, `.sdd/steering/tech.md`
   _Depends:_ 25.1
   _Requirements:_ 4.7
@@ -746,6 +756,7 @@ _Traces:_ REQ-002, C13
 - 実際の Docker が返す tar の形と、存在しないコマンドの応答は未確認。16.5 のコンテナテストで確かめる。
 - 16.2: 出力が上限を超えると、`execStart` はコマンドの終了前に返り、印は警告文だけである。16.5 で、終わりまで待つか、型で区別できるようにするかを決める。
 - 16.3: 台本は `verify`（機能ごとの結果の列、または関数）、`bundle`、`commands`。「最初は失敗し、直すと成功する」「3 回目に退行する」は結果の列で書ける。`commands` の `writeFile` は履歴に残らないので、17.8 の改ざん検出に使える。作業ルートは `/work`。
+- 16.7: E2B の作成時の指定は `allowInternetAccess: false` に固定し、選択肢を型からも外した。SDK が指定の名前を変えるとコンパイルが失敗する。E2B の中では `pip install` も使えない。
 
 ---
 
@@ -805,7 +816,7 @@ _Traces:_ REQ-002, C14
   _Traces:_ REQ-002, C14
   _Done when:_ `INITIALIZER_PROMPT` と `WORKER_PROMPT` が 3 区分のテンプレートで定義され、Initializer の 1 run（`mock` のシナリオと疑似ワークスペース）が要件記述から作業ディレクトリに `feature_list.json`、各 `tests/<id>.test.mjs`、`progress.md` を作り、ハーネスが機能リストを検証して全項目の `passes` を `false` にし、検証テストの正本を記録する。受け入れる前に各検証テストをワークスペースで 1 回実行し、実装前に成功するテストを不備とする。スキーマに合わない・検証テストが欠ける・実装前に成功するときは 1 回だけ再生成を求め、なお失敗なら `initializer-failed` を返す
   _Prove:_ 3 つの成果物 → `progress.md` の存在を確かめない; 全項目 `false` → 強制をやめる; 正本の記録 → 検証テストの正本を記録しない（記録した正本の検査が落ちる）; 1 回だけ再生成 → 再生成を 0 回にする; 失敗の報告 → 2 回目の失敗でも成功を返す; 実装前に成功するテストの拒否 → テストの実行結果を見ずに受け入れる
-- [ ] 17.8 (P) Worker のセッション
+- [x] 17.8 (P) Worker のセッション
   _Boundary:_ `ai-core/harness/worker.ts`, `ai-core/harness/worker.test.ts`
   _Depends:_ 17.6, 17.7, 17.11
   _Requirements:_ 2.2, 2.3, 2.6
@@ -822,10 +833,10 @@ _Traces:_ REQ-002, C14
 - [ ] 17.10 (P) ハーネスの全体の制御と `harness` の公開 API
   _Boundary:_ `ai-core/harness/run-harness.ts`, `ai-core/harness/run-harness.test.ts`, `ai-core/harness/index.ts`, `ai-core/harness/index.test.ts`
   _Depends:_ 17.8, 17.9, 16.6, 14.4
-  _Requirements:_ 2.5, 2.7, 2.8, 2.9, 2.10, 2.11, 2.12, 2.13, 2.14
+  _Requirements:_ 2.2, 2.5, 2.7, 2.8, 2.9, 2.10, 2.11, 2.12, 2.13, 2.14
   _Traces:_ REQ-002, C14
-  _Done when:_ `runHarness` が、実行環境が使えなければコンテナを作らずに案内付きの `sandbox-unavailable` を返し、使えればコンテナ内の作業ディレクトリをプラットフォームとは別の git リポジトリとして初期化し、Initializer の後に `passes` が `false` の項目が残る間 `maxSessions` まで Worker のセッションを繰り返し、全項目が `true` になったら `all-passed`、上限で `max-sessions` を返し、`HarnessReport` に完了・未完了の機能数とセッション数、自動拒否のツール名と件数（`autoDenied`。引数は載せない）を載せる。終了時にコンテナ内で `git bundle create` した 1 ファイルを `exportFile` で取り出してエクスポート先へ書き、ホストへの書き込みはその 1 か所だけ。中断（`signal`）では実行中の呼び出しとコンテナへ中断を伝え、コンテナを破棄し、エクスポートせずに `aborted` を返す。各セッションを `withSpan` で包む。`harness:run` の引数の Zod スキーマ `harnessRunArgsSchema`（`requirements`、`export`、`maxSessions` は正の整数）を定義する（`scripts/` からは `zod` を解決できない。22.2 が使う）。`index.ts` が C14 の公開 API とこのスキーマを出す。疑似ワークスペースで 2.2〜2.8 の制御が検査できる
-  _Prove:_ 実行環境がなければ起動しない → 判定が `disabled` でもコンテナを作る; 別の git リポジトリ → `git init` を外す（コミットが失敗する）; 残る間繰り返す → 全項目が `true` でもセッションを続ける; 最大セッション数 → 上限の比較を `>` にする（1 回多く回る）; 完了・未完了の報告 → `remaining` を数えない; 自動拒否の件数 → `autoDenied` を空にする; 書き出しは終了時の 1 ファイル → セッションごとに書き出す（書き込みが 2 回以上になる）; 中断でエクスポートしない → 中断でも書き出す; 中断で破棄 → 中断で `close` を呼ばない; セッションのスパン → `withSpan` を外す; 引数の範囲 → `maxSessions` に 0 を許す; 公開 → `index.ts` から `runHarness` を外す（`index.test.ts` が落ちる）
+  _Done when:_ `runHarness` が、実行環境が使えなければコンテナを作らずに案内付きの `sandbox-unavailable` を返し、使えればコンテナ内の作業ディレクトリをプラットフォームとは別の git リポジトリとして初期化し、Initializer の後に `passes` が `false` の項目が残る間 `maxSessions` まで Worker のセッションを繰り返し、全項目が `true` になったら `all-passed`、上限で `max-sessions` を返し、`HarnessReport` に完了・未完了の機能数とセッション数、自動拒否のツール名と件数（`autoDenied`。引数は載せない）を載せる。全項目が `true` になったとき、または上限に達したときは、終了を決める前に `passes` が `true` の全機能をもう一度検証し、失敗した機能を `false` に戻して退行として記録する。退行があり、セッションが残っていれば続け、残っていなければ戻した後の件数で `max-sessions` を返す。書き出しの前に、ホストの正本の機能リスト、進捗ログ、検証テストだけをコミットし、合格のなかったセッションの記録も書き出しに入れる。終了時にコンテナ内で `git bundle create` した 1 ファイルを `exportFile` で取り出してエクスポート先へ書き、ホストへの書き込みはその 1 か所だけ。中断（`signal`）では実行中の呼び出しとコンテナへ中断を伝え、コンテナを破棄し、エクスポートせずに `aborted` を返す。各セッションを `withSpan` で包む。`harness:run` の引数の Zod スキーマ `harnessRunArgsSchema`（`requirements`、`export`、`maxSessions` は正の整数）を定義する（`scripts/` からは `zod` を解決できない。22.2 が使う）。`index.ts` が C14 の公開 API とこのスキーマを出す。疑似ワークスペースで 2.2〜2.8 の制御が検査できる
+  _Prove:_ 実行環境がなければ起動しない → 判定が `disabled` でもコンテナを作る; 別の git リポジトリ → `git init` を外す（コミットが失敗する）; 残る間繰り返す → 全項目が `true` でもセッションを続ける; 終了前の再検証 → 再検証を外す（最後のセッションが既存の機能を壊しても `all-passed` になる）; 退行があれば続ける → 再検証で退行を見つけても終了する; 書き出し前のコミット → コミットを外す（最後のセッションの退行の記録が書き出しに入らない）; 最大セッション数 → 上限の比較を `>` にする（1 回多く回る）; 完了・未完了の報告 → `remaining` を数えない; 自動拒否の件数 → `autoDenied` を空にする; 書き出しは終了時の 1 ファイル → セッションごとに書き出す（書き込みが 2 回以上になる）; 中断でエクスポートしない → 中断でも書き出す; 中断で破棄 → 中断で `close` を呼ばない; セッションのスパン → `withSpan` を外す; 引数の範囲 → `maxSessions` に 0 を許す; 公開 → `index.ts` から `runHarness` を外す（`index.test.ts` が落ちる）
 - [x] 17.11 (P) 検証テストの書き戻しを絶対パスにする
   _Boundary:_ `ai-core/harness/verification-scripts.ts`, `ai-core/harness/verification-scripts.test.ts`
   _Depends:_ 17.2, 16.5
@@ -845,6 +856,7 @@ _Traces:_ REQ-002, C14
 - 17.7: モデルとワークスペースのエラー、中断は reject し、成果物の不備だけを再生成の対象にする。上限は機能 50 件、成果物 64 KiB、要件 20,000 文字。Docker のワークスペースは `/work/` で始まる絶対パスだけを受け付け、疑似ワークスペースは相対パスも受け付ける。
 - 17.7: 実装前に成功する検証テストを見つけるため、受け入れる前に全テストを 1 回ずつ実行する。時間切れは成功ではないので受け入れる。import に失敗して落ちるだけの、assert のないテストは見つけられない。
 - 17.11: ワークスペースのスタブは、Docker と同じく `/work/` 以外のパスを拒否する形にする。疑似ワークスペースだけのテストでは相対パスの誤りを見つけられない。
+- 17.8: 正本の書き戻しは、セッションの後だけでなく開始時にも行う（中断したセッションの改ざんを拾う）。退行の検証は開始時だけで、最後のセッションの退行は 17.10 が終了前の再検証で見つける。
 
 ---
 
@@ -869,7 +881,7 @@ _Traces:_ REQ-003, C15
   _Traces:_ REQ-003, C15
   _Done when:_ `createModelJudge(model)` が評価軸ごとに別のプロンプトで `generateValidated` を 1 回ずつ呼び、`{ verdict: "pass" | "fail" | "unknown", score, rationale }` を構造化出力として返し、プロンプトに根拠不足なら `unknown` を選ぶ指示を含め、`createFakeJudge(table)` がネットワークなしで決定論的な判定を返す（ネットワーク遮断の下でグレーダーの単体テストが通る）
   _Prove:_ 軸ごとに別プロンプト → 全軸を 1 回の呼び出しにまとめる（呼び出し回数の検査が落ちる）; 構造化出力 → スキーマから `rationale` を外す; `unknown` の選択肢 → スキーマの列挙から `unknown` を外す; フェイクの決定論 → フェイクが乱数を使う
-- [ ] 18.3 (P) Transcript を組み立てる観測者
+- [x] 18.3 (P) Transcript を組み立てる観測者
   _Boundary:_ `ai-core/evals/transcript.ts`, `ai-core/evals/transcript.test.ts`
   _Depends:_ 18.1, 9.2, 9.3
   _Requirements:_ 3.1, 3.10
@@ -919,6 +931,7 @@ _Traces:_ REQ-003, C15
 - 18.4: Regression は常に 1 試行で全件の合格が要る。Capability は `passed * 3 >= trials * 2`。失敗の理由は固定の語彙だけをレポートに載せる。`RunEvalReport`（`status` と `failures` つき）を返し、`saturated` は常に `false`（21.7 が置き換える）。試行回数の上限 100 は仕様にない。
 - 18.2: スコアは 1〜5 の整数。`pass` は 4〜5、`fail` は 1〜2 でないと再生成する。`createFakeJudge` の表も同じ規則で検査するので、フェイクの表は 1〜5 を返す。資料は `<material>` で囲んだデータとして渡し、20,000 文字で切る。
 - 18.6 / 18.7: 履歴は 200 回までで、最新の回の課題を基準に飽和を判断する（新しい課題は連続の条件を満たすまで飽和を妨げる）。合成生成は候補ごとに 1 回の呼び出しで、重複は捨てる（再生成しない）。`synthesizeEvalTasksWithReport` が捨てた件数を返す。
+- 18.3: 失敗、拒否、承認待ちの呼び出しも、試みとして記録する。モデルが作った名前のツールは `destructive` になる。run の終了前に読むと例外にし、1 つの観測者は 1 つの run だけに使う。
 
 ---
 

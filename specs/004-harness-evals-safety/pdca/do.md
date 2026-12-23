@@ -2,6 +2,34 @@
 
 ## 実装ログ
 
+### 2026-12-23 第 9 波の出荷の判定: **GO**（5 タスク: 10.4、14.3、16.7、17.8、18.3）
+
+- 検証: 統合後の `mise run gate` が緑（root 484 件、ai-core 6234 件・skipped 4、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 248 件）。`spec-refs.sh --base ee1ecd1` の違反なし。境界の違反なし。
+- 審査（Codex、4 つの範囲に分けて並行）: `-ship-w9-a-codex.md`（10.4）、`-b-`（17.8）、`-c-`（16.7、18.3）は裁定後 APPROVE_WITH_NOTES、`-d-`（14.3）は APPROVE。
+  - HIGH（17.8）: 退行の検証はセッションの開始時だけなので、最後のセッションが壊した機能も合格のまま報告される。17.8 は要件 2.2 のとおりで、問題が出るのは 17.10 から。学習者の判断で、17.10 が終了前に再検証する（plan と 17.10 に追記）。
+- 学習者の判断（2026-12-23）: 要件 5.4 の「本文」にエラー文を含める。`recordContent: false` で落とす 14.6 を足した（14.4 の前）。
+- フォローアップ（LOW）: 10.4 の、ツール呼び出しと結果の間にある provider の `custom` メッセージも要約される点。18.3 の、Transcript の入れ子の入力を読み手が書き換えられる点と、自動拒否された呼び出しのテスト（記録されることは一時テストで確かめた）。第 8 波の LOW のうち 10.3（`onRecord` の複製）と 25.1（`require` の走査）は直した。17.7 の重複キーは残る。
+- E2B と Docker の実機、実際のトレース収集先では確かめていない。
+
+### 2026-12-23 第 9 波の実装: **完了**（`/sdd-autopilot` の wave、10.4・14.3・16.7・17.8・18.3 の 5 タスク）
+
+- 境界: 5 タスクとも `tasks.md` の `_Boundary:_` に収まっている（枝ごとの変更ファイルを確認）。以下の RED と PROVE は worker の報告による。
+- 10.4: 同じターンの古いやり取りの要約（`a4a59f3`）。RED: 19 件失敗。PROVE: 今までの分割だけを使う → 22 件失敗; 発言も要約に入れる → 16 件失敗; やり取りの途中で切る → 19 件失敗; 2 回目の入力から前の要約を落とす → 6 件失敗; `keepRecentExchanges` を無視する → 29 件失敗。既存のテスト 2 件は、新しい規則に合わせて `keepRecentExchanges` を 1 から 2 にした。
+- 14.3: 送信の失敗の警告と、再開後のスパン（`fe045e2`）。RED: 8 件失敗（親子のスパン、LLM の属性、本文の除去、停止時の送信は 14.1 と 14.2 で実装済みで、最初から緑）。PROVE: コンテキストマネージャーを登録しない → 2 件失敗; 入力トークン数を落とす → 1 件失敗; 本文の除去を `invoke_agent` の子孫に限る → 2 件失敗; 失敗をそのまま渡す → 8 件失敗; 失敗のたびに警告する → 2 件失敗; 停止で送らない → 17 件失敗（明示的な `forceFlush` はないので、`provider.shutdown()` を外して当てた）。
+- 16.7: E2B の外向き通信の遮断（`d8f1c95`）。RED: 7 件失敗。PROVE: `allowInternetAccess` を渡さない → 2 件失敗。
+- 17.8: `runWorkerSession`（`cf18ead`）。RED: スタブに対して 35 件失敗。PROVE: 退行の検証を run の後にする → 3 件失敗; 戻さずに記録だけする → 2 件失敗; 記録を外す → 1 件失敗; `git log` を読ませない → 3 件失敗; 1 つだけ選ぶ指示を外す → 1 件失敗; 後の比較を外す → 2 件失敗; 既定の runtime を渡す → 1 件失敗; `interactive: true` → 1 件失敗。
+- 18.3: `createTranscriptObserver`（`73d52ed`）。RED: モジュールなし。PROVE: 2 ステップ目以降を捨てる → 5 件失敗; 名前だけを記録する → 14 件失敗; 区分を記録しない → 14 件失敗; `usage` を 0 にする → 5 件失敗。
+
+後のタスクへ引き継ぐもの（第 9 波）:
+
+- 17.8 → 17.10: `runWorkerSession({ session, featureList, scripts, progressLog, model, limits, verifyTimeoutMs, gate, clock, signal, providerOptions?, observers? })` は `{ regressed, completed, run, autoDenied }` を返す。`progressLog.beginSession()` と `recordAutoDenied` はこの関数が呼ぶ。`run` が `undefined` なら、残りの機能がなくエージェントを動かしていない。上限での停止は正常終了で、中断、モデルのエラー、ワークスペースのエラーは reject する。
+- 17.8 → 17.10: コミットするのは `markFeaturePassing` の成功時だけ。書き出しの前のコミットは `feature_list.json`、`progress.md`、`tests` に限る（`git add -A` は未完成の実装も入れる）。
+- 10.4 → 11.5: 前の要約だけを書き直さない規則は `compactMessages` に移した。ターン間の適用でも、直前のターンのツールのやり取りが要約されることがある。残す部分だけで閾値を超えると、以後の毎ステップで要約を呼ぶ。
+- 10.4 → 21.4: 同じターンを圧縮すると、`mock` のシナリオの `stepIndex` は小さくなる。
+- 14.3 → 15 系、20.11: `handle.telemetry()` は SDK の `TelemetryOptions` を返し、`createGuardedAgent` の `telemetry`（`{ functionId, recordContent }`）にはそのまま渡せない。送信先が応答しないと、`shutdown()` は送信の時間切れまで待つ。
+- 18.3 → 18.8、21.2: 公開するのは `createTranscriptObserver` と `TranscriptRecord`。エラー、中断、時間切れで終わった run の途中のステップは記録に入らない。複数のエージェントの課題では、run ごとに観測者を作る。
+- 16.7: E2B の既定のテンプレートに pandas、matplotlib、openpyxl、xlrd が入っているかは確かめていない。
+
 ### 2026-12-22 第 8 波の再出荷の判定: **GO**（6 タスク: 9.3、10.3、13.5、17.7、17.11、25.1）
 
 - 検証: `mise run gate` が緑（root 484 件、ai-core 6128 件・skipped 4、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 247 件）。`spec-refs.sh --base ee1ecd1` の違反なし。境界の違反なし。1 回目の gate は、触っていない `safety/sanitize.test.ts` の時間の比の検査だけで落ちた（負荷による。2 回目で緑）。
