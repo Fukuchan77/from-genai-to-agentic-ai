@@ -1,4 +1,12 @@
-import { context, SpanStatusCode, trace } from "@opentelemetry/api";
+import {
+	context,
+	type Link,
+	SpanKind,
+	SpanStatusCode,
+	TraceFlags,
+	trace,
+} from "@opentelemetry/api";
+import { emptyResource } from "@opentelemetry/resources";
 import {
 	BasicTracerProvider,
 	InMemorySpanExporter,
@@ -250,6 +258,177 @@ describe("createRedactingProcessor error text", () => {
 		const stack = String(span.events[0]?.attributes?.["exception.stacktrace"]);
 		expect(stack).toContain(redacted);
 		expect(stack).not.toContain(SECRET);
+	});
+});
+
+describe("createRedactingProcessor names and links", () => {
+	const LINKED = {
+		traceId: "0af7651916cd43dd8448eb211c80319c",
+		spanId: "b7ad6b7169203331",
+		traceFlags: TraceFlags.SAMPLED,
+	};
+	const LEAKY = `call ${SECRET} with ${API_KEY}`;
+	const CLEANED = `call ${REDACTION_MARKER} with ${REDACTION_MARKER}`;
+
+	/** A finished span as any producer may hand it over: events and links may lack attributes. */
+	function handBuiltSpan(parts: Partial<ReadableSpan>): ReadableSpan {
+		return {
+			name: "span",
+			kind: SpanKind.INTERNAL,
+			spanContext: () => ({ ...LINKED, spanId: "00f067aa0ba902b7" }),
+			startTime: [1, 0],
+			endTime: [2, 0],
+			duration: [1, 0],
+			ended: true,
+			status: { code: SpanStatusCode.UNSET },
+			attributes: {},
+			links: [],
+			events: [],
+			resource: emptyResource(),
+			instrumentationScope: { name: "test" },
+			droppedAttributesCount: 0,
+			droppedEventsCount: 0,
+			droppedLinksCount: 0,
+			...parts,
+		};
+	}
+
+	/** Hands a span to the processor and returns what reaches the next one. */
+	function redacted(span: ReadableSpan, recordContent: boolean): ReadableSpan {
+		const exporter = new InMemorySpanExporter();
+		const processor = createRedactingProcessor(new SimpleSpanProcessor(exporter), {
+			secretValues: [SECRET],
+			recordContent,
+		});
+		processor.onEnd(span);
+		const finished = exporter.getFinishedSpans()[0];
+		if (finished === undefined) throw new Error("no span exported");
+		return finished;
+	}
+
+	describe.each([true, false])("with recordContent %s", (recordContent) => {
+		it("removes secrets from the span name", () => {
+			const { emit } = setup({ secretValues: [SECRET], recordContent });
+			expect(emit({}, LEAKY).name).toBe(CLEANED);
+		});
+
+		it("removes secrets from event names", () => {
+			const { exporter, tracer } = setup({ secretValues: [SECRET], recordContent });
+			const span = tracer.startSpan("span");
+			span.addEvent(LEAKY, { "custom.attempt": 1 });
+			span.end();
+			const event = exporter.getFinishedSpans()[0]?.events[0];
+			expect(event?.name).toBe(CLEANED);
+			expect(event?.attributes).toEqual({ "custom.attempt": 1 });
+		});
+
+		it("removes secrets from the name of an event that has no attributes", () => {
+			const span = handBuiltSpan({ events: [{ name: LEAKY, time: [1, 5] }] });
+			expect(redacted(span, recordContent).events).toStrictEqual([{ name: CLEANED, time: [1, 5] }]);
+		});
+
+		it("removes secrets from link attributes", () => {
+			const { exporter, tracer } = setup({ secretValues: [SECRET], recordContent });
+			const span = tracer.startSpan("span", {
+				links: [
+					{
+						context: LINKED,
+						attributes: {
+							"custom.note": `a ${SECRET} b`,
+							"custom.list": [`key ${API_KEY}`, "two"],
+							"custom.count": 2,
+						},
+					},
+				],
+			});
+			span.end();
+			expect(exporter.getFinishedSpans()[0]?.links[0]?.attributes).toEqual({
+				"custom.note": `a ${REDACTION_MARKER} b`,
+				"custom.list": [`key ${REDACTION_MARKER}`, "two"],
+				"custom.count": 2,
+			});
+		});
+	});
+
+	const BODY_AND_ERROR_KEYS = [
+		...BODY_KEYS,
+		"exception.message",
+		"exception.stacktrace",
+		"error.message",
+	];
+
+	it.each(BODY_AND_ERROR_KEYS)("drops %s from a link when content is not recorded", (key) => {
+		const link: Link = { context: LINKED, attributes: { [key]: "hello", "error.type": "E" } };
+		const span = handBuiltSpan({ links: [link] });
+		expect(redacted(span, false).links[0]?.attributes).toEqual({ "error.type": "E" });
+	});
+
+	it.each(BODY_AND_ERROR_KEYS)("keeps %s on a link when content is recorded", (key) => {
+		const link: Link = { context: LINKED, attributes: { [key]: `hello ${SECRET}` } };
+		const span = handBuiltSpan({ links: [link] });
+		expect(redacted(span, true).links[0]?.attributes).toEqual({
+			[key]: `hello ${REDACTION_MARKER}`,
+		});
+	});
+
+	it("keeps link targets, event times, every count and names that hold no secret", () => {
+		const span = handBuiltSpan({
+			name: "execute_tool searchKnowledgeBase",
+			links: [
+				{ context: LINKED, attributes: { "custom.step": 1 }, droppedAttributesCount: 4 },
+				{ context: { ...LINKED, spanId: "1111111111111111" } },
+			],
+			events: [
+				{
+					name: "exception",
+					time: [1, 7],
+					attributes: { "exception.type": "E" },
+					droppedAttributesCount: 5,
+				},
+				{ name: "", time: [1, 9] },
+			],
+			droppedAttributesCount: 1,
+			droppedEventsCount: 2,
+			droppedLinksCount: 3,
+		});
+		const result = redacted(span, false);
+		expect(result.name).toBe(span.name);
+		expect(result.spanContext()).toEqual(span.spanContext());
+		expect(result.links).toStrictEqual(span.links);
+		expect(result.events).toStrictEqual(span.events);
+		expect(result.droppedAttributesCount).toBe(1);
+		expect(result.droppedEventsCount).toBe(2);
+		expect(result.droppedLinksCount).toBe(3);
+	});
+
+	it("leaves the name, events and links of the original span as they were", () => {
+		const exporter = new InMemorySpanExporter();
+		const originals = new InMemorySpanExporter();
+		const provider = new BasicTracerProvider({
+			spanProcessors: [
+				createRedactingProcessor(new SimpleSpanProcessor(exporter), {
+					secretValues: [SECRET],
+					recordContent: false,
+				}),
+				// Gets the same span object after the redacting processor has seen it.
+				new SimpleSpanProcessor(originals),
+			],
+		});
+		const attributes = { "custom.note": SECRET, "gen_ai.input.messages": "hello" };
+		const span = provider.getTracer("test").startSpan(SECRET, {
+			links: [{ context: LINKED, attributes }],
+		});
+		span.addEvent(SECRET, attributes);
+		span.end();
+
+		const original = originals.getFinishedSpans()[0];
+		expect(original?.name).toBe(SECRET);
+		expect(original?.links[0]?.attributes).toEqual(attributes);
+		expect(original?.events[0]?.name).toBe(SECRET);
+		expect(original?.events[0]?.attributes).toEqual(attributes);
+		expect(exporter.getFinishedSpans()[0]?.links[0]?.attributes).toEqual({
+			"custom.note": REDACTION_MARKER,
+		});
 	});
 });
 
