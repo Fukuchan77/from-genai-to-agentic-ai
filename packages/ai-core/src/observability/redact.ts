@@ -1,4 +1,4 @@
-import type { Attributes, AttributeValue } from "@opentelemetry/api";
+import type { Attributes, AttributeValue, SpanStatus } from "@opentelemetry/api";
 import type { ReadableSpan, SpanProcessor } from "@opentelemetry/sdk-trace-node";
 import { REDACTION_MARKER, redactCredentialShapes } from "../helpdesk/credentials";
 
@@ -6,7 +6,7 @@ import { REDACTION_MARKER, redactCredentialShapes } from "../helpdesk/credential
 export type RedactionOptions = {
 	/** Exact values (API keys, tokens) that must never reach the exporter. */
 	readonly secretValues: readonly string[];
-	/** When false, prompt, response and tool-call bodies are dropped from every span. */
+	/** When false, prompt, response, tool-call and error text are dropped from every span. */
 	readonly recordContent: boolean;
 };
 
@@ -21,12 +21,24 @@ const BODY_KEYS: ReadonlySet<string> = new Set([
 	"ai.toolCall.result",
 ]);
 
+// Error text can quote a prompt or a tool argument, so it is a body too; a stack trace starts with
+// the message. `exception.type` and `error.type` stay, to tell what failed.
+const ERROR_TEXT_KEYS: ReadonlySet<string> = new Set([
+	"exception.message",
+	"exception.stacktrace",
+	"error.message",
+]);
+
 // Body attributes of the legacy `ai.*` format, matched by prefix because the SDK adds suffixes
 // (`ai.prompt.messages`, `ai.response.text`, `ai.response.toolCalls`, ...).
 const BODY_PREFIXES: readonly string[] = ["ai.prompt", "ai.response."];
 
 function isBodyAttribute(key: string): boolean {
-	return BODY_KEYS.has(key) || BODY_PREFIXES.some((prefix) => key.startsWith(prefix));
+	return (
+		BODY_KEYS.has(key) ||
+		ERROR_TEXT_KEYS.has(key) ||
+		BODY_PREFIXES.some((prefix) => key.startsWith(prefix))
+	);
 }
 
 /**
@@ -72,11 +84,23 @@ function scrubAttributes(
 	return result;
 }
 
+/** The status message is error text; the code is kept either way. */
+function redactStatus(
+	status: SpanStatus,
+	scrub: (text: string) => string,
+	dropBodies: boolean,
+): SpanStatus {
+	if (status.message === undefined) return status;
+	if (dropBodies) return { code: status.code };
+	return { code: status.code, message: scrub(status.message) };
+}
+
 /**
  * Wraps a span processor so that every finished span reaches it without secrets: configured
  * secret values and credential shapes are removed from attributes, event attributes and the status
- * message, and with `recordContent: false` the body attributes are dropped as well. The rule is on
- * the processor, not on each call site, so spans from any AI SDK call are covered.
+ * message, and with `recordContent: false` the body attributes and the error text are dropped as
+ * well. The rule is on the processor, not on each call site, so spans from any AI SDK call are
+ * covered.
  */
 export function createRedactingProcessor(
 	next: SpanProcessor,
@@ -106,10 +130,7 @@ function redactSpan(
 		...(span.parentSpanContext === undefined ? {} : { parentSpanContext: span.parentSpanContext }),
 		startTime: span.startTime,
 		endTime: span.endTime,
-		status:
-			span.status.message === undefined
-				? span.status
-				: { ...span.status, message: scrub(span.status.message) },
+		status: redactStatus(span.status, scrub, dropBodies),
 		attributes: scrubAttributes(span.attributes, scrub, dropBodies),
 		links: span.links,
 		events: span.events.map((event) =>

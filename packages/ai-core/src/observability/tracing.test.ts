@@ -1,11 +1,20 @@
 import { OpenTelemetry } from "@ai-sdk/otel";
-import { context, DiagLogLevel, diag, propagation, trace } from "@opentelemetry/api";
+import {
+	context,
+	DiagLogLevel,
+	diag,
+	propagation,
+	SpanStatusCode,
+	trace,
+} from "@opentelemetry/api";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-node";
-import { generateText } from "ai";
+import { APICallError, generateText, simulateReadableStream, type ToolSet } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { defineAciTool } from "../aci/define-tool";
+import { defineAciTool, ToolExecutionError } from "../aci/define-tool";
 import { buildToolSet } from "../aci/tool-set";
+import type { GuardedToolSet } from "../aci/types";
 import { createGuardedAgent } from "../agents/guarded-agent";
 import type { TracingConfig } from "../config/load";
 import { defineSystemPrompt } from "../context/system-prompt";
@@ -176,13 +185,119 @@ function pathOf(span: ReadableSpan, spans: readonly ReadableSpan[]): string {
 /** Everything of a span that could hold text. */
 function spanText(spans: readonly ReadableSpan[]): string {
 	return JSON.stringify(
-		spans.map(({ name, attributes, events, status }) => ({
+		spans.map(({ name, attributes, events, status, links }) => ({
 			name,
 			attributes,
-			events: events.map((event) => event.attributes),
+			events: events.map((event) => ({ name: event.name, attributes: event.attributes })),
 			status,
+			links: links.map((link) => link.attributes),
 		})),
 	);
+}
+
+const TOOL_ERROR_TEXT = "marker-tool-exception quoting the argument";
+const HANDLED_ERROR_TEXT = "marker-handled-tool-exception quoting the argument";
+const PROVIDER_ERROR_TEXT = "marker-provider-error quoting the prompt";
+
+function providerError(): APICallError {
+	return new APICallError({
+		message: PROVIDER_ERROR_TEXT,
+		url: "http://provider.example.test/v1/chat",
+		requestBodyValues: {},
+		statusCode: 400,
+	});
+}
+
+const inputSchema = z.object({ topic: z.string().describe("Topic to look up") });
+
+/**
+ * One guarded run in mock mode that fails twice over: its tools throw on the first step, and the
+ * provider fails on the second. The tool set turns a tool's exception into a result; `raw` gets its
+ * `execute` replaced afterwards, so that its exception reaches the AI SDK and its tool span as one.
+ */
+async function runFailingAgent(failure: "throws" | "breaks its stream") {
+	const clock = createFakeClock();
+	const limits = {
+		maxSteps: 5,
+		maxTotalTokens: 10_000,
+		maxDurationMs: 60_000,
+		toolTimeoutMs: 5_000,
+	};
+	const tool = (name: string) =>
+		defineAciTool({
+			name,
+			description: describeTool("Looks a topic up."),
+			inputSchema,
+			risk: "read-only",
+			execute: async (): Promise<string> => {
+				throw new ToolExecutionError(HANDLED_ERROR_TEXT);
+			},
+		});
+	const built = buildToolSet([tool("raw"), tool("handled")], {}, { clock, toolTimeoutMs: 5_000 });
+	const registered = built.tools as ToolSet;
+	// The set is frozen. Copying its property descriptors keeps the hidden accessors the agent
+	// requires, which a spread would lose.
+	const tools = Object.defineProperties({} as GuardedToolSet, {
+		...Object.getOwnPropertyDescriptors(registered),
+		raw: {
+			enumerable: true,
+			value: {
+				...registered.raw,
+				execute: async (): Promise<never> => {
+					throw new TypeError(TOOL_ERROR_TEXT);
+				},
+			},
+		},
+	});
+
+	const usage = {
+		inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+		outputTokens: { total: 1, text: 1, reasoning: 0 },
+	};
+	let calls = 0;
+	const model = new MockLanguageModelV4({
+		doStream: async () => {
+			calls += 1;
+			if (calls > 1 && failure === "throws") throw providerError();
+			if (calls > 1) {
+				return {
+					stream: new ReadableStream({
+						start: (controller) => controller.error(providerError()),
+					}),
+				};
+			}
+			return {
+				stream: simulateReadableStream({
+					chunks: [
+						...["raw", "handled"].map((toolName) => ({
+							type: "tool-call" as const,
+							toolCallId: `call-${toolName}`,
+							toolName,
+							input: JSON.stringify({ topic: "spans" }),
+						})),
+						{
+							type: "finish" as const,
+							finishReason: { unified: "tool-calls" as const, raw: undefined },
+							usage,
+						},
+					],
+				}),
+			};
+		},
+	});
+	const guarded = createGuardedAgent({
+		model,
+		instructions: AGENT_PROMPT,
+		tools,
+		limits,
+		clock,
+		signal: new AbortController().signal,
+		// The SDK records everything it can, so that only the processor stands before the exporter.
+		telemetry: { functionId: "failing-agent", recordContent: true },
+	});
+	const result = await guarded.agent.stream({ prompt: "Look up spans." });
+	// `done` is not awaited: the SDK reports a stream that rejects to no callback the agent has.
+	await result.consumeStream();
 }
 
 describe("startTracing", () => {
@@ -508,6 +623,59 @@ describe("startTracing", () => {
 				for (const marker of ["marker-output", "marker-system", "marker-prompt"]) {
 					expect(text.includes(marker)).toBe(recorded);
 				}
+			},
+		);
+	});
+
+	describe("error text", () => {
+		const failureForms = ["throws", "breaks its stream"] as const;
+
+		/** The exception types recorded on the spans whose name starts with `prefix`. */
+		function failureTypes(spans: readonly ReadableSpan[], prefix: string) {
+			return spans
+				.filter((span) => span.name.startsWith(prefix))
+				.flatMap((span) => span.events.map((event) => event.attributes?.["exception.type"]));
+		}
+
+		it.each(failureForms)(
+			"leaves no tool or provider error text in any span when content is not recorded and the provider %s",
+			async (failure) => {
+				const { startTracing } = await loadTracing();
+				const { exporter, spans } = recordingExporter();
+				const handle = startTracing(enabledConfig({ recordContent: false }), { exporter });
+
+				await runFailingAgent(failure);
+				await handle.shutdown();
+
+				const text = spanText(spans);
+				for (const marker of [TOOL_ERROR_TEXT, HANDLED_ERROR_TEXT, PROVIDER_ERROR_TEXT]) {
+					expect(text).not.toContain(marker);
+				}
+				// The failures are still visible: their types and the error status stay.
+				expect(failureTypes(spans, "execute_tool raw")).toEqual(["TypeError"]);
+				expect(failureTypes(spans, "chat ")).toContain("AI_APICallError");
+				const rawTool = spans.find((span) => span.name === "execute_tool raw");
+				expect(rawTool?.status).toEqual({ code: SpanStatusCode.ERROR });
+			},
+		);
+
+		it.each(failureForms)(
+			"keeps the tool and provider error text when content is recorded and the provider %s",
+			async (failure) => {
+				const { startTracing } = await loadTracing();
+				const { exporter, spans } = recordingExporter();
+				const handle = startTracing(enabledConfig({ recordContent: true }), { exporter });
+
+				await runFailingAgent(failure);
+				await handle.shutdown();
+
+				const text = spanText(spans);
+				for (const marker of [TOOL_ERROR_TEXT, HANDLED_ERROR_TEXT, PROVIDER_ERROR_TEXT]) {
+					expect(text).toContain(marker);
+				}
+				const rawTool = spans.find((span) => span.name === "execute_tool raw");
+				expect(rawTool?.status.message).toBe(TOOL_ERROR_TEXT);
+				expect(rawTool?.events[0]?.attributes?.["exception.message"]).toBe(TOOL_ERROR_TEXT);
 			},
 		);
 	});

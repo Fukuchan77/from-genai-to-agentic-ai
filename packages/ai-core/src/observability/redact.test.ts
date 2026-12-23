@@ -177,6 +177,82 @@ describe("createRedactingProcessor body attributes", () => {
 	});
 });
 
+describe("createRedactingProcessor error text", () => {
+	// An error message can quote the prompt or a tool argument, and a stack trace starts with it.
+	const QUOTING = "marker-quoted-argument";
+
+	/** A span that failed the way the AI SDK records it: an exception event and an error status. */
+	function failedSpan(recordContent: boolean, message: string): ReadableSpan {
+		const { exporter, tracer } = setup({ secretValues: [SECRET], recordContent });
+		const span = tracer.startSpan("failing");
+		span.recordException(new TypeError(message));
+		span.setStatus({ code: SpanStatusCode.ERROR, message });
+		span.end();
+		const finished = exporter.getFinishedSpans()[0];
+		if (finished === undefined) throw new Error("no span exported");
+		return finished;
+	}
+
+	it("drops the status message and keeps the status code when content is not recorded", () => {
+		const span = failedSpan(false, QUOTING);
+		expect(span.status).toEqual({ code: SpanStatusCode.ERROR });
+	});
+
+	it("drops the exception message when content is not recorded", () => {
+		const span = failedSpan(false, QUOTING);
+		expect(Object.keys(span.events[0]?.attributes ?? {})).not.toContain("exception.message");
+	});
+
+	it("drops the stack trace when content is not recorded", () => {
+		const span = failedSpan(false, QUOTING);
+		expect(Object.keys(span.events[0]?.attributes ?? {})).not.toContain("exception.stacktrace");
+	});
+
+	it("keeps the exception event and its type when content is not recorded", () => {
+		const span = failedSpan(false, QUOTING);
+		expect(span.events.map((event) => [event.name, event.attributes])).toEqual([
+			["exception", { "exception.type": "TypeError" }],
+		]);
+	});
+
+	it("keeps an event for an exception thrown as a bare string, without its text", () => {
+		const { exporter, tracer } = setup({ secretValues: [], recordContent: false });
+		const span = tracer.startSpan("failing");
+		span.recordException(QUOTING);
+		span.end();
+		const finished = exporter.getFinishedSpans()[0];
+		expect(finished?.events.map((event) => [event.name, event.attributes])).toEqual([
+			["exception", {}],
+		]);
+	});
+
+	it.each(["exception.message", "exception.stacktrace", "error.message"])(
+		"drops %s from span and event attributes when content is not recorded",
+		(key) => {
+			const { exporter, tracer } = setup({ secretValues: [], recordContent: false });
+			const span = tracer.startSpan("failing", {
+				attributes: { [key]: QUOTING, "error.type": "TypeError" },
+			});
+			span.addEvent("failure", { [key]: QUOTING, "error.type": "TypeError" });
+			span.end();
+			const finished = exporter.getFinishedSpans()[0];
+			expect(finished?.attributes).toEqual({ "error.type": "TypeError" });
+			expect(finished?.events[0]?.attributes).toEqual({ "error.type": "TypeError" });
+		},
+	);
+
+	it("keeps the error text, secrets removed, when content is recorded", () => {
+		const span = failedSpan(true, `${QUOTING} ${SECRET}`);
+		const redacted = `${QUOTING} ${REDACTION_MARKER}`;
+		expect(span.status).toEqual({ code: SpanStatusCode.ERROR, message: redacted });
+		expect(span.events[0]?.attributes?.["exception.type"]).toBe("TypeError");
+		expect(span.events[0]?.attributes?.["exception.message"]).toBe(redacted);
+		const stack = String(span.events[0]?.attributes?.["exception.stacktrace"]);
+		expect(stack).toContain(redacted);
+		expect(stack).not.toContain(SECRET);
+	});
+});
+
 describe("createRedactingProcessor delegation", () => {
 	it("forwards start, flush and shutdown to the next processor", async () => {
 		const calls: string[] = [];
