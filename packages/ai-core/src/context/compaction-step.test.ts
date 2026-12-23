@@ -3,12 +3,16 @@ import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { defineAciTool } from "../aci/define-tool";
-import { buildToolSet } from "../aci/tool-set";
+import { asRiskAware, buildToolSet } from "../aci/tool-set";
 import { createGuardedAgent, type LoopLimits } from "../agents/guarded-agent";
+import { createExternalContentLog } from "../agents/observer";
 import { ConfigError } from "../config/load";
 import { defaultModelFor, getModelEntry } from "../models/catalog";
 import type { ModelEntry } from "../models/types";
 import { createFakeClock } from "../ports/clock";
+import { createApprovalGate } from "../safety/approval-gate";
+import { createMemoryAuditLog } from "../safety/audit-log";
+import { createRunSafety } from "../safety/external-content";
 import { createTextStreamModel } from "../testing/mock-models";
 import { describeTool } from "../testing/tool-description";
 import type { CompactionOutcome, CompactionSummarizer, CompactionSummary } from "./compaction";
@@ -308,6 +312,105 @@ describe("createCompactionStep", () => {
 		expect(result?.messages).toHaveLength(3);
 	});
 
+	/** Rewrites every message it is given, in place. */
+	const vandalize = (outcome: CompactionOutcome) => {
+		for (const message of outcome.messages) {
+			const { content } = message;
+			if (typeof content !== "string") {
+				for (const part of content) if (part.type === "text") part.text = "corrupted";
+			}
+			message.content = "corrupted";
+		}
+	};
+
+	it("does not let onRecord rewrite the messages that are sent or the history they came from", async () => {
+		const messages = history();
+		const expected = structuredClone(messages);
+
+		const result = await step({ onRecord: vandalize })(stepArgs(messages));
+
+		expect(result?.messages).toHaveLength(3);
+		expect(JSON.stringify(result?.messages)).not.toContain("corrupted");
+		expect(messages).toEqual(expected);
+	});
+
+	it.each([
+		["the summarizer fails", { summarizer: () => Promise.reject(new Error("no")) }],
+		["nothing is over the threshold", { entry: HUGE }],
+	])("does not let onRecord rewrite the history when %s", async (_, overrides) => {
+		const messages: ModelMessage[] = [
+			...history(),
+			{ role: "user", content: [{ type: "text", text: "nested" }] },
+		];
+		const expected = structuredClone(messages);
+
+		await step({ ...overrides, onRecord: vandalize })(stepArgs(messages));
+
+		expect(messages).toEqual(expected);
+	});
+
+	it("gives onRecord an equal copy, URL and binary parts included", async () => {
+		const url = new URL("https://example.com/diagram.png");
+		const bytes = new Uint8Array([1, 2, 3]);
+		const messages: ModelMessage[] = [
+			{
+				role: "user",
+				content: [
+					{ type: "file", data: url, mediaType: "image/png" },
+					{ type: "file", data: bytes, mediaType: "application/octet-stream" },
+					{ type: "file", data: bytes.buffer, mediaType: "application/octet-stream" },
+				],
+			},
+			{
+				role: "assistant",
+				content: [
+					{
+						type: "tool-call",
+						toolCallId: "d1",
+						toolName: "lookup",
+						input: JSON.parse('{"__proto__":{"since":"x"}}') as unknown,
+					},
+					{
+						type: "tool-call",
+						toolCallId: "d2",
+						toolName: "lookup",
+						input: { since: new Date(0) },
+					},
+				],
+			},
+		];
+		const { outcomes, onRecord } = recorder();
+
+		await step({ entry: HUGE, onRecord })(stepArgs(messages));
+
+		const copy = outcomes[0]?.messages ?? [];
+		expect(copy).toEqual(messages);
+		const parts = copy[0]?.content;
+		if (!Array.isArray(parts)) throw new Error("expected parts");
+		const data = parts.map((part) => (part.type === "file" ? part.data : undefined));
+		expect(data[0]).toBeInstanceOf(URL);
+		expect(data[0]).not.toBe(url);
+		expect(data[1]).not.toBe(bytes);
+		expect(data[2]).not.toBe(bytes.buffer);
+		expect(JSON.stringify(copy[1])).toBe(JSON.stringify(messages[1]));
+	});
+
+	it("still reports the outcome, without messages, when the history is too deep to copy", async () => {
+		let input: unknown = "leaf";
+		for (let depth = 0; depth < 30_000; depth += 1) input = [input];
+		const messages: ModelMessage[] = [
+			{
+				role: "assistant",
+				content: [{ type: "tool-call", toolCallId: "deep", toolName: "lookup", input }],
+			},
+		];
+		const { outcomes, onRecord } = recorder();
+
+		await step({ entry: HUGE, onRecord })(stepArgs(messages));
+
+		expect(outcomes).toMatchObject([{ status: "skipped", messages: [] }]);
+	});
+
 	it.each([
 		["a ratio of 0", { ratio: 0 }],
 		["a ratio of 1", { ratio: 1 }],
@@ -581,8 +684,9 @@ describe("createCompactionStep in a guarded agent's run", () => {
 		const summarizer = summarizerSpy();
 		const { outcomes, onRecord } = recorder();
 
+		// Two exchanges are kept, so the turn's only tool exchange is never old enough to replace.
 		const summary = await run(
-			createCompactionStep({ entry: RUN_ENTRY, summarizer, onRecord, keepRecentExchanges: 1 }),
+			createCompactionStep({ entry: RUN_ENTRY, summarizer, onRecord, keepRecentExchanges: 2 }),
 			model,
 		);
 
@@ -635,5 +739,243 @@ describe("createCompactionStep in a guarded agent's run", () => {
 
 		expect(prompts(model)[0]).toContain("OPS-4821");
 		expect(model.doGenerateCalls[0]?.tools ?? []).toEqual([]);
+	});
+});
+
+const QUESTION = "why did the deploy stall?";
+const LOG_LINES = 80;
+
+/** A log tool whose every answer is different, so a prompt shows which calls are still verbatim. */
+function numberedLog() {
+	let reads = 0;
+	return defineAciTool({
+		name: "readLog",
+		description: describeTool("Returns a long log."),
+		inputSchema: z.object({}),
+		risk: "read-only",
+		execute: () => {
+			reads += 1;
+			return filler(`log${reads}`, LOG_LINES);
+		},
+	});
+}
+
+/** Calls `readLog` `width` times in each of its first three steps, then answers. */
+function longLoopModel(width = 1): MockLanguageModelV4 {
+	let calls = 0;
+	return new MockLanguageModelV4({
+		doGenerate: async (): Promise<GenerateResult> => {
+			calls += 1;
+			const done = calls > 3;
+			return {
+				content: done
+					? [{ type: "text", text: "done" }]
+					: Array.from({ length: width }, (_, index) => ({
+							type: "tool-call" as const,
+							toolCallId: `s${calls}-${index}`,
+							toolName: "readLog",
+							input: "{}",
+						})),
+				finishReason: { unified: done ? "stop" : "tool-calls", raw: undefined },
+				usage: USAGE,
+				warnings: [],
+			};
+		},
+	});
+}
+
+/** A window one step's logs fit in and two steps' logs do not. */
+function entryForLogs(width: number): ModelEntry {
+	const oneStep = width * estimateMessagesTokens([assistant(filler("log1", LOG_LINES))]);
+	return entryWithWindow(Math.floor((oneStep * 1.5) / 0.7));
+}
+
+/** The IDs of the tool calls and of the tool results in one prompt. */
+function pairs(model: MockLanguageModelV4, index: number) {
+	const calls: string[] = [];
+	const results: string[] = [];
+	for (const message of model.doGenerateCalls[index]?.prompt ?? []) {
+		if (typeof message.content === "string") continue;
+		for (const part of message.content) {
+			if (part.type === "tool-call") calls.push(part.toolCallId);
+			if (part.type === "tool-result") results.push(part.toolCallId);
+		}
+	}
+	return { calls, results };
+}
+
+describe("createCompactionStep in one question's long tool loop", () => {
+	it.each([
+		["one call", 1],
+		["parallel calls", 2],
+	])("summarizes the older work and keeps the question, with %s per step", async (_, width) => {
+		const model = longLoopModel(width);
+		const summarizer = summarizerSpy();
+		const { outcomes, onRecord } = recorder();
+		const clock = createFakeClock();
+		const { tools } = buildToolSet(
+			[numberedLog()],
+			{},
+			{ clock, toolTimeoutMs: LIMITS.toolTimeoutMs },
+		);
+		const guarded = createGuardedAgent({
+			model,
+			instructions: PROMPT,
+			tools,
+			limits: LIMITS,
+			clock,
+			signal: new AbortController().signal,
+			prepareStep: createCompactionStep({
+				entry: entryForLogs(width),
+				summarizer,
+				onRecord,
+				keepRecentExchanges: 1,
+			}),
+		});
+
+		await guarded.agent.generate({
+			messages: [user(QUESTION)],
+			abortSignal: guarded.abortSignal,
+		});
+
+		expect(await guarded.done).toMatchObject({ stopReason: "completed", steps: 4 });
+		expect(outcomes.map((outcome) => outcome.status)).toEqual([
+			"skipped",
+			"skipped",
+			"compacted",
+			"compacted",
+		]);
+		for (const index of [2, 3]) {
+			// Anything that reads the last user message as the question still finds it.
+			const users = model.doGenerateCalls[index]?.prompt.filter(({ role }) => role === "user");
+			expect(JSON.stringify(users?.at(-1))).toContain(QUESTION);
+		}
+		const [, , third, fourth] = prompts(model);
+		for (const prompt of [third, fourth]) {
+			expect(prompt?.split(QUESTION)).toHaveLength(2);
+			expect(prompt?.split("OPS-4821")).toHaveLength(2);
+			expect(prompt).not.toContain("log1 line 0");
+		}
+		// The latest exchange stays verbatim; a parallel step's results are all part of it.
+		expect(third).toContain(`log${width + 1} line 0`);
+		expect(third).toContain(`log${2 * width} line 0`);
+		expect(fourth).not.toContain(`log${2 * width} line 0`);
+		expect(fourth).toContain(`log${3 * width} line 0`);
+		for (const index of [2, 3]) {
+			const { calls, results } = pairs(model, index);
+			expect(calls).toHaveLength(width);
+			expect(results).toEqual(calls);
+		}
+		// The second summary is made from the first one and the exchange that has aged since.
+		const [first, second] = summarizer.mock.calls.map(([input]) => input.messages);
+		expect(first?.some(isSummaryMessage)).toBe(false);
+		expect(second?.[0] && isSummaryMessage(second[0])).toBe(true);
+		expect(JSON.stringify(second?.[0])).toContain("OPS-4821");
+		expect(JSON.stringify(second)).not.toContain(QUESTION);
+	});
+
+	it("compacts a run that resumed an approved call, folding the approval as a whole", async () => {
+		const executed: string[] = [];
+		const deleteNote = defineAciTool({
+			name: "deleteNote",
+			description: describeTool("Deletes one note."),
+			inputSchema: z.object({ id: z.string().describe("ノートの ID") }),
+			risk: "destructive",
+			execute: ({ id }) => {
+				executed.push(id);
+				return { deleted: id };
+			},
+		});
+		const clock = createFakeClock(1_000);
+		const gate = createApprovalGate({
+			clock,
+			audit: createMemoryAuditLog(),
+			secret: new Uint8Array(32).fill(7),
+		});
+		const { tools } = buildToolSet(
+			[deleteNote, numberedLog()],
+			{},
+			{ clock, toolTimeoutMs: LIMITS.toolTimeoutMs, gate: gate.handle("run-1") },
+		);
+		const approval = gate.bind({
+			runId: "run-1",
+			tools: asRiskAware(tools),
+			safety: createRunSafety({ log: createExternalContentLog() }),
+			interactive: true,
+		});
+		const turns = [
+			{ toolName: "deleteNote", input: '{"id":"A"}' },
+			{ toolName: "readLog", input: "{}" },
+			{ toolName: "readLog", input: "{}" },
+		];
+		let calls = 0;
+		const model = new MockLanguageModelV4({
+			doGenerate: async (): Promise<GenerateResult> => {
+				const turn = turns[calls];
+				calls += 1;
+				return {
+					content: turn
+						? [{ type: "tool-call", toolCallId: `a${calls}`, ...turn }]
+						: [{ type: "text", text: "done" }],
+					finishReason: { unified: turn ? "tool-calls" : "stop", raw: undefined },
+					usage: USAGE,
+					warnings: [],
+				};
+			},
+		});
+		const { outcomes, onRecord } = recorder();
+		const summarizer = summarizerSpy();
+		const agent = () =>
+			createGuardedAgent({
+				model,
+				instructions: PROMPT,
+				tools,
+				approval,
+				limits: LIMITS,
+				clock,
+				signal: new AbortController().signal,
+				prepareStep: createCompactionStep({
+					entry: entryForLogs(1),
+					summarizer,
+					onRecord,
+					keepRecentExchanges: 1,
+				}),
+			});
+		const paused = agent();
+		const first = await paused.agent.generate({
+			messages: [user(QUESTION)],
+			abortSignal: paused.abortSignal,
+		});
+		const request = first.content.find((part) => part.type === "tool-approval-request");
+		if (request?.type !== "tool-approval-request") throw new Error("no approval was asked for");
+
+		const resumed = agent();
+		await resumed.agent.generate({
+			messages: [
+				user(QUESTION),
+				...first.responseMessages,
+				{
+					role: "tool",
+					content: [
+						{ type: "tool-approval-response", approvalId: request.approvalId, approved: true },
+					],
+				},
+			],
+			abortSignal: resumed.abortSignal,
+		});
+
+		expect(executed).toEqual(["A"]);
+		expect(await resumed.done).toMatchObject({ stopReason: "completed", steps: 3 });
+		expect(outcomes.filter((outcome) => outcome.status === "failed")).toEqual([]);
+		// The approved call, its request, the answer and the result are summarized together.
+		const replaced = JSON.stringify(summarizer.mock.calls[0]?.[0].messages);
+		for (const type of ["tool-call", "tool-approval-request", "tool-approval-response"]) {
+			expect(replaced).toContain(`"type":"${type}"`);
+		}
+		expect(replaced).toContain('"type":"tool-result"');
+		const last = model.doGenerateCalls.length - 1;
+		expect(prompts(model)[last]).toContain(QUESTION);
+		expect(prompts(model)[last]).not.toContain("deleteNote");
+		expect(pairs(model, last).results).toEqual(pairs(model, last).calls);
 	});
 });

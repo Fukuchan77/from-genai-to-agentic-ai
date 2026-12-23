@@ -1,5 +1,6 @@
 import {
 	createSummaryMessage,
+	groupMessageExchanges,
 	isSummaryMessage,
 	type LanguageModel,
 	type ModelMessage,
@@ -26,7 +27,7 @@ export const compactionSummarySchema = z.object({
 export type CompactionSummary = z.infer<typeof compactionSummarySchema>;
 
 export interface CompactionSummarizerInput {
-	/** The older side of the split: whole tool exchanges, never half of one. */
+	/** What the summary replaces: whole tool exchanges, never half of one. */
 	readonly messages: readonly ModelMessage[];
 	readonly signal?: AbortSignal | undefined;
 }
@@ -75,7 +76,10 @@ export interface CompactMessagesParams {
 	readonly messages: readonly ModelMessage[];
 	/** Estimated tokens above which the history is summarized. At or below it nothing happens. */
 	readonly thresholdTokens: number;
-	/** How many of the latest exchanges (a tool call with its results counts as one) stay verbatim. */
+	/**
+	 * How many of the latest exchanges (a tool call with its results counts as one) stay verbatim.
+	 * The latest user message stays in addition to them.
+	 */
 	readonly keepRecentExchanges: number;
 	readonly summarizer: CompactionSummarizer;
 	readonly signal?: AbortSignal | undefined;
@@ -128,9 +132,14 @@ function bulletList(items: readonly string[]): string {
 	return items.length === 0 ? `- ${NONE}` : items.map((item) => `- ${item}`).join("\n");
 }
 
-function renderSummary(summary: CompactionSummary): string {
+/** `coversNextMessage`: the summary precedes a request whose earlier work it holds. */
+function renderSummary(summary: CompactionSummary, coversNextMessage: boolean): string {
 	return [
 		"これまでの会話の要約です。以降はこの要約を前提に作業してください。",
+		// Stated as a fact, not an order: a wrapped summary is data the model does not take orders from.
+		...(coversNextMessage
+			? ["この要約には、次のユーザーの発言に対して、すでに実行した作業も含まれます。"]
+			: []),
 		"",
 		"## 要約",
 		summary.summary,
@@ -187,42 +196,74 @@ async function summarize(
 	return parsed.success ? { summary: parsed.data } : { reason: { kind: "invalid-summary" } };
 }
 
-/**
- * Replaces the older part of a long history with one structured summary message.
- *
- * Nothing happens when the estimated tokens are at or below `thresholdTokens`, or when the split
- * leaves no older side. Otherwise the messages are split along whole exchanges (a tool call is
- * never separated from its result), the older side is summarized, and the result is
- * `[...leading system messages, summary, ...recent]`. If the summarizer fails or is aborted, or the
- * rewritten list breaks a tool-call/result or approval pair, the input array is returned as it was
- * with the reason. When the older side holds external content, the summary is wrapped in an
- * external-content block so it stays data. The system prompt is not part of `messages`, so it is
- * never summarized. The input is not mutated.
- */
-export async function compactMessages(params: CompactMessagesParams): Promise<CompactionOutcome> {
-	assertValidParams(params);
-	const { messages, thresholdTokens, keepRecentExchanges, signal } = params;
+/** Which messages one summary replaces, and what stays before and after it. */
+interface CompactionPlan {
+	readonly lead: readonly ModelMessage[];
+	readonly replaced: readonly ModelMessage[];
+	readonly tail: readonly ModelMessage[];
+	/** True when `replaced` holds work done for the latest user message, which is in `tail`. */
+	readonly coversNextMessage: boolean;
+}
 
-	const beforeTokens = estimateMessagesTokens(messages);
-	if (beforeTokens <= thresholdTokens) {
-		return { status: "skipped", reason: "below-threshold", messages, tokens: beforeTokens };
-	}
-
+/** Summarizes the earlier turns only: everything from the latest user message on stays. */
+function earlierTurnsPlan(
+	messages: readonly ModelMessage[],
+	keepRecentExchanges: number,
+): CompactionPlan {
 	const { system, custom, older, recent } = splitMessages({ messages, keepRecentExchanges });
-	if (older.length === 0) {
-		return { status: "skipped", reason: "nothing-to-summarize", messages, tokens: beforeTokens };
-	}
+	return { lead: [...system, ...custom], replaced: older, tail: recent, coversNextMessage: false };
+}
 
-	const result = await summarize(params, older);
+/**
+ * Summarizes the earlier turns and the older work of the current one. The latest user message and
+ * the last `keepRecentExchanges` exchanges after it stay verbatim. The summary goes before the
+ * message, as it does between turns, so the message stays the last thing the user said and is never
+ * taken for, or hidden behind, a summary. An earlier summary sits there too and is folded in with
+ * the earlier turns. Undefined when the current turn has no exchange to give up.
+ */
+function withinTurnPlan(
+	messages: readonly ModelMessage[],
+	keepRecentExchanges: number,
+): CompactionPlan | undefined {
+	// Keeping no exchange leaves exactly the current turn on the recent side.
+	const { system, custom, older, recent } = splitMessages({ messages, keepRecentExchanges: 0 });
+	const [question, ...work] = recent;
+	if (question === undefined) return undefined;
+
+	const exchanges = groupMessageExchanges(work);
+	const isWork = (kind: string) => kind === "assistant" || kind === "tool-exchange";
+	let surplus = exchanges.filter(({ kind }) => isWork(kind)).length - keepRecentExchanges;
+	if (surplus <= 0) return undefined;
+
+	const replaced = [...older];
+	const tail: ModelMessage[] = [question];
+	for (const exchange of exchanges) {
+		const fold = isWork(exchange.kind) && surplus > 0;
+		if (fold) surplus -= 1;
+		(fold ? replaced : tail).push(...exchange.messages);
+	}
+	return { lead: [...system, ...custom], replaced, tail, coversNextMessage: true };
+}
+
+/** Summarizes what the plan replaces and checks that the rewritten history is still sound. */
+async function applyPlan(
+	params: CompactMessagesParams,
+	plan: CompactionPlan,
+	beforeTokens: number,
+): Promise<CompactionOutcome> {
+	const { messages, signal } = params;
+	const { lead, replaced, tail } = plan;
+
+	const result = await summarize(params, replaced);
 	if ("reason" in result) return failed(messages, result.reason);
 
-	const body = renderSummary(result.summary);
+	const body = renderSummary(result.summary, plan.coversNextMessage);
 	const summaryMessage = createSummaryMessage(
-		carriesExternalContent(older)
+		carriesExternalContent(replaced)
 			? wrapExternalContent({ kind: "compaction-summary", source: SUMMARY_SOURCE, text: body })
 			: body,
 	);
-	const rewritten: ModelMessage[] = [...system, ...custom, summaryMessage, ...recent];
+	const rewritten: ModelMessage[] = [...lead, summaryMessage, ...tail];
 
 	const validation = validateModelMessages({ messages: rewritten, previousMessages: messages });
 	if (!validation.valid) {
@@ -241,9 +282,52 @@ export async function compactMessages(params: CompactMessagesParams): Promise<Co
 			beforeTokens,
 			afterTokens,
 			reductionRatio: 1 - afterTokens / beforeTokens,
-			summarizedMessages: older.length,
+			summarizedMessages: replaced.length,
 		},
 	};
+}
+
+/**
+ * Replaces the older part of a long history with one structured summary message.
+ *
+ * Nothing happens when the estimated tokens are at or below `thresholdTokens`, or when there is
+ * nothing old to replace (an earlier summary alone is not rewritten: that would lose facts and free
+ * almost nothing). The earlier turns are summarized first, giving
+ * `[...leading system messages, summary, ...recent]`. When that cannot bring the history to the
+ * threshold, the older work of the current turn is summarized with them, giving
+ * `[...leading system messages, summary, latest user message, ...latest exchanges]`. The summarizer
+ * runs once, or twice when only the size of the first summary shows that the earlier turns were not
+ * enough.
+ *
+ * Messages are split along whole exchanges: a tool call is never separated from its result, nor an
+ * approval request from its answer. If the summarizer fails or is aborted, or the rewritten list
+ * breaks such a pair, the input array is returned as it was with the reason. When the replaced
+ * messages hold external content, the summary is wrapped in an external-content block so it stays
+ * data. The system prompt is not part of `messages`, so it is never summarized. The input is not
+ * mutated.
+ */
+export async function compactMessages(params: CompactMessagesParams): Promise<CompactionOutcome> {
+	assertValidParams(params);
+	const { messages, thresholdTokens, keepRecentExchanges } = params;
+
+	const beforeTokens = estimateMessagesTokens(messages);
+	if (beforeTokens <= thresholdTokens) {
+		return { status: "skipped", reason: "below-threshold", messages, tokens: beforeTokens };
+	}
+
+	const earlier = earlierTurnsPlan(messages, keepRecentExchanges);
+	const within = withinTurnPlan(messages, keepRecentExchanges);
+	const earlierIsOld = !earlier.replaced.every(isSummaryMessage);
+
+	// When what the earlier turns' plan keeps is over the threshold already, its summary cannot help.
+	const keptTokens = estimateMessagesTokens([...earlier.lead, ...earlier.tail]);
+	if (earlierIsOld && (within === undefined || keptTokens <= thresholdTokens)) {
+		const outcome = await applyPlan(params, earlier, beforeTokens);
+		const enough = outcome.status !== "compacted" || outcome.record.afterTokens <= thresholdTokens;
+		if (enough || within === undefined) return outcome;
+	}
+	if (within !== undefined) return applyPlan(params, within, beforeTokens);
+	return { status: "skipped", reason: "nothing-to-summarize", messages, tokens: beforeTokens };
 }
 
 const SUMMARIZER_INSTRUCTIONS = [
