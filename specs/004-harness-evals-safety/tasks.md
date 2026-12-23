@@ -384,7 +384,7 @@ _Traces:_ REQ-001, REQ-004, REQ-005, C5
   _Done when:_ `createAgentUIStream` に `GuardedAgent.onError` を渡した run で、モデルが存在しないツール名か不正な入力でツールを呼んでも実行サマリが確定せず、以降のステップが `steps`、`toolsCalled`、`totalTokens`、`onStepEnd` に入り、最後の停止理由が実際の終わり方（`completed` など）になる。ツールのエラーに返す文は元のエラーの内容を含まない固定の文にする。ストリーム自体のエラー、中断、時間切れ、致命的エラーのラッチでの確定は変わらない
   _Prove:_ 存在しないツール名で確定しない → 名前のエラーでも確定する; 不正な入力で確定しない → 入力のエラーでも確定する; 内容を含まない → 元のエラーの文をそのまま返す; ストリームのエラーでは確定する → すべてのエラーで確定しない
 
-- [ ] 9.4 (P) プロバイダのストリームのエラーで run を確定する
+- [x] 9.4 (P) プロバイダのストリームのエラーで run を確定する
   _Boundary:_ `ai-core/agents/guarded-agent.ts`, `ai-core/agents/guarded-agent.test.ts`
   _Depends:_ 9.3
   _Requirements:_ 5.1
@@ -397,6 +397,7 @@ _Traces:_ REQ-001, REQ-004, REQ-005, C5
 - 9.1: ゲートの同一性は `.gate` と `.runId` で比べる（`bind()` は毎回新しいハンドルを作る）。名前のないハンドルは不一致として拒否する。拒否した呼び出しは SDK が自動の承認要求（`isAutomatic: true`）として流すので、承認要求を扱う側は自動のものを飛ばす。
 - 9.2: `prepareStep` の `messages` の上書きは以降のステップへ引き継がれるが、`activeTools` はそのステップだけに効く。`prepareStep` には run の中断シグナルが渡らない。集合にない名前のツール呼び出しは `destructive` として観測者に渡す。
 - 9.3: UI ストリームの `onError` で確定しないのは `NoSuchToolError` と `InvalidToolInputError`（SDK の `isInstance` で判定）だけ。`execute` の例外はストリームのエラーと区別できないので、今までどおり確定する。
+- 9.4: プロバイダのストリーム自体のエラーでは、SDK は `onError` も `onEnd` も呼ばず `onStepError` だけを呼ぶので、そこで確定する。一度も読まないか途中で cancel したストリームは、中断か期限まで確定しない。
 
 ---
 
@@ -642,7 +643,7 @@ _Traces:_ REQ-005, C17
   _Traces:_ REQ-005, C17
   _Done when:_ `recordContent: false` のとき、すべてのスパンから status のエラー文と、例外イベントの `exception.message`、`exception.stacktrace` を落とし、例外の種類（`exception.type`）と status のコードは残す。`mock` のガード付きエージェントの run で、ツールの例外文とプロバイダのエラー文がどのスパンにも残らない。`recordContent: true` では今までどおり、秘密値と認証情報の形だけを除いて残す
   _Prove:_ status のエラー文 → status の文を落とさない; 例外文 → `exception.message` を落とさない; スタック → `exception.stacktrace` を落とさない（スタックの先頭にもエラー文が入る）; 種類は残す → 例外イベントごと落とす; 記録するときは残す → `recordContent: true` でも落とす
-- [ ] 14.7 (P) スパン名・イベント名・リンクの属性からの秘密情報の除去
+- [x] 14.7 (P) スパン名・イベント名・リンクの属性からの秘密情報の除去
   _Boundary:_ `ai-core/observability/redact.ts`, `ai-core/observability/redact.test.ts`
   _Depends:_ 14.6
   _Requirements:_ 5.4
@@ -654,6 +655,7 @@ _Traces:_ REQ-005, C17
 
 - 14.3: `trace.getTracer` の proxy は最初のプロバイダに固定されるので、AI SDK にはスパンごとに tracer を引くものを渡す（停止して再開した後もスパンが届く）。送信の失敗はエクスポーターの外側で成功に置き換え、固定コードの警告を 1 回だけ出す。
 - 14.6: `error.message` の属性も落とす（今の SDK は付けない）。`exception.type` は `error.name` なので、名前に自由文を入れたエラーは残る。スパン名、イベント名、リンクの属性は 14.7 で扱う。
+- 14.7: スパン名、イベント名、リンクの属性も除去する。名前の自由文は見分けられずに残るので、呼び出し側が入れない。属性のキー、`traceState`、resource の属性は除去の対象外。
 
 ---
 
@@ -1097,7 +1099,7 @@ _Depends:_ 11.6, 13.3, 15.6, 17.10, 18.8
 _Requirements:_ 2.14, 3.1, 3.2, 3.4, 3.6, 3.8, 3.9, 3.10, 3.11, 3.12, 3.14, 3.15
 _Traces:_ REQ-002, REQ-003, C16
 
-- [ ] 21.1 (P) eval-suite の `src/` と課題の区分・ベースラインの置き場
+- [x] 21.1 (P) eval-suite の `src/` と課題の区分・ベースラインの置き場
   _Boundary:_ `eval-suite/package.json`, `eval-suite/vitest.config.ts`, `eval-suite/tsconfig.json`, `eval-suite/tasks/manifest.json`, `eval-suite/baselines/capability-history.json`
   _Depends:_ 18.8
   _Requirements:_ 3.2, 3.12

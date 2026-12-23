@@ -2,6 +2,24 @@
 
 ## 実装ログ
 
+### 2026-12-23 第 11 波の実装: **統合済み**（`/sdd-autopilot` の wave、9.4・11.6・14.7・21.1 の 4 タスク。11.6 は審査の指摘が残り未完了）
+
+- 境界: 4 タスクとも、枝の変更ファイルは `tasks.md` の `_Boundary:_` に収まっている。以下の RED と PROVE は worker の報告による。
+- **worker どうしの干渉**: 共有の scratchpad にあった 9.4 の `prove.py` を、11.6 の worker が自分のものと取り違えて実行し、9.4 の worktree に変異が一時的に入った。9.4 は差分を確認し、PROVE と gate を取り直した（下は取り直した結果）。以後、一時ファイルはタスクごとのサブディレクトリに置く。
+- 9.4: ストリームのエラーでの確定（`9a5a1c8`）。RED: 16 件失敗。PROVE: `onStepError` を空にする → 15 件失敗; 直接の読み取りだけで確定する → 7 件失敗; サマリの `steps` を 0 にする → 4 件失敗; 確定済みの検査を外す → 20 件失敗; 元のエラーの文をサマリに入れる → 18 件失敗; エラーを握りつぶす → 17 件失敗; 中断の後のエラーで `error` にする → 8 件失敗（確定済みの検査と中断の優先の 2 か所を変えて当てた）。値のないエラー（`undefined`）が `completed` になる不具合も直した。
+- 11.6: `runConversation`、`compactLogArgsSchema`、`conversationLogSchema`、`context` の公開 API（`7df24a0`）。RED: モジュールなし、`index.test.ts` は 17 件失敗。PROVE: ターンの間で圧縮しない → 8 件失敗; `short-term` だけにする → 7 件失敗; 承認ゲートを渡さない → 10 件失敗; `failed` の記録を捨てる → 2 件失敗; 件数で切り詰める → 組のテストが失敗; `ratio` の上限を外す → 2 件失敗; `memory` を任意の文字列にする → 5 件失敗; 要素を検証しない → 7 件失敗（役割のない要素は組の検査も拒否するので、両方を外して確かめた）; `compactMessages` を公開しない → 失敗。
+- 14.7: 名前とリンクの除去（`78a152b`）。RED: 39 件失敗。PROVE: スパン名をそのまま渡す → 2 件失敗; イベント名をそのまま渡す → 4 件失敗; 属性のないイベントをそのまま返す → 2 件失敗; リンクをそのまま渡す → 33 件失敗; リンクの本文を残す → 16 件失敗; 記録しないとき名前の除去を飛ばす → 3 件失敗; リンクごと落とす → 34 件失敗; 元の属性を書き換える → 1 件失敗。
+- 21.1: `src/` の型検査とテスト、`tasks/manifest.json`（`{}`）、`baselines/capability-history.json`（`4030f59`）。`_Prove:_` は none。一時ファイルで、変更前は `src/` の型エラーと失敗するテストを見逃し、変更後は両方を検出することを確かめた。`package.json` は変更不要だった。
+- 検証: 統合後の `mise run gate` が緑（root 484 件、ai-core 6477 件・skipped 4（基準 6307 件 + 新規 170 件）、eval-suite 46 件・skipped 12、web 1776 件）。`spec-refs.sh --base ee1ecd1` の違反なし。
+
+後のタスクへ引き継ぐもの（第 11 波。worker の報告で、コーディネーターは再現していない）:
+
+- 9.4 → 15.2: `guarded.abortSignal` を渡し、ストリームを最後まで読む。
+- 11.6 → 22.1: 会話用の `mock` のシナリオがない（`fixtures/scenarios` は 22.1 の境界の外）。`createModelSummarizer` は `num_ctx` を送らないので、`local` では長い要約の入力が切り詰められうる。
+- 21.1 → 21.7: 素の Node は `ai-core` の拡張子なしの import を解決できない。`scripts/seed-samples.ts` のフックが各 CLI に要る。
+- 21.1 → 21.2、21.7、22.2: `@platform/ai-core/testing`（`vitest` を import する）と `@platform/ai-core/sandbox`（`sandbox/mock.ts` が属性なしで JSON を import する）は、フックがあっても素の Node で失敗する。ハーネスの課題を CLI で動かす前に対処を決める。
+- 21.1 → 21.7、22.3: `pnpm --filter ... exec` は `packages/eval-suite` で動くので、ルートからの相対パスがずれる。
+
 ### 2026-12-23 第 10 波の出荷の判定: **GO**（3 タスク: 11.5、14.6、18.8）
 
 - 検証: 統合後の `mise run gate` が緑（root 484 件、ai-core 6307 件・skipped 4（基準 6234 件 + 新規 73 件）、eval-suite 46 件・skipped 12、web 1776 件、`docs:check` 248 件）。`spec-refs.sh --base ee1ecd1` の違反なし。境界の違反なし。
