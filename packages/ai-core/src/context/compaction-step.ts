@@ -1,15 +1,8 @@
-import {
-	isSummaryMessage,
-	type ModelMessage,
-	type PrepareStepFunction,
-	type PrepareStepResult,
-	splitMessages,
-	type ToolSet,
-} from "ai";
+import type { PrepareStepFunction, PrepareStepResult, ToolSet } from "ai";
 import { ConfigError } from "../config/load";
 import type { ModelEntry } from "../models/types";
 import { type CompactionOutcome, type CompactionSummarizer, compactMessages } from "./compaction";
-import { compactionThreshold, estimateMessagesTokens } from "./token-budget";
+import { compactionThreshold } from "./token-budget";
 
 /** How many of the latest exchanges stay verbatim when the caller does not say. */
 export const DEFAULT_KEEP_RECENT_EXCHANGES = 4;
@@ -21,11 +14,13 @@ export interface CompactionStepOptions {
 	/** Share of the context window at which compaction starts (between 0 and 1, default 0.7). */
 	readonly ratio?: number | undefined;
 	/**
-	 * Receives the outcome of every step: `skipped`, `compacted` or `failed`. It only observes: an
-	 * error it throws, or a rejection it returns, is ignored and changes nothing about the step.
+	 * Receives the outcome of every step: `skipped`, `compacted` or `failed`. It only observes: it
+	 * gets its own deep copy, so changing a message there changes neither what is sent nor the
+	 * history, and an error it throws, or a rejection it returns, is ignored. A history nested too
+	 * deeply to copy is reported with an empty message list.
 	 */
 	readonly onRecord?: ((outcome: CompactionOutcome) => void) | undefined;
-	/** Latest exchanges kept verbatim; the current user turn is always kept as a whole. */
+	/** Latest exchanges kept verbatim; the latest user message is kept in addition to them. */
 	readonly keepRecentExchanges?: number | undefined;
 	/**
 	 * Cancels the summarizer. The SDK gives `prepareStep` no abort signal, so without this a
@@ -34,24 +29,59 @@ export interface CompactionStepOptions {
 	readonly signal?: AbortSignal | undefined;
 }
 
+/**
+ * A deep copy of message data. `structuredClone` is not used for the whole value because it refuses
+ * the URL objects that image and file parts may hold.
+ */
+function detach(value: unknown, copies = new Map<object, unknown>()): unknown {
+	if (typeof value !== "object" || value === null) return value;
+	const known = copies.get(value);
+	if (known !== undefined) return known;
+	if (value instanceof URL) return new URL(value.href);
+	// Copies the bytes of the view only, not the rest of a pooled buffer behind it.
+	if (value instanceof Uint8Array) return new Uint8Array(value);
+	if (value instanceof ArrayBuffer) return value.slice(0);
+	if (value instanceof Date) return new Date(value.getTime());
+	const copy: object = Array.isArray(value) ? new Array(value.length) : {};
+	copies.set(value, copy);
+	for (const [key, item] of Object.entries(value)) {
+		// Defined rather than assigned, so a key such as `__proto__` stays an ordinary property.
+		Object.defineProperty(copy, key, {
+			value: detach(item, copies),
+			enumerable: true,
+			writable: true,
+			configurable: true,
+		});
+	}
+	return copy;
+}
+
+/** The outcome an observer gets: none of its messages is one the run goes on using. */
+function snapshot(outcome: CompactionOutcome): CompactionOutcome {
+	try {
+		return detach(outcome) as CompactionOutcome;
+	} catch {
+		// Too deeply nested to copy: the observer still learns what happened.
+		return { ...outcome, messages: [] };
+	}
+}
+
 function report(onRecord: CompactionStepOptions["onRecord"], outcome: CompactionOutcome): void {
+	if (onRecord === undefined) return;
 	try {
 		// An async function is assignable to a `void` callback, so its rejection is caught too.
-		void Promise.resolve(onRecord?.(outcome)).catch(() => {});
+		void Promise.resolve(onRecord(snapshot(outcome))).catch(() => {});
 	} catch {
 		// Recording is an observation; it must not end the run or undo the compaction.
 	}
 }
 
 /**
- * Compaction as a `prepareStep`: before a step whose history is over the threshold, the older
- * turns are replaced by a summary. The SDK carries a `messages` override forward, so later steps
- * start from the compacted history. In every other case nothing is overridden. Only `messages` is
- * ever returned: the system prompt and the tool choice stay as they were.
- *
- * The turn being worked on (from the latest user message) is never summarized. Once the only
- * older material is an earlier summary, the summarizer is not called again: rewriting a summary
- * alone would lose facts at every step and free almost nothing.
+ * Compaction as a `prepareStep`: before a step whose history is over the threshold, older messages
+ * are replaced by a summary, as `compactMessages` decides. A long tool loop answering one question
+ * has its own earlier exchanges summarized. The SDK carries a `messages` override forward, so later
+ * steps start from the compacted history. In every other case nothing is overridden. Only
+ * `messages` is ever returned: the system prompt and the tool choice stay as they were.
  */
 export function createCompactionStep<TOOLS extends ToolSet = ToolSet>(
 	options: CompactionStepOptions,
@@ -69,29 +99,16 @@ export function createCompactionStep<TOOLS extends ToolSet = ToolSet>(
 		);
 	}
 
-	async function compact(messages: readonly ModelMessage[]): Promise<CompactionOutcome> {
-		const { older } = splitMessages({ messages, keepRecentExchanges });
-		if (older.length > 0 && older.every(isSummaryMessage)) {
-			const tokens = estimateMessagesTokens(messages);
-			const reason = tokens <= thresholdTokens ? "below-threshold" : "nothing-to-summarize";
-			return { status: "skipped", reason, messages, tokens };
-		}
-		return compactMessages({
+	return async ({ messages }) => {
+		const outcome = await compactMessages({
 			messages,
 			thresholdTokens,
 			keepRecentExchanges,
 			summarizer,
 			signal,
 		});
-	}
-
-	return async ({ messages }) => {
-		// A copy: an unchanged outcome hands its input to `onRecord`, which must not be the SDK's array.
-		const outcome = await compact([...messages]);
-		// Taken before `onRecord` runs, so the callback cannot change what is sent.
-		const result = outcome.status === "compacted" ? { messages: [...outcome.messages] } : undefined;
 		report(onRecord, outcome);
-		return result;
+		return outcome.status === "compacted" ? { messages: [...outcome.messages] } : undefined;
 	};
 }
 

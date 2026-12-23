@@ -363,6 +363,7 @@ describe("compactMessages tool exchanges", () => {
 
 	it("fails and keeps the input when the rewritten list would hold a result without its call", async () => {
 		// The orphan result sits in the part that is kept verbatim, so the rewritten list is unsound.
+		// Both exchanges of the current turn are kept, so only the earlier turn is summarized.
 		const messages = [
 			user(filler("question")),
 			assistant(filler("answer")),
@@ -374,7 +375,7 @@ describe("compactMessages tool exchanges", () => {
 		const outcome = await compactMessages({
 			messages,
 			thresholdTokens: 10,
-			keepRecentExchanges: 1,
+			keepRecentExchanges: 2,
 			summarizer: summarizerReturning().summarizer,
 		});
 
@@ -721,5 +722,377 @@ describe("createModelSummarizer", () => {
 			createModelSummarizer(model)({ messages: plainHistory(), signal: AbortSignal.abort() }),
 		).rejects.toBeDefined();
 		expect(doGenerate).not.toHaveBeenCalled();
+	});
+});
+
+/** One assistant message that calls several tools, with their results in one tool message. */
+function parallel(...ids: string[]): ModelMessage[] {
+	return [
+		{
+			role: "assistant",
+			content: ids.map((id) => ({
+				type: "tool-call" as const,
+				toolCallId: id,
+				toolName: "lookup",
+				input: { query: id },
+			})),
+		},
+		{
+			role: "tool",
+			content: ids.map((id) => ({
+				type: "tool-result" as const,
+				toolCallId: id,
+				toolName: "lookup",
+				output: { type: "text" as const, value: filler(id) },
+			})),
+		},
+	];
+}
+
+/** The shape a run has after a person answered an approval request and the tool then ran. */
+function approved(id: string): ModelMessage[] {
+	return [
+		{
+			role: "assistant",
+			content: [
+				{ type: "tool-call", toolCallId: id, toolName: "lookup", input: { query: id } },
+				{ type: "tool-approval-request", approvalId: `approval-${id}`, toolCallId: id },
+			],
+		},
+		{
+			role: "tool",
+			content: [{ type: "tool-approval-response", approvalId: `approval-${id}`, approved: true }],
+		},
+		result(id, filler(id)),
+	];
+}
+
+const step = (id: string): ModelMessage[] => [call(id), result(id, filler(id))];
+
+const QUESTION = "why did the deploy stall?";
+
+/** Compacts with a threshold every history here is over. */
+async function compactAll(
+	messages: readonly ModelMessage[],
+	keepRecentExchanges: number,
+	summarizer: CompactionSummarizer,
+) {
+	return compactMessages({ messages, thresholdTokens: 10, keepRecentExchanges, summarizer });
+}
+
+describe("compactMessages within one long turn", () => {
+	it("replaces the older exchanges of the only turn and keeps the question and the latest one", async () => {
+		const messages = [user(QUESTION), ...step("c1"), ...step("c2"), ...step("c3")];
+		const { summarizer, seen } = summarizerReturning();
+
+		const outcome = compactedOf(await compactAll(messages, 1, summarizer));
+
+		expect(seen).toEqual([messages.slice(1, 5)]);
+		// The question stays the last user message, so it is still read as the question.
+		const [summary, question, ...recent] = outcome.messages;
+		expect(question).toBe(messages[0]);
+		expect(summary && isSummaryMessage(summary)).toBe(true);
+		expect(recent).toEqual(messages.slice(5));
+		expect(validateModelMessages({ messages: [...outcome.messages] }).valid).toBe(true);
+		expect(outcome.record.summarizedMessages).toBe(4);
+		expect(outcome.record.beforeTokens).toBe(estimateMessagesTokens(messages));
+		expect(outcome.record.afterTokens).toBe(estimateMessagesTokens(outcome.messages));
+		expect(outcome.record.reductionRatio).toBeGreaterThan(0.4);
+	});
+
+	it("says the summary holds work already done for the next message only when it does", async () => {
+		const note = "次のユーザーの発言に対して、すでに実行した作業も含まれます";
+		const withinTurn = compactedOf(
+			await compactAll(
+				[user(QUESTION), ...step("c1"), ...step("c2")],
+				1,
+				summarizerReturning().summarizer,
+			),
+		);
+		const betweenTurns = compactedOf(
+			await compactAll(plainHistory(), 2, summarizerReturning().summarizer),
+		);
+
+		expect(textOf(withinTurn.messages[0])).toContain(note);
+		expect(textOf(betweenTurns.messages[0])).not.toContain(note);
+	});
+
+	it("keeps as many of the latest exchanges as asked, not counting the question", async () => {
+		const messages = [user(QUESTION), ...step("c1"), ...step("c2"), ...step("c3")];
+		const { summarizer, seen } = summarizerReturning();
+
+		const outcome = compactedOf(await compactAll(messages, 2, summarizer));
+
+		expect(seen).toEqual([messages.slice(1, 3)]);
+		expect(outcome.messages.slice(2)).toEqual(messages.slice(3));
+	});
+
+	it("replaces every finished exchange when none is to be kept", async () => {
+		const messages = [user(QUESTION), ...step("c1"), ...step("c2")];
+
+		const outcome = compactedOf(await compactAll(messages, 0, summarizerReturning().summarizer));
+
+		expect(outcome.messages).toHaveLength(2);
+		expect(outcome.messages[0] && isSummaryMessage(outcome.messages[0])).toBe(true);
+		expect(outcome.messages[1]).toBe(messages[0]);
+	});
+
+	it("returns skipped when the turn holds no more exchanges than are kept", async () => {
+		const messages = [user(QUESTION), ...step("c1"), ...step("c2")];
+		const { summarizer, seen } = summarizerReturning();
+
+		const outcome = await compactAll(messages, 2, summarizer);
+
+		expect(outcome).toMatchObject({ status: "skipped", reason: "nothing-to-summarize" });
+		expect(outcome.messages).toBe(messages);
+		expect(seen).toHaveLength(0);
+	});
+
+	it("summarizes only the earlier turns when that brings the history under the threshold", async () => {
+		const older = [user(filler("old question")), assistant(filler("old answer"))];
+		const turn = [user(QUESTION), call("c1"), result("c1", "ok"), call("c2"), result("c2", "ok")];
+		const { summarizer, seen } = summarizerReturning();
+
+		const outcome = compactedOf(
+			await compactMessages({
+				messages: [...older, ...turn],
+				thresholdTokens: estimateMessagesTokens(turn) + 500,
+				keepRecentExchanges: 1,
+				summarizer,
+			}),
+		);
+
+		expect(seen).toEqual([older]);
+		expect(outcome.messages.slice(1)).toEqual(turn);
+	});
+
+	it("takes the earlier turns and the turn's older work in one call when the turn alone is too big", async () => {
+		const older = [user(filler("old question")), assistant(filler("old answer"))];
+		const turn = [user(QUESTION), ...step("c1"), ...step("c2")];
+		const { summarizer, seen } = summarizerReturning();
+
+		const outcome = compactedOf(await compactAll([...older, ...turn], 1, summarizer));
+
+		expect(seen).toEqual([[...older, ...turn.slice(1, 3)]]);
+		expect(outcome.messages[1]).toBe(turn[0]);
+		expect(outcome.messages.slice(2)).toEqual(turn.slice(3));
+		expect(outcome.record.summarizedMessages).toBe(4);
+	});
+
+	it("goes on to the turn's older work when the earlier turns' summary leaves it over the threshold", async () => {
+		const older = [user(filler("old question")), assistant(filler("old answer"))];
+		const turn = [user(QUESTION), ...step("c1"), ...step("c2")];
+		const { summarizer, seen } = summarizerReturning();
+
+		const outcome = compactedOf(
+			await compactMessages({
+				messages: [...older, ...turn],
+				// The turn fits, but not together with a summary of the earlier turns.
+				thresholdTokens: estimateMessagesTokens(turn) + 5,
+				keepRecentExchanges: 1,
+				summarizer,
+			}),
+		);
+
+		// The second call reads the originals, not the first summary.
+		expect(seen).toEqual([older, [...older, ...turn.slice(1, 3)]]);
+		expect(outcome.messages.filter(isSummaryMessage)).toHaveLength(1);
+		expect(outcome.messages[1]).toBe(turn[0]);
+		expect(outcome.messages.slice(2)).toEqual(turn.slice(3));
+	});
+
+	it("keeps the input when the second summary fails", async () => {
+		const older = [user(filler("old question")), assistant(filler("old answer"))];
+		const turn = [user(QUESTION), ...step("c1"), ...step("c2")];
+		const messages = [...older, ...turn];
+		let calls = 0;
+
+		const outcome = await compactMessages({
+			messages,
+			thresholdTokens: estimateMessagesTokens(turn) + 5,
+			keepRecentExchanges: 1,
+			summarizer: async () => {
+				calls += 1;
+				if (calls > 1) throw new TypeError("no");
+				return SUMMARY;
+			},
+		});
+
+		expect(calls).toBe(2);
+		expect(outcome).toMatchObject({ status: "failed", reason: { kind: "summarizer-failed" } });
+		expect(outcome.messages).toBe(messages);
+	});
+
+	it.each([
+		["folded", [...parallel("p1", "p2"), ...step("c9")], true],
+		["kept", [...step("c9"), ...parallel("p1", "p2")], false],
+	])(
+		"moves parallel tool calls and their results together when they are %s",
+		async (_, work, summarized) => {
+			const messages = [user(QUESTION), ...work];
+			const { summarizer, seen } = summarizerReturning();
+
+			const outcome = compactedOf(await compactAll(messages, 1, summarizer));
+
+			expect(seen[0]).toHaveLength(2);
+			expect(JSON.stringify(seen[0]).includes("p2 line 0")).toBe(summarized);
+			expect(outcome.messages.slice(2)).toEqual(messages.slice(3));
+			expect(validateModelMessages({ messages: [...outcome.messages] }).valid).toBe(true);
+		},
+	);
+
+	it("never splits parallel results spread over several tool messages", async () => {
+		const [assistantCall, toolMessage] = parallel("p1", "p2");
+		const results = typeof toolMessage?.content === "string" ? [] : (toolMessage?.content ?? []);
+		const spread = results.map((part) => ({ role: "tool", content: [part] }) as ModelMessage);
+		const messages = [user(QUESTION), ...step("c1"), assistantCall as ModelMessage, ...spread];
+
+		const outcome = compactedOf(await compactAll(messages, 1, summarizerReturning().summarizer));
+
+		expect(outcome.messages.slice(2)).toEqual(messages.slice(3));
+		expect(validateModelMessages({ messages: [...outcome.messages] }).valid).toBe(true);
+	});
+
+	it.each([
+		["folded", [...approved("a1"), ...step("c9")], 3],
+		["kept", [...step("c9"), ...approved("a1")], 2],
+	])(
+		"moves an approval request, its answer and the result together when they are %s",
+		async (_, work, folded) => {
+			const messages = [user(QUESTION), ...work];
+			const { summarizer, seen } = summarizerReturning();
+
+			const outcome = compactedOf(await compactAll(messages, 1, summarizer));
+
+			expect(seen[0]).toEqual(messages.slice(1, 1 + folded));
+			expect(outcome.messages.slice(2)).toEqual(messages.slice(1 + folded));
+			expect(validateModelMessages({ messages: [...outcome.messages] }).valid).toBe(true);
+		},
+	);
+
+	it("fails rather than fold away a call that is still waiting for its approval", async () => {
+		const [request] = approved("a1");
+		const messages = [user(QUESTION), ...step("c1"), request as ModelMessage];
+
+		const outcome = await compactAll(messages, 0, summarizerReturning().summarizer);
+
+		expect(outcome).toMatchObject({ status: "failed", reason: { kind: "unpaired-messages" } });
+		expect(outcome.messages).toBe(messages);
+	});
+
+	it("keeps provider checkpoints of the current turn verbatim", async () => {
+		const checkpoint: ModelMessage = {
+			role: "assistant",
+			content: [{ type: "custom", kind: "openai.compaction" }],
+		};
+		// Placed between two exchanges that are both replaced.
+		const messages = [user(QUESTION), ...step("c1"), checkpoint, ...step("c2"), ...step("c3")];
+		const { summarizer, seen } = summarizerReturning();
+
+		const outcome = compactedOf(await compactAll(messages, 1, summarizer));
+
+		expect(seen).toEqual([[...messages.slice(1, 3), ...messages.slice(4, 6)]]);
+		expect(outcome.messages.slice(2)).toEqual([checkpoint, ...messages.slice(6)]);
+	});
+
+	it("carries the first summary into the second compaction of the same turn", async () => {
+		const start = [user(QUESTION), ...step("c1"), ...step("c2")];
+		const first = compactedOf(await compactAll(start, 1, summarizerReturning().summarizer));
+		const grown = [...first.messages, ...step("c3")];
+		const { summarizer, seen } = summarizerReturning({ ...SUMMARY, summary: "second pass" });
+
+		const second = compactedOf(await compactAll(grown, 1, summarizer));
+
+		// The earlier summary and the exchange it was kept next to are what gets summarized.
+		expect(seen).toEqual([[first.messages[0], ...start.slice(3)]]);
+		expect(textOf(seen[0]?.[0])).toContain("OPS-4821");
+		const [summary, question, ...recent] = second.messages;
+		expect(question).toBe(start[0]);
+		expect(textOf(summary)).toContain("second pass");
+		expect(second.messages.filter(isSummaryMessage)).toHaveLength(1);
+		expect(recent).toEqual(grown.slice(-2));
+	});
+
+	it("does not take an earlier summary for the question or rewrite it on its own", async () => {
+		const start = [user(QUESTION), ...step("c1"), ...step("c2")];
+		const first = compactedOf(await compactAll(start, 1, summarizerReturning().summarizer));
+		const { summarizer, seen } = summarizerReturning();
+
+		const second = await compactAll(first.messages, 1, summarizer);
+
+		expect(second).toMatchObject({ status: "skipped", reason: "nothing-to-summarize" });
+		expect(second.messages).toBe(first.messages);
+		expect(seen).toHaveLength(0);
+	});
+
+	it("folds a summary of earlier turns into the turn's summary", async () => {
+		const older = [user(filler("old question")), assistant(filler("old answer"))];
+		const first = compactedOf(
+			await compactAll([...older, user(QUESTION)], 0, summarizerReturning().summarizer),
+		);
+		const grown = [...first.messages, ...step("c1"), ...step("c2")];
+		const { summarizer, seen } = summarizerReturning();
+
+		const second = compactedOf(await compactAll(grown, 1, summarizer));
+
+		expect(seen).toEqual([[first.messages[0], ...grown.slice(2, 4)]]);
+		expect(second.messages[1]).toBe(grown[1]);
+		expect(second.messages.filter(isSummaryMessage)).toHaveLength(1);
+	});
+
+	it("wraps the summary when the turn's older work read external content, and keeps it wrapped", async () => {
+		const external = wrapExternalContent({
+			kind: "web-page",
+			source: "https://example.com/page",
+			text: "Release notes for the migration tool.",
+		});
+		const messages = [
+			user(QUESTION),
+			call("w1", "fetch_page"),
+			result("w1", external, "fetch_page"),
+			...step("c2"),
+		];
+
+		const first = compactedOf(await compactAll(messages, 1, summarizerReturning().summarizer));
+		const second = compactedOf(
+			await compactAll([...first.messages, ...step("c3")], 1, summarizerReturning().summarizer),
+		);
+
+		for (const outcome of [first, second]) {
+			const body = textOf(outcome.messages[0]);
+			expect(body.startsWith('<external-content kind="compaction-summary"')).toBe(true);
+			expect(body.endsWith("</external-content>")).toBe(true);
+		}
+	});
+
+	it("fails with aborted and keeps the input when the run is aborted during the summary", async () => {
+		const controller = new AbortController();
+		const messages = [user(QUESTION), ...step("c1"), ...step("c2")];
+
+		const outcome = await compactMessages({
+			messages,
+			thresholdTokens: 10,
+			keepRecentExchanges: 1,
+			summarizer: async () => {
+				controller.abort();
+				return SUMMARY;
+			},
+			signal: controller.signal,
+		});
+
+		expect(outcome).toMatchObject({ status: "failed", reason: { kind: "aborted" } });
+		expect(outcome.messages).toBe(messages);
+	});
+
+	it("does not summarize a lone earlier summary that sits before the question", async () => {
+		const first = compactedOf(
+			await compactAll(plainHistory(), 2, summarizerReturning().summarizer),
+		);
+		const { summarizer, seen } = summarizerReturning();
+
+		const second = await compactAll(first.messages, 1, summarizer);
+
+		expect(second).toMatchObject({ status: "skipped", reason: "nothing-to-summarize" });
+		expect(seen).toHaveLength(0);
 	});
 });
