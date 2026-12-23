@@ -174,9 +174,11 @@ export interface GuardedAgent<TOOLS extends ToolSet = ToolSet> {
 	/** The finalised summary. Throws `PlatformError` before the run has ended. */
 	summary(): AgentRunSummary;
 	/**
-	 * Resolves with the summary once it is finalised. It settles on every path: the UI stream, a
-	 * direct `agent.stream()` (through the `streamText` `onError` / `onEnd`) and a direct
-	 * `agent.generate()` (which finalises with the error before rethrowing it).
+	 * Resolves with the summary once it is finalised: through the UI stream, a direct
+	 * `agent.stream()` (the `streamText` `onError` / `onStepError` / `onEnd`) or a direct
+	 * `agent.generate()` (which finalises with the error before rethrowing it). A stream is only
+	 * read on demand: one that is never read, or whose reader cancels, may reach neither its end
+	 * nor its error, and then settles when `abortSignal` aborts, at the latest at the deadline.
 	 */
 	readonly done: Promise<AgentRunSummary>;
 }
@@ -323,8 +325,10 @@ function latchTripped(latch: FatalLatch): StopCondition<ToolSet> {
 }
 
 /**
- * `generateText` has no `onError` and rejects instead, so a direct `agent.generate()` that throws
- * would leave `done` pending. This subclass finalises the run with the error, then rethrows it.
+ * The SDK reports a throwing `agent.generate()` through `onError` and `onStepError`, but neither
+ * sees an abort or timeout the run's signal knows nothing about that strikes outside a model step
+ * (e.g. a summarising call in `prepareStep` timing out on its own). This subclass finalises the run
+ * with whatever is thrown, then rethrows it, so `done` cannot be left pending.
  */
 class GuardedToolLoopAgent<TOOLS extends ToolSet> extends ToolLoopAgent<never, TOOLS> {
 	readonly #finalise: (error: unknown) => void;
@@ -351,8 +355,9 @@ class GuardedToolLoopAgent<TOOLS extends ToolSet> extends ToolLoopAgent<never, T
  * deadline) are always set, the composed abort signal enforces `maxDurationMs` even while an LLM
  * call hangs, and the run summary is finalised exactly once — by `onEnd` on a normal end, by the
  * composed signal's `abort` event, by the `streamText` `onError` (which also replaces the AI SDK
- * default that logs the raw error), by a rejected `agent.generate()`, or by the UI stream's
- * `onError` (except for a rejected tool call) — whichever comes first.
+ * default that logs the raw error) or `onStepError` (a provider stream that itself errors), by a
+ * rejected `agent.generate()`, or by the UI stream's `onError` (except for a rejected tool call) —
+ * whichever comes first.
  */
 export function createGuardedAgent<TOOLS extends ToolSet>(
 	options: GuardedAgentOptions<TOOLS>,
@@ -393,13 +398,14 @@ export function createGuardedAgent<TOOLS extends ToolSet>(
 			: "caller";
 	}
 
-	function finalise(error?: unknown): AgentRunSummary {
+	/** Passing an argument marks the run as failed, whatever its value: a stream can error with none. */
+	function finalise(...failure: readonly [error?: unknown]): AgentRunSummary {
 		if (finalSummary !== undefined) return finalSummary;
 		abortSignal.removeEventListener("abort", onAbort);
 		// A tripped latch outranks an abort that arrives with it (S-1: an abort would drop `finish`).
 		const latched = fatal?.error;
 		const abort = latched === undefined ? abortCause() : undefined;
-		const errored = latched !== undefined || (abort === undefined && error !== undefined);
+		const errored = latched !== undefined || (abort === undefined && failure.length > 0);
 		const summary: AgentRunSummary = Object.freeze({
 			stopReason: deriveStopReason({ ...(abort ? { abort } : {}), errored, fired: record }),
 			steps,
@@ -409,7 +415,7 @@ export function createGuardedAgent<TOOLS extends ToolSet>(
 			error: errored
 				? Object.freeze(
 						latched === undefined
-							? runError(error)
+							? runError(failure[0])
 							: { code: latched.code, message: latched.learnerMessage },
 					)
 				: undefined,
@@ -488,6 +494,12 @@ export function createGuardedAgent<TOOLS extends ToolSet>(
 		// Finalising here also settles `done` when `agent.stream()` is consumed directly, and it runs
 		// before `onEnd`, which `streamText` still calls after a mid-stream error part.
 		onError: ({ error }: { readonly error: unknown }) => {
+			finalise(error);
+		},
+		// When the provider's stream itself errors (a dropped connection, not an `error` part),
+		// `streamText` errors its own stream and calls neither `onError` nor `onEnd`. This is the one
+		// callback it still runs, and the reader gets the original error either way.
+		onStepError: ({ error }: { readonly error: unknown }) => {
 			finalise(error);
 		},
 	} as unknown as ToolLoopAgentSettings<never, TOOLS>;

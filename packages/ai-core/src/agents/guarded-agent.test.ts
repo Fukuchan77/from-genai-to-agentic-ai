@@ -1901,3 +1901,354 @@ describe("createGuardedAgent: tool-call errors in the UI stream", () => {
 		expect(guarded.summary()).toMatchObject({ stopReason: "timeout", error: undefined });
 	});
 });
+
+type ProviderStream = Awaited<ReturnType<MockLanguageModelV4["doStream"]>>["stream"];
+type ProviderPart = ProviderStream extends ReadableStream<infer Part> ? Part : never;
+
+const PARTIAL_TEXT: readonly ProviderPart[] = [
+	{ type: "stream-start", warnings: [] },
+	{ type: "text-start", id: "t1" },
+	{ type: "text-delta", id: "t1", delta: "途中まで" },
+];
+
+/**
+ * A provider stream that yields one part per read and then errors itself (a dropped connection),
+ * which is not an `error` part. `beforeBreaking` holds the failure back until the test is ready.
+ */
+function brokenStream(
+	parts: readonly ProviderPart[],
+	failure: unknown,
+	beforeBreaking?: () => Promise<void>,
+): ProviderStream {
+	let next = 0;
+	return new ReadableStream<ProviderPart>({
+		async pull(controller) {
+			const part = parts[next];
+			next += 1;
+			if (part !== undefined) {
+				controller.enqueue(part);
+				return;
+			}
+			await beforeBreaking?.();
+			controller.error(failure);
+		},
+	});
+}
+
+function brokenModel(
+	failure: unknown,
+	parts: readonly ProviderPart[] = PARTIAL_TEXT,
+	beforeBreaking?: () => Promise<void>,
+): MockLanguageModelV4 {
+	return new MockLanguageModelV4({
+		doStream: async () => ({ stream: brokenStream(parts, failure, beforeBreaking) }),
+	});
+}
+
+/** The first step is answered by `first`, every later one breaks. */
+function breaksAfterFirstStep(first: MockLanguageModelV4, failure: unknown): MockLanguageModelV4 {
+	const broken = brokenModel(failure);
+	let step = 0;
+	return new MockLanguageModelV4({
+		doStream: (callOptions) => {
+			step += 1;
+			return step === 1 ? first.doStream(callOptions) : broken.doStream(callOptions);
+		},
+	});
+}
+
+async function readDirectly(guarded: GuardedAgent): Promise<void> {
+	const result = await guarded.agent.stream({
+		prompt: "計算してください",
+		abortSignal: guarded.abortSignal,
+	});
+	for await (const _part of result.stream) {
+		// drain
+	}
+}
+
+/** The two ways a run's stream is read; each rejects with whatever broke it. */
+const STREAM_READERS = [
+	["agent.stream() read directly", readDirectly],
+	[
+		"createAgentUIStream",
+		async (guarded: GuardedAgent) => {
+			await runToEnd(guarded, "計算してください");
+		},
+	],
+] as const;
+
+/** What `done` holds right now, without advancing the clock. */
+function doneNow(guarded: GuardedAgent): Promise<AgentRunSummary | "pending"> {
+	return Promise.race([
+		guarded.done,
+		new Promise<"pending">((resolve) => setImmediate(() => resolve("pending"))),
+	]);
+}
+
+const DROPPED = `socket closed, key ${FAKE_SECRET} for org acme`;
+
+describe.each(STREAM_READERS)("createGuardedAgent: a broken provider stream, %s", (_path, read) => {
+	let consoleError: MockInstance<typeof console.error>;
+	beforeEach(() => {
+		consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+	});
+	afterEach(() => {
+		consoleError.mockRestore();
+	});
+
+	it.each([
+		["before its first part", []],
+		["partway through the text", PARTIAL_TEXT],
+	] as const)("settles in error once when it breaks %s", async (_when, parts) => {
+		const clock = createFakeClock();
+		const caller = new AbortController();
+		const observer = recordingObserver();
+		const failure = new Error(DROPPED);
+		const guarded = createGuardedAgent(
+			options({
+				clock,
+				model: brokenModel(failure, parts),
+				signal: caller.signal,
+				observers: [observer],
+			}),
+		);
+
+		await expect(read(guarded)).rejects.toBe(failure);
+		const summary = await doneNow(guarded);
+
+		expect(summary).toEqual({
+			stopReason: "error",
+			steps: 0,
+			totalTokens: { input: 0, output: 0, cacheRead: 0, reasoning: 0 },
+			elapsedMs: 0,
+			toolsCalled: [],
+			error: { code: "unexpected", message: AGENT_RUN_ERROR_MESSAGE },
+		});
+		expect(JSON.stringify(summary)).not.toContain(FAKE_SECRET);
+		expect(JSON.stringify(summary)).not.toContain("acme");
+		caller.abort();
+		clock.advanceBy(LIMITS.maxDurationMs);
+		expect(guarded.summary()).toBe(summary);
+		expect(observer.calls).toEqual([summary]);
+		expect(consoleError).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		["a tool call", "calculator", '{"expression":"1 + 2"}'],
+		["a rejected tool call", "shellExec", "{}"],
+	])("keeps the totals of the step that ended with %s", async (_label, toolName, input) => {
+		const clock = createFakeClock();
+		const failure = new Error(DROPPED);
+		const model = breaksAfterFirstStep(callThenAnswerModel([{ toolName, input }]), failure);
+		const guarded = createGuardedAgent(options({ clock, model }));
+
+		await expect(read(guarded)).rejects.toBe(failure);
+
+		expect(await doneNow(guarded)).toMatchObject({
+			stopReason: "error",
+			steps: 1,
+			totalTokens: { input: 1, output: 1, cacheRead: 0, reasoning: 0 },
+			toolsCalled: [toolName],
+			error: { code: "unexpected", message: AGENT_RUN_ERROR_MESSAGE },
+		});
+	});
+
+	it("finalises once when an error part is followed by a broken stream", async () => {
+		const clock = createFakeClock();
+		const observer = recordingObserver();
+		const failure = new Error(DROPPED);
+		const model = brokenModel(failure, [
+			...PARTIAL_TEXT,
+			{ type: "error", error: new PlatformError("provider-unavailable", "overloaded") },
+		]);
+		const guarded = createGuardedAgent(options({ clock, model, observers: [observer] }));
+
+		await expect(read(guarded)).rejects.toBe(failure);
+
+		// The error part came first, so its code is the one that stays.
+		expect(await doneNow(guarded)).toMatchObject({
+			stopReason: "error",
+			error: { code: "provider-unavailable" },
+		});
+		expect(observer.calls).toHaveLength(1);
+	});
+
+	it.each([
+		[
+			"an APICallError",
+			new APICallError({ message: DROPPED, url: "https://x.test", requestBodyValues: {} }),
+			"provider-unavailable",
+		],
+		// The provider's own timeout is not the run's deadline.
+		["a TimeoutError of its own", new DOMException(DROPPED, "TimeoutError"), "unexpected"],
+		["no value at all", undefined, "unexpected"],
+	])("settles in error when it breaks with %s", async (_label, failure, code) => {
+		const clock = createFakeClock();
+		const guarded = createGuardedAgent(options({ clock, model: brokenModel(failure) }));
+
+		await expect(read(guarded)).rejects.toBe(failure);
+
+		expect(await doneNow(guarded)).toMatchObject({ stopReason: "error", error: { code } });
+	});
+});
+
+describe("createGuardedAgent: a broken provider stream and the other ways a run ends", () => {
+	it.each([
+		["aborted", "the SDK holds the run's signal", true],
+		["aborted", "the SDK was not given the signal", false],
+		["timeout", "the SDK holds the run's signal", true],
+		["timeout", "the SDK was not given the signal", false],
+	] as const)("stays %s when the stream breaks later and %s", async (stopReason, _how, given) => {
+		const clock = createFakeClock();
+		const caller = new AbortController();
+		const observer = recordingObserver();
+		const reached = deferred();
+		const release = deferred();
+		const model = brokenModel(new Error(DROPPED), PARTIAL_TEXT, () => {
+			reached.resolve();
+			return release.promise;
+		});
+		const guarded = createGuardedAgent(
+			options({ clock, model, signal: caller.signal, observers: [observer] }),
+		);
+		const result = await guarded.agent.stream({
+			prompt: "計算してください",
+			...(given ? { abortSignal: guarded.abortSignal } : {}),
+		});
+		const drained = (async () => {
+			for await (const _part of result.stream) {
+				// drain
+			}
+		})().catch(() => {});
+		await reached.promise;
+
+		if (stopReason === "aborted") caller.abort();
+		else clock.advanceBy(LIMITS.maxDurationMs);
+		release.resolve();
+		await drained;
+
+		expect(await doneNow(guarded)).toMatchObject({ stopReason, error: undefined });
+		expect(guarded.summary()).toMatchObject({ stopReason, error: undefined });
+		expect(observer.calls).toHaveLength(1);
+	});
+
+	it("records an error part that carries no value as an error", async () => {
+		const clock = createFakeClock();
+		const guarded = createGuardedAgent(options({ clock, model: midStreamErrorModel(undefined) }));
+
+		await runToEnd(guarded, "計算してください");
+
+		expect(await guarded.done).toMatchObject({
+			stopReason: "error",
+			error: { code: "unexpected" },
+		});
+	});
+
+	it("records the fatal tool error when the stream breaks after it", async () => {
+		const clock = createFakeClock();
+		const fatal = new FatalLatch();
+		const ran = deferred();
+		const failing = defineAciTool({
+			name: "failing",
+			description: describeTool("Always fails fatally."),
+			inputSchema: z.object({}),
+			risk: "read-only",
+			execute: () => {
+				ran.resolve();
+				throw new FatalToolError("not-allowed", "許可されていません。");
+			},
+		});
+		const tools = buildToolSet(
+			[failing],
+			{},
+			{ clock, toolTimeoutMs: LIMITS.toolTimeoutMs, fatal },
+		).tools;
+		const model = brokenModel(
+			new Error(DROPPED),
+			[
+				{ type: "stream-start", warnings: [] },
+				{ type: "tool-call", toolCallId: "call-0", toolName: "failing", input: "{}" },
+				{
+					type: "finish",
+					finishReason: { unified: "tool-calls", raw: undefined },
+					usage: {
+						inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+						outputTokens: { total: 1, text: 1, reasoning: 0 },
+					},
+				},
+			],
+			() => ran.promise,
+		);
+		const guarded = createGuardedAgent(options({ clock, model, tools }));
+
+		await expect(readDirectly(guarded)).rejects.toThrow(DROPPED);
+
+		expect(await doneNow(guarded)).toMatchObject({
+			stopReason: "error",
+			error: { code: "not-allowed", message: "許可されていません。" },
+		});
+	});
+
+	it.each([
+		["never reads", async (_stream: ReadableStream) => {}],
+		[
+			"reads once and cancels",
+			async (stream: ReadableStream) => {
+				const reader = stream.getReader();
+				await reader.read();
+				await reader.cancel();
+			},
+		],
+	])("leaves a run open until its deadline when the caller %s", async (_label, abandon) => {
+		const clock = createFakeClock();
+		const observer = recordingObserver();
+		const delta: ProviderPart = { type: "text-delta", id: "t1", delta: "続き" };
+		// The break sits far beyond what the SDK's internal buffers read ahead.
+		const parts = [...PARTIAL_TEXT, ...Array.from({ length: 100 }, () => delta)];
+		const guarded = createGuardedAgent(
+			options({ clock, model: brokenModel(new Error(DROPPED), parts), observers: [observer] }),
+		);
+		const result = await guarded.agent.stream({
+			prompt: "計算してください",
+			abortSignal: guarded.abortSignal,
+		});
+
+		await abandon(result.stream);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+
+		expect(await doneNow(guarded)).toBe("pending");
+		clock.advanceBy(LIMITS.maxDurationMs);
+		expect(await doneNow(guarded)).toMatchObject({ stopReason: "timeout", error: undefined });
+		expect(observer.calls).toHaveLength(1);
+	});
+
+	it.each([
+		["an error", new PlatformError("invalid-request", DROPPED), "invalid-request"],
+		// The SDK reports nothing for abort-like errors, even ones the run's signal did not cause.
+		["a timeout of its own", new DOMException(DROPPED, "TimeoutError"), "unexpected"],
+	])(
+		"settles done when generate() fails outside a model call with %s",
+		async (_l, failure, code) => {
+			const clock = createFakeClock();
+			const guarded = createGuardedAgent(
+				options({
+					clock,
+					prepareStep: () => {
+						throw failure;
+					},
+				}),
+			);
+
+			await expect(
+				guarded.agent.generate({ prompt: "計算してください", abortSignal: guarded.abortSignal }),
+			).rejects.toBe(failure);
+
+			expect(await doneNow(guarded)).toMatchObject({
+				stopReason: "error",
+				steps: 0,
+				error: { code, message: AGENT_RUN_ERROR_MESSAGE },
+			});
+		},
+	);
+});
