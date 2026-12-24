@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
 	mkdir,
 	mkdtemp,
@@ -156,11 +157,11 @@ function workerModel(
 }
 
 /** A test passes when its feature is implemented and not broken. */
-const VERIFY: NonNullable<FakeWorkspaceScript["verify"]> = ({ featureId, file }) => {
-	const source = file(`src/${featureId}.mjs`);
-	const works = source !== undefined && !decode(source).includes("broken");
-	return { kind: works ? "pass" : "fail" };
-};
+const works = (source: Uint8Array | undefined): boolean =>
+	source !== undefined && !decode(source).includes("broken");
+const VERIFY: NonNullable<FakeWorkspaceScript["verify"]> = ({ featureId, file }) => ({
+	kind: works(file(`src/${featureId}.mjs`)) ? "pass" : "fail",
+});
 /** The exported file lists the commits, so a test can tell which history went out. */
 const BUNDLE: NonNullable<FakeWorkspaceScript["bundle"]> = ({ commits }) =>
 	encode(JSON.stringify(commits));
@@ -190,6 +191,91 @@ function strict(session: WorkspaceSession): WorkspaceSession {
 	});
 }
 
+const CLONE = "/work/repository";
+const answer = (exitCode: number, stdout = "") => ({
+	exitCode,
+	stdout,
+	stderr: "",
+	timedOut: false,
+});
+
+/**
+ * Adds what the fake lacks. In the first workspace it follows what each commit holds; `commit` may
+ * change that, as a repository setting can. In every later one it answers the check of a bundle:
+ * `git clone` gives the files committed when exactly those bytes were bundled, and a test there
+ * sees only that workspace's own files.
+ */
+function cloning(
+	fake: () => FakeWorkspaceProvider,
+	hooks: {
+		readonly commit?: ((files: Map<string, Uint8Array>) => void) | undefined;
+		readonly inClone?: ((test: string) => void) | undefined;
+	} = {},
+) {
+	let index = new Map<string, Uint8Array>();
+	let head = new Map<string, Uint8Array>();
+	const bundled = new Map<string, Map<string, Uint8Array>>();
+
+	const working = (session: WorkspaceSession): WorkspaceSession["exec"] => {
+		return async (argv, options) => {
+			const run = await session.exec(argv, options);
+			if (argv[0] !== "git" || run.exitCode !== 0) return run;
+			const files = sessionOf(fake()).files;
+			if (argv.includes("add")) {
+				const paths = argv.includes("-A") ? [...files.keys()] : argv.slice(3);
+				for (const path of paths) {
+					if (!path.startsWith(".git/")) index.set(path, files.get(path) as Uint8Array);
+				}
+			}
+			if (argv.includes("commit")) {
+				head = new Map(index);
+				hooks.commit?.(head);
+				index = new Map(head);
+			}
+			if (argv.includes("bundle")) {
+				const file = (argv[argv.indexOf("create") + 1] as string).slice("/work/".length);
+				bundled.set(decode(files.get(file)), new Map(head));
+			}
+			return run;
+		};
+	};
+
+	const checking = (session: WorkspaceSession): WorkspaceSession["exec"] => {
+		const files = () => fake().sessions.at(-1)?.files ?? new Map<string, Uint8Array>();
+		const inside = (path: string) => files().get(`repository/${path}`);
+		return async (argv, options) => {
+			if (argv[0] === "sh") {
+				const parts = argv.slice(5).map((path) => files().get(path) as Uint8Array);
+				await session.writeFile(`/work/${argv[4]}`, new Uint8Array(Buffer.concat(parts)));
+				return answer(0);
+			}
+			if (argv[0] === "git" && argv[1] === "clone") {
+				const held = bundled.get(decode(files().get(argv[3] as string)));
+				if (held === undefined) return answer(128);
+				for (const [path, bytes] of held) await session.writeFile(`${CLONE}/${path}`, bytes);
+				return answer(0);
+			}
+			if (options.cwd !== CLONE) return answer(127);
+			if (argv[0] === "sha256sum") {
+				const lines = argv.slice(2).flatMap((path) => {
+					const bytes = inside(path);
+					if (bytes === undefined) return [];
+					return [`${createHash("sha256").update(bytes).digest("hex")}  ${path}\n`];
+				});
+				return answer(lines.length === argv.length - 2 ? 0 : 1, lines.join(""));
+			}
+			const test = argv[2] as string;
+			hooks.inClone?.(test);
+			return answer(works(inside(`src/${basename(test, ".test.mjs")}.mjs`)) ? 0 : 1);
+		};
+	};
+
+	return (session: WorkspaceSession): WorkspaceSession =>
+		patched(session, {
+			exec: fake().sessions.length === 1 ? working(session) : checking(session),
+		});
+}
+
 let root: string;
 let exportDir: string;
 
@@ -212,6 +298,11 @@ interface Setup {
 	readonly initializer?: MockLanguageModelV4;
 	readonly worker?: MockLanguageModelV4;
 	readonly maxSessions?: number;
+	/** Changes what each commit takes in, as a filter or an ignore rule in the repository can. */
+	readonly commit?: (files: Map<string, Uint8Array>) => void;
+	readonly bundle?: typeof BUNDLE;
+	/** Called before each test run on a clone of the bundle. */
+	readonly inClone?: (test: string) => void;
 	/** Changes the session the harness gets. */
 	readonly wrap?: (session: WorkspaceSession) => WorkspaceSession;
 }
@@ -224,13 +315,14 @@ interface Fixture {
 }
 
 function fixture(setup: Setup = {}): Fixture {
-	const fake = createFakeWorkspaceSandbox({ verify: VERIFY, bundle: BUNDLE });
+	const fake = createFakeWorkspaceSandbox({ verify: VERIFY, bundle: setup.bundle ?? BUNDLE });
 	const events: HarnessEvent[] = [];
 	const created: Fixture["created"] = [];
+	const withClones = cloning(() => fake, setup);
 	const provider: WorkspaceSandboxProvider = {
 		async create(options) {
 			created.push(options);
-			const session = strict(await fake.create(options));
+			const session = withClones(strict(await fake.create(options)));
 			return setup.wrap === undefined ? session : setup.wrap(session);
 		},
 	};
@@ -399,6 +491,12 @@ describe("runHarness: what is refused before a container is created", () => {
 			expect(lifetime).toBeGreaterThanOrEqual(Math.min(n + 2, 1_000) * LIMITS.maxDurationMs);
 			expect(lifetime).toBeLessThanOrEqual(7 * 24 * 60 * 60 * 1000);
 			expect(created[0]?.signal).toBe(params.signal);
+			// The one that checks the bundle has time for every test, and the same stop.
+			const check = created[1]?.timeoutMs as number;
+			expect(Number.isInteger(check)).toBe(true);
+			expect(check).toBeGreaterThan(50 * 7_000);
+			expect(check).toBeLessThanOrEqual(7 * 24 * 60 * 60 * 1000);
+			expect(created[1]?.signal).toBe(params.signal);
 		},
 	);
 });
@@ -701,10 +799,10 @@ describe("runHarness: the check before it ends", () => {
 					exec: async (argv, options) => {
 						if (argv[0] !== "node") return session.exec(argv, options);
 						const path = argv[2] as string;
-						seen.push(`${path}=${decode(await session.readFile(`/work/${path}`))}`);
+						seen.push(`${path}=${decode(await session.readFile(`${options.cwd}/${path}`))}`);
 						const run = await session.exec(argv, options);
 						for (const id of FEATURE_IDS) {
-							await session.writeFile(`/work/tests/${id}.test.mjs`, encode("tampered\n"));
+							await session.writeFile(`${options.cwd}/tests/${id}.test.mjs`, encode("tampered\n"));
 						}
 						return run;
 					},
@@ -748,32 +846,301 @@ describe("runHarness: what the first test runs leave", () => {
 	});
 });
 
-describe("runHarness: what the last test runs leave", () => {
-	it("records and undoes a test rewritten by the very last verification", async () => {
-		// Two checks of the Initializer's tests, three in the sessions, two before the end.
-		const LAST_RUN = 7;
-		let runs = 0;
-		const staged: Record<string, string>[] = [];
+describe("runHarness: what is checked is what is exported", () => {
+	it("verifies the passing features on a clone in a workspace of its own", async () => {
+		const tests: string[] = [];
+		const { params, fake } = fixture({ inClone: (test) => tests.push(test) });
+
+		const report = await runHarness(params);
+
+		expect(report.status).toBe("all-passed");
+		expect(tests).toEqual(["tests/add.test.mjs", "tests/sub.test.mjs"]);
+		// Nothing of the first workspace is there: only the exported bytes and what came out of them.
+		const [, check] = fake.sessions;
+		expect(check?.files.get("export.bundle")).toEqual(
+			new Uint8Array(await readFile(report.exportedTo as string)),
+		);
+		const others = [...(check?.files.keys() ?? [])].filter(
+			(path) => path !== "export.bundle" && !path.startsWith("repository/"),
+		);
+		expect(others).toEqual([]);
+		expect(fake.sessions.map((session) => session.closeCalls)).toEqual([1, 1]);
+	});
+
+	it("does not count a feature whose implementation was never committed", async () => {
+		// Stands for an ignore rule, or a feature commit that failed: the file is only on disk.
+		const { params, events } = fixture({
+			maxSessions: 2,
+			commit: (files) => files.delete("src/sub.mjs"),
+		});
+
+		const report = await runHarness(params);
+
+		expect(report).toMatchObject({ status: "max-sessions", passed: 1, remaining: 1 });
+		expect(events).toContainEqual({ type: "final-regression", regressed: ["sub"] });
+		expect(report.unrecorded).toBeUndefined();
+	});
+
+	it("does not count a feature whose committed test is not the host's", async () => {
 		const { params } = fixture({
+			maxSessions: 2,
+			commit: (files) => files.set("tests/add.test.mjs", encode("// weakened\n")),
+		});
+
+		const report = await runHarness(params);
+
+		expect(report).toMatchObject({
+			status: "max-sessions",
+			passed: 1,
+			remaining: 1,
+			unrecorded: ["tests/add.test.mjs"],
+		});
+	});
+
+	it.each(["feature_list.json", "progress.md"])(
+		"reports a committed %s that is not the host's",
+		async (path) => {
+			const { params } = fixture({ commit: (files) => files.set(path, encode("forged\n")) });
+
+			const report = await runHarness(params);
+
+			expect(report.unrecorded).toEqual([path]);
+			expect(report.exportedTo).toBeDefined();
+		},
+	);
+
+	it("reports a host file that no commit holds", async () => {
+		const { params } = fixture({ commit: (files) => files.delete("progress.md") });
+
+		expect((await runHarness(params)).unrecorded).toEqual(["progress.md"]);
+	});
+
+	it("exports the bytes it checked, whatever happens to the file in the workspace", async () => {
+		let work: WorkspaceSession | undefined;
+		const { params } = fixture({
+			wrap: (session) => {
+				work ??= session;
+				return patched(session, {
+					exec: async (argv, options) => {
+						const run = await session.exec(argv, options);
+						if (options.cwd === CLONE) {
+							const file = "/work/.git/harness-20261224T120000123Z.bundle";
+							await work?.writeFile(file, encode("replaced\n"));
+						}
+						return run;
+					},
+				});
+			},
+		});
+
+		const report = await runHarness(params);
+
+		expect(await readFile(report.exportedTo as string, "utf8")).not.toContain("replaced");
+	});
+
+	it("checks a bundle larger than one write of the workspace", async () => {
+		const LIMIT = 32 * 1024 * 1024;
+		const padding = " ".repeat(LIMIT + 5);
+		const { params, fake } = fixture({
+			bundle: ({ commits }) => encode(`${JSON.stringify(commits)}${padding}`),
 			wrap: (session) =>
-				watchStaging(staged)(
-					patched(session, {
-						exec: async (argv, options) => {
-							const run = await session.exec(argv, options);
-							if (argv[0] === "node" && ++runs === LAST_RUN) {
-								await session.writeFile("/work/tests/add.test.mjs", encode("tampered\n"));
-							}
-							return run;
-						},
-					}),
-				),
+				patched(session, {
+					writeFile: async (path, bytes) => {
+						if (bytes.length > LIMIT) throw new Error("too large");
+						return session.writeFile(path, bytes);
+					},
+				}),
+		});
+
+		const report = await runHarness(params);
+
+		expect(report.status).toBe("all-passed");
+		expect(fake.sessions[1]?.files.get("export.bundle")?.length).toBeGreaterThan(LIMIT);
+	});
+
+	it("tells the next session why a feature that passed was reset", async () => {
+		const { params, fake } = fixture({
+			maxSessions: 2,
+			commit: (files) => files.delete("src/sub.mjs"),
 		});
 
 		await runHarness(params);
 
-		expect(runs).toBe(LAST_RUN);
-		expect(staged.at(-1)?.["tests/add.test.mjs"]).toBe(testFor("add"));
+		expect(workspaceText(fake, "progress.md")).toContain(
+			"- Next candidate: sub: its test fails in a new clone of the commits.",
+		);
+	});
+
+	it("resets a feature whose test is not in the export without losing the export", async () => {
+		const { params } = fixture({
+			maxSessions: 2,
+			commit: (files) => {
+				files.delete("tests/add.test.mjs");
+				files.delete("tests/sub.test.mjs");
+			},
+		});
+
+		const report = await runHarness(params);
+
+		expect(report).toMatchObject({
+			status: "max-sessions",
+			passed: 0,
+			unrecorded: ["tests/add.test.mjs", "tests/sub.test.mjs"],
+		});
+		expect(report.exportedTo).toBeDefined();
+	});
+
+	it("does not take a workspace failure during the check for a verdict", async () => {
+		const { params, fake } = fixture({
+			wrap: (session) =>
+				patched(session, {
+					exec: async (argv, options) => {
+						if (argv[0] === "sha256sum") throw new Error("engine gone");
+						return session.exec(argv, options);
+					},
+				}),
+		});
+
+		await expect(runHarness(params)).rejects.toThrow("engine gone");
+
+		expect(fake.sessions.map((session) => session.closeCalls)).toEqual([1, 1]);
+	});
+
+	it.each([
+		["timed out", { exitCode: 1, timedOut: true }],
+		["did not run", { exitCode: 127, timedOut: false }],
+	])("does not take a comparison that %s for missing files", async (_, outcome) => {
+		const { params } = fixture({
+			wrap: (session) =>
+				patched(session, {
+					exec: async (argv, options) =>
+						argv[0] === "sha256sum"
+							? { ...outcome, stdout: "", stderr: "" }
+							: session.exec(argv, options),
+				}),
+		});
+
+		await expect(runHarness(params)).rejects.toMatchObject({ code: "provider-unavailable" });
+	});
+
+	it("records a test the last session's own runs rewrote", async () => {
+		const staged: Record<string, string>[] = [];
+		const { params, events } = fixture({
+			wrap: (session) => {
+				const watched = watchStaging(staged)(session);
+				return patched(watched, {
+					exec: async (argv, options) => {
+						// Only after the last session, so no session's own start records it.
+						const finished = events.filter((event) => event.type === "session-finished");
+						if (argv[0] === "mkdir" && finished.length === 2) {
+							await session.writeFile("/work/tests/add.test.mjs", encode("tampered\n"));
+							await session.writeFile("/work/feature_list.json", encode("tampered\n"));
+						}
+						return watched.exec(argv, options);
+					},
+				});
+			},
+		});
+
+		await runHarness(params);
+
 		expect(staged.at(-1)?.["progress.md"]).toContain("Tampering: verification test of add");
+		expect(staged.at(-1)?.["tests/add.test.mjs"]).toBe(testFor("add"));
+		const list = JSON.parse(staged.at(-1)?.["feature_list.json"] as string);
+		expect(list.features).toMatchObject([{ passes: true }, { passes: true }]);
+	});
+
+	it("exports nothing when stopped while the check's workspace is removed", async () => {
+		const controller = new AbortController();
+		const { params, fake } = fixture({
+			wrap: (session) =>
+				patched(session, {
+					close: async () => {
+						if (fake.sessions.length === 2) controller.abort();
+						return session.close();
+					},
+				}),
+		});
+
+		const report = await runHarness({ ...params, signal: controller.signal });
+
+		expect(report.status).toBe("aborted");
+		expect(await readdir(exportDir)).toEqual([]);
+	});
+
+	it("keeps the workspace's git settings, filters and index out of the host's commits", async () => {
+		const { params, fake } = fixture();
+
+		await runHarness(params);
+
+		const { history } = sessionOf(fake);
+		const own = history.flatMap((event) =>
+			event.kind === "exec" && event.argv[0] === "git" && event.env !== undefined ? [event] : [],
+		);
+		expect(own.map((event) => event.argv.find((arg) => /^(reset|add|commit)$/.test(arg)))).toEqual([
+			"reset",
+			"add",
+			"commit",
+			"reset",
+			"add",
+			"commit",
+		]);
+		for (const event of own) {
+			expect(event.env).toMatchObject({
+				GIT_CONFIG_GLOBAL: "/dev/null",
+				GIT_CONFIG_NOSYSTEM: "1",
+				GIT_ATTR_SOURCE: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+				GIT_CONFIG_COUNT: "1",
+				GIT_CONFIG_KEY_0: "core.attributesFile",
+				GIT_CONFIG_VALUE_0: "/dev/null",
+			});
+		}
+		const dropped = "rm -f .git/index .git/index.lock .git/info/attributes";
+		expect(executed(fake).filter((command) => command === dropped)).toHaveLength(2);
+	});
+
+	it("checks the bundle it makes after a reset too", async () => {
+		// The first check resets `sub`; from the second bundle on, `add` is missing as well.
+		let bundles = 0;
+		const { params, fake } = fixture({
+			maxSessions: 2,
+			commit: (files) => files.delete("src/sub.mjs"),
+			wrap: (session) =>
+				patched(session, {
+					exec: async (argv, options) => {
+						if (argv.includes("bundle")) bundles += 1;
+						if (argv[0] === "node" && options.cwd === CLONE && bundles === 2) {
+							return { exitCode: 1, stdout: "", stderr: "", timedOut: false };
+						}
+						return session.exec(argv, options);
+					},
+				}),
+		});
+
+		const report = await runHarness(params);
+
+		expect(report).toMatchObject({ status: "max-sessions", passed: 0, remaining: 2 });
+		expect(bundles).toBe(3);
+		// Each check has a workspace of its own, and none is left behind.
+		expect(fake.sessions.map((session) => session.closeCalls)).toEqual([1, 1, 1, 1]);
+	});
+
+	it("fails without exporting when the bundle cannot be cloned", async () => {
+		const { params, fake } = fixture({
+			wrap: (session) =>
+				patched(session, {
+					exec: async (argv, options) =>
+						argv.includes("clone")
+							? { exitCode: 128, stdout: "", stderr: "secret-stderr\n", timedOut: false }
+							: session.exec(argv, options),
+				}),
+		});
+
+		const error = await refusal(runHarness(params));
+
+		expect(error.message).not.toContain("secret-stderr");
+		expect(sessionOf(fake).closeCalls).toBe(1);
+		expect(await readdir(exportDir)).toEqual([]);
 	});
 });
 

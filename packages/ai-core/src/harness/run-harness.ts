@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,6 +50,24 @@ const GIT_COMMIT_CONFIG = [
 	"-c",
 	"user.email=harness@localhost",
 ] as const;
+// The Worker can change the repository's settings, and a filter or an old index would then change
+// what is committed without an error. No global settings are read, and attributes come from Git's
+// built-in empty tree instead of the work directory or a file the settings name.
+const GIT_ENV = {
+	GIT_CONFIG_GLOBAL: "/dev/null",
+	GIT_CONFIG_NOSYSTEM: "1",
+	GIT_ATTR_SOURCE: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+	GIT_CONFIG_COUNT: "1",
+	GIT_CONFIG_KEY_0: "core.attributesFile",
+	GIT_CONFIG_VALUE_0: "/dev/null",
+} as const;
+// In the workspace that checks a bundle: the bundle and its clone.
+const CHECK_BUNDLE = "export.bundle";
+const CHECK_CLONE = `${WORKSPACE_ROOT}/repository`;
+// The container workspace writes at most 32 MiB at once, and an export can be larger.
+const WRITE_CHUNK_BYTES = 32 * 1024 * 1024;
+const RESET_REASON =
+	"its test fails in a new clone of the commits. Commit every file it needs, and use no path outside the repository.";
 // Git says so instead of failing for a different reason when the files are already committed.
 const NOTHING_TO_COMMIT = /nothing (added )?to commit|no changes added to commit/;
 const BUNDLE_TIMEOUT_MS = 60_000;
@@ -88,7 +106,7 @@ export type HarnessEvent =
 	  }
 	/** The check before the end reset these features. */
 	| { readonly type: "final-regression"; readonly regressed: readonly string[] }
-	/** The export lacks the last record, but holds every earlier commit. */
+	/** The report's `unrecorded` says what the export lacks because of it. */
 	| { readonly type: "commit-failed" }
 	| { readonly type: "exported"; readonly path: string }
 	/** The workspace may still exist. */
@@ -109,6 +127,11 @@ export interface HarnessReport {
 	readonly exportedTo: string | undefined;
 	/** The calls that needed a learner and were denied: how many and of which tools. */
 	readonly autoDenied: AutoDenied;
+	/**
+	 * Files of the host's own record (the feature list, the progress log, the tests) that the export
+	 * does not hold as the host wrote them. Absent when it holds them all.
+	 */
+	readonly unrecorded?: readonly string[];
 	/** With `sandbox-unavailable`: why, and what to do about it. */
 	readonly reason?: string;
 	readonly guidance?: string;
@@ -149,6 +172,18 @@ interface Harness {
 	readonly trace: RunSpanOptions;
 	readonly providerOptions: GuardedAgentOptions<ToolSet>["providerOptions"];
 	readonly progress: Progress;
+}
+
+/** The repository as one file, read out of the workspace: what is checked is what is exported. */
+interface Bundle {
+	readonly fileName: string;
+	readonly bytes: Uint8Array;
+	/** The progress log it should hold. */
+	readonly progress: string;
+}
+
+interface CheckedBundle extends Bundle {
+	readonly unrecorded: readonly string[];
 }
 
 /** The host's own record of the work: what decides, and what is committed. */
@@ -226,18 +261,25 @@ async function assertExportDirectory(exportDir: string): Promise<void> {
 
 /** A backstop against a container that is never removed: longer than the run can take. */
 function workspaceLifetimeMs({ session, maxSessions, verifyTimeoutMs }: HarnessLimits): number {
-	// One agent run, with every feature verified before and after it.
-	const perRun = session.maxDurationMs + 2 * HARNESS_MAX_FEATURES * verifyTimeoutMs;
+	// One agent run, with every feature verified before it, after it, and in the check of a bundle.
+	const perRun = session.maxDurationMs + 3 * HARNESS_MAX_FEATURES * verifyTimeoutMs;
 	const total = (INITIALIZER_MAX_RUNS + maxSessions) * perRun + LIFETIME_MARGIN_MS;
 	return Math.min(MAX_TIME_LIMIT_MS, Math.ceil(total));
+}
+
+/** For the workspace that checks one bundle. */
+function checkLifetimeMs({ verifyTimeoutMs }: HarnessLimits): number {
+	const total = HARNESS_MAX_FEATURES * verifyTimeoutMs + LIFETIME_MARGIN_MS;
+	return Math.min(MAX_TIME_LIMIT_MS, total);
 }
 
 function exec(
 	session: WorkspaceSession,
 	argv: readonly string[],
 	timeoutMs = HARNESS_DEFAULT_COMMAND_TIMEOUT_MS,
+	env?: Readonly<Record<string, string>>,
 ): Promise<ExecResult> {
-	return session.exec(argv, { cwd: WORKSPACE_ROOT, timeoutMs });
+	return session.exec(argv, { cwd: WORKSPACE_ROOT, timeoutMs, ...(env ? { env } : {}) });
 }
 
 const succeeded = (run: ExecResult): boolean => run.exitCode === 0 && !run.timedOut;
@@ -279,47 +321,165 @@ async function commitHostFiles(
 	scripts: CanonicalVerificationScripts,
 	message: string,
 ): Promise<boolean> {
-	// Unstages what a command staged by hand. With nothing to unstage its result does not matter.
-	await exec(session, ["git", "reset", "-q"]);
+	const git = (args: readonly string[]) => exec(session, ["git", ...args], undefined, GIT_ENV);
+	// An index, a lock or attributes a command left could keep a file out or change it. The reset
+	// makes a new index from the last commit; before the first commit it has nothing to do.
+	await exec(session, ["rm", "-f", ".git/index", ".git/index.lock", ".git/info/attributes"]);
+	await git(["reset", "-q"]);
 	const paths = [
 		FEATURE_LIST_FILE,
 		PROGRESS_FILE,
 		...scripts.featureIds().map(verificationScriptPath),
 	];
-	if (!succeeded(await exec(session, ["git", "add", "--", ...paths]))) return false;
-	const commit = await exec(session, ["git", ...GIT_COMMIT_CONFIG, "commit", "-m", message]);
+	if (!succeeded(await git(["add", "--", ...paths]))) return false;
+	const commit = await git([...GIT_COMMIT_CONFIG, "commit", "-m", message]);
 	return succeeded(commit) || NOTHING_TO_COMMIT.test(commit.stdout);
 }
 
+/** The clone seen as a workspace, so a feature is verified there as it is in the work directory. */
+function inClone(session: WorkspaceSession): WorkspaceSession {
+	const moved = (path: string) => `${CHECK_CLONE}${path.slice(WORKSPACE_ROOT.length)}`;
+	return {
+		exec: (argv, options) => session.exec(argv, { ...options, cwd: moved(options.cwd) }),
+		writeFile: (path, bytes) => session.writeFile(moved(path), bytes),
+		readFile: (path) => session.readFile(moved(path)),
+		exportFile: (path) => session.exportFile(moved(path)),
+		close: () => session.close(),
+	};
+}
+
+const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
+
 /**
- * Verifies every passing feature once more, because the last session is checked by no later one. A
- * feature whose test no longer succeeds is reset and recorded as a regression.
+ * The host's files that the clone does not hold byte for byte. The hashes are taken in the check's
+ * workspace before any generated code runs there.
  */
-async function verifyPassingAgain(harness: Harness, state: HostState): Promise<readonly string[]> {
+async function findUnrecorded(
+	session: WorkspaceSession,
+	{ featureList, scripts }: HostState,
+	progress: string,
+): Promise<readonly string[]> {
+	const expected = new Map([
+		[FEATURE_LIST_FILE, sha256(featureList.compareWithCopy("").restoreContent)],
+		[PROGRESS_FILE, sha256(progress)],
+	]);
+	for (const id of scripts.featureIds()) {
+		expected.set(verificationScriptPath(id), scripts.get(id)?.sha256 ?? "");
+	}
+	const { exitCode, stdout, timedOut } = await session.exec(
+		["sha256sum", "--", ...expected.keys()],
+		{
+			cwd: CHECK_CLONE,
+			timeoutMs: HARNESS_DEFAULT_COMMAND_TIMEOUT_MS,
+		},
+	);
+	// A missing file has no line in the output and makes the exit code 1, which is an answer here.
+	if (timedOut || exitCode > 1) throw workspaceFailure("書き出すファイルを確認");
+	const found = new Set(stdout.split("\n"));
+	return [...expected].flatMap(([path, hash]) => (found.has(`${hash}  ${path}`) ? [] : [path]));
+}
+
+/** Commits the host's record and reads the repository out of the workspace as one bundle. */
+async function bundleRepository(harness: Harness, state: HostState): Promise<Bundle> {
 	const { session, params } = harness;
-	const { signal, limits } = params;
+	const { featureList, scripts, progressLog } = state;
+	// Generated code ran since the files were last written, so each is written once more.
+	for (const featureId of await restoreTests(session, scripts)) {
+		progressLog.recordTampering({ kind: "verification-test", featureId });
+	}
+	await writeFeatureList(session, featureList);
+	const progress = progressLog.render();
+	await writeText(session, PROGRESS_FILE, progress);
+	if (!(await commitHostFiles(session, scripts, FINAL_COMMIT))) {
+		params.onEvent?.({ type: "commit-failed" });
+	}
+
+	const stamp = new Date(params.clock.now()).toISOString().replace(/[-:.]/g, "");
+	const fileName = `harness-${stamp}.bundle`;
+	// Inside the repository's own directory, so no commit can pick the bundle up.
+	const source = `${WORKSPACE_ROOT}/.git/${fileName}`;
+	const bundle = await exec(
+		session,
+		["git", "bundle", "create", source, "--all"],
+		BUNDLE_TIMEOUT_MS,
+	);
+	if (!succeeded(bundle)) throw workspaceFailure("書き出すファイルを作成");
+	return { fileName, bytes: await session.exportFile(source), progress };
+}
+
+/** Clones the bundle in a workspace that has nothing else in it. */
+async function cloneBundle(session: WorkspaceSession, bytes: Uint8Array): Promise<void> {
+	if (bytes.length <= WRITE_CHUNK_BYTES) {
+		await session.writeFile(`${WORKSPACE_ROOT}/${CHECK_BUNDLE}`, bytes);
+	} else {
+		const parts: string[] = [];
+		for (let start = 0; start < bytes.length; start += WRITE_CHUNK_BYTES) {
+			const part = `part-${parts.length}`;
+			const chunk = bytes.subarray(start, start + WRITE_CHUNK_BYTES);
+			await session.writeFile(`${WORKSPACE_ROOT}/${part}`, chunk);
+			parts.push(part);
+		}
+		const join = ["sh", "-c", 'out=$1; shift; cat -- "$@" > "$out"', "sh", CHECK_BUNDLE, ...parts];
+		if (!succeeded(await exec(session, join, BUNDLE_TIMEOUT_MS))) {
+			throw workspaceFailure("書き出すファイルを確認");
+		}
+	}
+	const clone = ["git", "clone", "-q", CHECK_BUNDLE, CHECK_CLONE];
+	if (!succeeded(await exec(session, clone, BUNDLE_TIMEOUT_MS))) {
+		throw workspaceFailure("書き出すファイルを確認");
+	}
+}
+
+/**
+ * Verifies every passing feature on a clone of the bundle, in a workspace of its own. The last
+ * session is checked by no later one, and in the work directory a test could pass with files that
+ * no commit holds. A feature whose test fails here, or is not the host's test, is reset and
+ * recorded as a regression.
+ */
+async function checkBundle(
+	harness: Harness,
+	state: HostState,
+	bundle: Bundle,
+): Promise<{ readonly regressed: readonly string[]; readonly unrecorded: readonly string[] }> {
+	const { signal, limits, provider, onEvent } = harness.params;
 	const { featureList, scripts, progressLog } = state;
 	const regressed: string[] = [];
-	for (const feature of featureList.snapshot().features.filter((item) => item.passes)) {
-		signal.throwIfAborted();
-		// Restores this feature's test again first: the previous test run could have rewritten it.
-		const run = await verifyFeature(session, feature, limits.verifyTimeoutMs, scripts);
-		// A verification the stop cut off says nothing about the feature.
-		signal.throwIfAborted();
-		if (run.tampered) {
-			progressLog.recordTampering({ kind: "verification-test", featureId: feature.id });
+	let unrecorded: readonly string[];
+	const session = await provider.create({ timeoutMs: checkLifetimeMs(limits), signal });
+	try {
+		await cloneBundle(session, bundle.bytes);
+		unrecorded = await findUnrecorded(session, state, bundle.progress);
+		for (const feature of featureList.snapshot().features.filter((item) => item.passes)) {
+			signal.throwIfAborted();
+			if (!unrecorded.includes(verificationScriptPath(feature.id))) {
+				const run = await verifyFeature(inClone(session), feature, limits.verifyTimeoutMs, scripts);
+				// A verification the stop cut off says nothing about the feature.
+				signal.throwIfAborted();
+				if (run.passed) continue;
+			}
+			featureList.setPasses(feature.id, false);
+			progressLog.recordRegression(feature.id);
+			// In the work directory the test may still pass, so the next session needs the reason.
+			progressLog.recordNextCandidates([`${feature.id}: ${RESET_REASON}`]);
+			regressed.push(feature.id);
 		}
-		if (run.passed) continue;
-		featureList.setPasses(feature.id, false);
-		progressLog.recordRegression(feature.id);
-		regressed.push(feature.id);
+	} finally {
+		await closeWorkspace(session, onEvent);
 	}
 	if (regressed.length > 0) {
 		// Without this a next session would take the old copy for a change the agent made.
-		await writeFeatureList(session, featureList);
-		await writeText(session, PROGRESS_FILE, progressLog.render());
+		await writeFeatureList(harness.session, featureList);
+		await writeText(harness.session, PROGRESS_FILE, progressLog.render());
 	}
-	return regressed;
+	return { regressed, unrecorded };
+}
+
+/** A failed removal must not replace the run's result or its error. */
+async function closeWorkspace(
+	session: WorkspaceSession,
+	onEvent: RunHarnessParams["onEvent"],
+): Promise<void> {
+	await session.close().catch(() => onEvent?.({ type: "close-failed" }));
 }
 
 async function runSession(harness: Harness, state: HostState): Promise<void> {
@@ -356,10 +516,11 @@ async function runSession(harness: Harness, state: HostState): Promise<void> {
 }
 
 /**
- * Runs sessions while a feature is open and the limit allows. Before ending for either reason the
- * passing features are verified again; a regression opens them, and a remaining session takes it.
+ * Runs sessions while a feature is open and the limit allows, and returns the bundle to export.
+ * Before ending for either reason the passing features are verified on a clone of that bundle; a
+ * regression opens them, and a remaining session takes it.
  */
-async function runSessions(harness: Harness, state: HostState): Promise<void> {
+async function runSessions(harness: Harness, state: HostState): Promise<CheckedBundle> {
 	const { params } = harness;
 	const { signal, limits, onEvent } = params;
 	for (;;) {
@@ -370,43 +531,13 @@ async function runSessions(harness: Harness, state: HostState): Promise<void> {
 			await runSession(harness, state);
 			continue;
 		}
-		const regressed = await verifyPassingAgain(harness, state);
-		if (regressed.length === 0) return;
+		const bundle = await bundleRepository(harness, state);
+		const { regressed, unrecorded } = await checkBundle(harness, state, bundle);
+		if (regressed.length === 0) return { ...bundle, unrecorded };
 		onEvent?.({ type: "final-regression", regressed });
-		if (spent) return;
+		// With no session left the next bundle, which has the new record, is checked the same way.
+		// Each round leaves fewer passing features, so this ends.
 	}
-}
-
-/** Commits the final record, bundles the repository and writes that one file to the host. */
-async function exportRepository(harness: Harness, state: HostState): Promise<string> {
-	const { session, params } = harness;
-	const { signal, clock, exportDir, onEvent } = params;
-	const { featureList, scripts, progressLog } = state;
-	// The last verification ran generated code, so every file is written from the host's once more.
-	for (const featureId of await restoreTests(session, scripts)) {
-		progressLog.recordTampering({ kind: "verification-test", featureId });
-	}
-	await writeFeatureList(session, featureList);
-	await writeText(session, PROGRESS_FILE, progressLog.render());
-	if (!(await commitHostFiles(session, scripts, FINAL_COMMIT))) {
-		onEvent?.({ type: "commit-failed" });
-	}
-
-	const stamp = new Date(clock.now()).toISOString().replace(/[-:.]/g, "");
-	const fileName = `harness-${stamp}.bundle`;
-	// Inside the repository's own directory, so no commit can pick the bundle up.
-	const source = `${WORKSPACE_ROOT}/.git/${fileName}`;
-	const bundle = await exec(
-		session,
-		["git", "bundle", "create", source, "--all"],
-		BUNDLE_TIMEOUT_MS,
-	);
-	if (!succeeded(bundle)) throw workspaceFailure("書き出すファイルを作成");
-	const bytes = await session.exportFile(source);
-	signal.throwIfAborted();
-	const exportedTo = await writeExport({ exportDir, fileName, bytes });
-	onEvent?.({ type: "exported", path: exportedTo });
-	return exportedTo;
 }
 
 /** The whole run inside an open workspace. */
@@ -444,16 +575,22 @@ async function runInWorkspace(harness: Harness): Promise<HarnessReport> {
 	}
 
 	const state: HostState = { featureList, scripts, progressLog: createProgressLog() };
-	await runSessions(harness, state);
-	const exportedTo = await exportRepository(harness, state);
+	const { fileName, bytes, unrecorded } = await runSessions(harness, state);
+	signal.throwIfAborted();
+	const exportedTo = await writeExport({ exportDir: params.exportDir, fileName, bytes });
+	onEvent?.({ type: "exported", path: exportedTo });
 	const open = featureList.snapshot().features.some((feature) => !feature.passes);
-	return reportOf(open ? "max-sessions" : "all-passed", progress, { exportedTo });
+	return reportOf(open ? "max-sessions" : "all-passed", progress, {
+		exportedTo,
+		...(unrecorded.length > 0 ? { unrecorded } : {}),
+	});
 }
 
 /**
  * Runs the long-running harness: the Initializer prepares a git repository of its own inside a
  * container, Worker sessions implement one feature each until every feature passes or the session
- * limit is reached, and the repository is exported as one git bundle in `exportDir`.
+ * limit is reached, and the repository is exported as one git bundle in `exportDir`. Before that the
+ * bundle is checked in a second, short-lived container.
  *
  * A stop through `signal` removes the container and returns `aborted` without exporting. A missing
  * container runtime returns `sandbox-unavailable` without creating anything. An unusable export
@@ -491,8 +628,7 @@ export async function runHarness(params: RunHarnessParams): Promise<HarnessRepor
 			if (signal.aborted) return reportOf("aborted", progress);
 			throw error;
 		} finally {
-			// A failed removal must not replace the run's result or its error.
-			await session?.close().catch(() => onEvent?.({ type: "close-failed" }));
+			if (session !== undefined) await closeWorkspace(session, onEvent);
 		}
 	});
 }
