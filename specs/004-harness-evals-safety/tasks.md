@@ -634,7 +634,7 @@ _Traces:_ REQ-005, C17
   _Traces:_ REQ-005, C17
   _Done when:_ `withSpan(name, attributes, fn)` が親スパンを作って `fn` の中の AI SDK のスパンを子にし、プロバイダが未登録なら何もせず `fn` の結果を返し、例外をスパンに記録して投げ直す。`withRunSpan(name, { runId, traceParent? }, fn)` が `langfuse.session.id` に `runId` を入れ、`traceParent` があればその親から続けて同じトレース ID になり、`fn` に自分の traceparent を渡す。`createTracingObserver()` の `onRunEnd` が停止理由、ステップ数、累積トークン、経過時間を現在の run のスパンの属性にする。`observability/index.ts` が `TracingConfig` を再公開し、C17 の公開 API を出す
   _Prove:_ 子にする → `withSpan` が新しいコンテキストを有効にしない（子が別のトレースになる）; 未登録なら素通し → 未登録で例外を投げる; 例外の記録 → 例外を握りつぶして `undefined` を返す; セッション ID → `langfuse.session.id` を付けない; 親からの継続 → `traceParent` を無視する（トレース ID が変わる）; traceparent を渡す → `fn` に `undefined` を渡す; run の属性 → 停止理由を属性にしない; 公開 → `index.ts` から `withRunSpan` を外す（`index.test.ts` が落ちる）
-- [ ] 14.5 (P) ワークフローとヘルプデスクの計装
+- [x] 14.5 (P) ワークフローとヘルプデスクの計装
   _Boundary:_ `ai-core/observability/span.test.ts`, `ai-core/workflows/prompt-chaining.ts`, `ai-core/workflows/routing.ts`, `ai-core/workflows/parallelization.ts`, `ai-core/workflows/orchestrator-workers.ts`, `ai-core/workflows/evaluator-optimizer.ts`, `ai-core/helpdesk/helpdesk.ts`
   _Depends:_ 14.4
   _Requirements:_ 5.1
@@ -662,6 +662,7 @@ _Traces:_ REQ-005, C17
 - 14.6: `error.message` の属性も落とす（今の SDK は付けない）。`exception.type` は `error.name` なので、名前に自由文を入れたエラーは残る。スパン名、イベント名、リンクの属性は 14.7 で扱う。
 - 14.7: スパン名、イベント名、リンクの属性も除去する。名前の自由文は見分けられずに残るので、呼び出し側が入れない。属性のキー、`traceState`、resource の属性は除去の対象外。
 - 14.4: `withRunSpan` は、呼び出し元がトレース中でも新しいトレースを始める（1 回の run を 1 つのトレースで見せるため）。`traceParent` があればその親から続け、読めない値なら新しいトレースにする。観測者は、作られた時点の run のスパン、なければ終了時の run のスパンに `agent.run.*` の属性を書く。中断は中断した側のコンテキストで届くので、観測者は `withRunSpan` の中で作る。`gen_ai.usage.*` は使わない（収集先が LLM 呼び出しの分と二重に数えるため）。
+- 14.5: ステップのスパンの属性は件数、番号、定義済みの経路名だけ。`workflows/model-tier.ts` は境界の外で、スパンがない。
 
 ---
 
@@ -679,7 +680,7 @@ _Traces:_ REQ-004, REQ-005, C12
   _Traces:_ REQ-004, C12
   _Done when:_ `PendingRun`（`runId`、`messages`、`approvals`（`{ approvalId, toolCallId, toolName, input, decision?: boolean }`）、`taint`、`usedSteps`、`usedTokens`、`usedMs`、`readOnly`、`traceParent`）の型と、判断を 1 件記録する関数（未知の `approvalId` と記録済みの判断を拒否）と、全件の判断がそろったかの判定と、停止条件の上限から使用済みのステップ・トークン・実行時間を引いた残り予算（承認待ちの時間は `usedMs` に数えない）の計算と、残りが 0 以下の上限があればその停止理由（`step-limit` / `token-budget` / `timeout`）を返す関数がある
   _Prove:_ 未知の ID の拒否 → 未知の `approvalId` を追加する; 二重の判断の拒否 → 記録済みの判断を上書きする; 全件がそろう判定 → 1 件の判断でそろったと見なす; 残り予算 → 使用済みのトークンを引かない; 承認待ちの時間を数えない → 判断を待った時間を `usedMs` に足す; 0 以下で停止理由 → 残りのステップが 0 でも停止理由を返さない
-- [ ] 15.2 (P) 安全設計のエージェントと run の開始
+- [x] 15.2 (P) 安全設計のエージェントと run の開始
   _Boundary:_ `ai-core/safety/prompt.ts`, `ai-core/safety/agent.ts`, `ai-core/safety/agent.test.ts`
   _Depends:_ 15.1, 5.2, 9.2, 9.4, 11.5, 13.1, 13.3, 13.4, 13.5, 14.4
   _Requirements:_ 4.2, 4.6, 4.8, 4.11, 4.15, 5.3
@@ -718,6 +719,7 @@ _Traces:_ REQ-004, REQ-005, C12
 ### Implementation Notes
 
 <!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 15.2: 開始の区間だけの `used*` を返す。再開では `pending.used*` に加える。ストリームは読まれなくても最後まで進み、cancel で run を中断する。
 
 ---
 
@@ -858,7 +860,7 @@ _Traces:_ REQ-002, C14
   _Traces:_ REQ-002, C14
   _Done when:_ `writeExport({ exportDir, fileName, bytes })` が、`exportDir` が相対パス、存在しない、リポジトリの中、シンボリックリンク（経路のどこかを含む）のいずれかなら書かずに拒否し、`fileName` が区切り文字や `..` を含めば拒否し、エクスポート先の直下の 1 ファイルだけを書き（既存のファイルは上書きしない）、書いたパスを返す
   _Prove:_ 相対パスの拒否 → 絶対パスの検査を外す; 存在しない先の拒否 → 存在の検査を外す（`mkdir` して書く）; リポジトリ内の拒否 → リポジトリの判定を外す; シンボリックリンクの拒否 → `realpath` の比較を外す; ファイル名の検査 → `..` の検査を外す; 上書きしない → `wx` でなく `w` で開く
-- [ ] 17.10 (P) ハーネスの全体の制御と `harness` の公開 API
+- [x] 17.10 (P) ハーネスの全体の制御と `harness` の公開 API
   _Boundary:_ `ai-core/harness/run-harness.ts`, `ai-core/harness/run-harness.test.ts`, `ai-core/harness/initializer.ts`, `ai-core/harness/initializer.test.ts`, `ai-core/harness/index.ts`, `ai-core/harness/index.test.ts`
   _Depends:_ 17.8, 17.9, 16.6, 14.4
   _Requirements:_ 2.2, 2.5, 2.7, 2.8, 2.9, 2.10, 2.11, 2.12, 2.13, 2.14
@@ -885,6 +887,7 @@ _Traces:_ REQ-002, C14
 - 17.7: 実装前に成功する検証テストを見つけるため、受け入れる前に全テストを 1 回ずつ実行する。時間切れは成功ではないので受け入れる。import に失敗して落ちるだけの、assert のないテストは見つけられない。
 - 17.11: ワークスペースのスタブは、Docker と同じく `/work/` 以外のパスを拒否する形にする。疑似ワークスペースだけのテストでは相対パスの誤りを見つけられない。
 - 17.8: 正本の書き戻しは、セッションの後だけでなく開始時にも行う（中断したセッションの改ざんを拾う）。退行の検証は開始時だけで、最後のセッションの退行は 17.10 が終了前の再検証で見つける。
+- 17.10: 終了前の再検証は、書き出す bundle を 2 つ目のコンテナに clone して行う（出荷の審査での学習者の判断、2026-12-24）。作業用のコンテナの中では、コミットにないファイルに頼る実装が合格になるため。正本と違うファイルは `HarnessReport.unrecorded` に載せる。
 
 ---
 
@@ -1069,7 +1072,7 @@ _Traces:_ REQ-004, REQ-005, C19
   _Traces:_ REQ-004, C19
   _Done when:_ 5 つの画面が `data-injection-warning`（MCP の比較の結果では JSON の `injectionWarnings`）を受けて `InjectionWarning` を表示し、各画面の既存のテスト（隣の `*.test.tsx`）が警告の表示を確かめる
   _Prove:_ 表示 → `ResearchPanel` で警告のデータ部品を無視する; 他の画面の表示 → `HelpdeskPanel` で警告を出さない; 比較の警告 → `McpPanel` で `injectionWarnings` を無視する
-- [ ] 20.11 (P) トレースの起動
+- [x] 20.11 (P) トレースの起動
   _Boundary:_ `web/instrumentation.ts`, `web/instrumentation.test.ts`, `web/next.config.ts`
   _Depends:_ 14.4, 1.3
   _Requirements:_ 5.3, 5.5, 5.6
@@ -1095,6 +1098,7 @@ _Traces:_ REQ-004, REQ-005, C19
 
 - 20.1: `take` は `{ value, lastActive }`、`restore` は真偽値を返す。同じ ID の生きた run があるときは上書きせず、`onDispose` も呼ばない。
 - 20.6: `ApprovalDialog` は 1 回の表示で 1 回だけ判断を受ける。20.7 は `key={approvalId}` で要求ごとに作り直す。
+- 20.11: S-4 の結果どおり `next.config.ts` の変更は不要だった。トレースの起動の失敗はサーバーの起動を止める（届かない収集先は警告だけ）。
 
 ---
 
@@ -1168,7 +1172,7 @@ _Depends:_ 11.6, 14.4, 17.10, 21.7
 _Requirements:_ 1.3, 2.9, 2.12, 2.13, 3.9, 3.14, 3.15
 _Traces:_ REQ-001, REQ-002, REQ-003, C20
 
-- [ ] 22.1 (P) `context:compact` の CLI
+- [x] 22.1 (P) `context:compact` の CLI
   _Boundary:_ `scripts/context/compact-log.ts`, `scripts/context/compact-log.test.ts`
   _Depends:_ 11.6, 14.4
   _Requirements:_ 1.3, 1.7
@@ -1193,6 +1197,7 @@ _Traces:_ REQ-001, REQ-002, REQ-003, C20
 ### Implementation Notes
 
 <!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 22.1: メモリの scope は固定（`context-compact`）。`local` / `live` では、別の会話ログの実行にもメモが見える。
 
 ---
 

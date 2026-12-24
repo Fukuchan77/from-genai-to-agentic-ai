@@ -255,14 +255,14 @@ flowchart TD
 
 - **Responsibility**: Initializer → Worker の 2 層ハーネスを、検証テストを根拠にした進捗管理で回し、作業リポジトリをエクスポートする。
 - **Public interface**:
-  - `runHarness(params: { requirements: string; exportDir: string; provider: WorkspaceSandboxProvider; models: { initializer: LanguageModel; worker: LanguageModel }; entry: ModelEntry; limits: { session: LoopLimits; maxSessions: number; verifyTimeoutMs: number }; clock: Clock; signal: AbortSignal; onEvent?: (e: HarnessEvent) => void }): Promise<HarnessReport>`
-  - `HarnessReport = { status: "all-passed" | "max-sessions" | "aborted" | "sandbox-unavailable" | "initializer-failed"; sessions: number; passed: number; remaining: number; exportedTo: string | undefined }`
+  - `runHarness(params: { requirements: string; exportDir: string; selection: WorkspaceSelection; provider: WorkspaceSandboxProvider; models: { initializer: LanguageModel; worker: LanguageModel }; entry: ModelEntry; limits: { session: LoopLimits; maxSessions: number; verifyTimeoutMs: number }; clock: Clock; signal: AbortSignal; onEvent?: (e: HarnessEvent) => void }): Promise<HarnessReport>`
+  - `HarnessReport = { status: "all-passed" | "max-sessions" | "aborted" | "sandbox-unavailable" | "initializer-failed"; sessions: number; passed: number; remaining: number; exportedTo: string | undefined; autoDenied: { count: number; toolNames: readonly string[] }; unrecorded?: readonly string[]; reason?; guidance?; problems? }`（`reason` と `guidance` は `sandbox-unavailable`、`problems` は `initializer-failed` のとき。`unrecorded` は、書き出した内容がホストの正本と一致しないファイル。すべて一致すれば付けない）
   - `FeatureList = { features: readonly { id: string; description: string; verify: string /* tests/<id>.test.mjs */; passes: boolean }[] }`、`parseFeatureList(text): FeatureList`
   - `createHarnessTools(ctx: { role: "initializer" | "worker"; ... }): readonly AnyAciTool[]` — `readFile`、`listFiles`（`read-only`）、`writeFile`（`write`。両方の役割で `.git/` への書き込みを拒否。Worker では加えて `feature_list.json` と `tests/`（検証テスト）を拒否。Initializer はこの 2 つを作る役割なので書ける）、`runCommand`（`write`。コンテナ内だけ）、`markFeaturePassing({ featureId })`（`write`）
   - `verifyFeature(session, feature, timeoutMs): Promise<VerifyResult>`、`createProgressLog()`、`writeExport(params: { exportDir: string; fileName: string; bytes: Uint8Array }): Promise<string>`（エクスポート先の直下の 1 ファイルだけを書く）
   - `INITIALIZER_PROMPT`、`WORKER_PROMPT: SystemPromptTemplate`
   - ハーネスのツールは `externalContent` を宣言しない（コンテナ内でハーネス自身のエージェントが作ったファイルと出力は外部コンテンツに含めない。research ADR-2）。したがって Worker の run は taint せず、write のツールは承認なしで動く
-- **Owns**: 機能リストの正本（ホスト）、最初のセッションの前に各検証テストが成功しないことの確認、検証テストの正本（Initializer が作った各 `tests/<id>.test.mjs` の内容と SHA-256 をホストが保持し、退行検証と `markFeaturePassing` の検証の直前に必ず書き戻す）、退行検証（各セッションの開始時と、終了の判定・書き出しの前）、1 セッション 1 機能の強制、コミットと進捗ログ、最大セッション数、エクスポート、トレースの構造（ハーネスの run 全体を `withRunSpan` で包み、Initializer の各 run と Worker の各セッションは、外側の traceparent と同じ ID を渡した `withRunSpan` で包み、観測者はその中で作る。結果の属性が互いに上書きされない。ID は `runHarness` がハーネス全体で 1 つ作り、トレースのセッション ID にだけ使う。承認ゲートの `runId` は、今のまま Initializer と Worker が run ごとに作る）。
+- **Owns**: 機能リストの正本（ホスト）、最初のセッションの前に各検証テストが成功しないことの確認、検証テストの正本（Initializer が作った各 `tests/<id>.test.mjs` の内容と SHA-256 をホストが保持し、退行検証と `markFeaturePassing` の検証の直前に必ず書き戻す）、退行検証（各セッションの開始時と、終了の判定・書き出しの前。後者は、`provider` で新しく作り、終わるたびに破棄する 2 つ目のコンテナの中の、書き出す bundle の clone で行う）、1 セッション 1 機能の強制、コミットと進捗ログ、最大セッション数、エクスポート、トレースの構造（ハーネスの run 全体を `withRunSpan` で包み、Initializer の各 run と Worker の各セッションは、外側の traceparent と同じ ID を渡した `withRunSpan` で包み、観測者はその中で作る。結果の属性が互いに上書きされない。ID は `runHarness` がハーネス全体で 1 つ作り、トレースのセッション ID にだけ使う。承認ゲートの `runId` は、今のまま Initializer と Worker が run ごとに作る）。
 - **Does NOT own**: コンテナの作成と破棄（C13）、停止条件（C5）。
 - **ホストへの書き込み**: エクスポート先の 1 ファイルだけ（2.9）。非対話の承認ゲートの監査はメモリ上の実装（`createMemoryAuditLog`）にだけ記録し、プロセスの終了で消える。`HarnessReport` と進捗ログには自動拒否の件数とツール名だけを載せ、引数は載せない（進捗ログはコミット・エクスポートされるため。原則 7 の例外 (a) の条件を満たさない場所に引数を置かない）。トレースはネットワーク送信でファイルを書かない。
 - **種別**: ワークフロー（`runHarness`）+ 各セッションはエージェント。
@@ -733,7 +733,8 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 
 - Docker に届かない、またはイメージがない → 起動せず、`mise run harness:build` と Docker の起動を案内して `sandbox-unavailable` で終わる（2.13）
 - Initializer の機能リストがスキーマに合わない、検証スクリプトがない → 1 回だけ再生成を求め、なお失敗なら `initializer-failed`（2.1）
-- 最後のセッションが合格済みの機能を壊す → 終了を決める前に `passes` が `true` の全機能を再検証し、失敗した機能を `false` に戻して退行として記録する。セッションが残っていれば続け、なければ戻した後の件数で `max-sessions` を返す（2.2、2.8）
+- 最後のセッションが合格済みの機能を壊す、または実装がコミットに入っていない（失敗した機能のコミット、`.gitignore`）→ 終了を決める前に、書き出す git bundle を作ってホストに読み取り、検証のたびに新しく作る 2 つ目のコンテナに clone して `passes` が `true` の全機能を再検証し（作業用のコンテナにだけあるファイルに頼る実装を合格にしないため）、失敗した機能と検証テストが正本と違う機能を `false` に戻して退行として記録し、理由を進捗ログの次の候補に書く。2 つ目のコンテナの作成、clone、照合ができなければ、合否とせずにエラーで終わる。制約: 1 回の確認の中では全機能が 1 つの clone を共有するので、別の機能のテストが作ったファイルに頼る機能は見つけられない。セッションが残っていれば続け、なければ戻した後の件数で `max-sessions` を返す。書き出すのは検証した bundle そのもの（2.2、2.8、2.12）
+- 書き出しの前のコミットが失敗する、または Worker が変えた git の設定でコミットの中身が変わる → グローバル設定、属性、残ったインデックスとロックを使わずにコミットし、生成コードを動かす前の clone の機能リスト、進捗ログ、検証テストを SHA-256 でホストの正本と比べて、違うファイルを `HarnessReport.unrecorded` に載せる（2.6、2.12）
 - 検証テストが機能の実装前に成功する（中身のないテスト、Initializer による先回りの実装）→ 受け入れる前にコンテナ内で各テストを 1 回実行して見つけ、成果物の不備として同じ 1 回の再生成の対象にする（2.1、2.3）。制約: 自分の結果を細工するテスト（最初は失敗し、残した状態で次に成功するもの）と、import の失敗だけで落ちる assert のないテストは見つけられない
 - Initializer の機能リストに `passes: true` が含まれる → ハーネスが `false` に書き換える（2.1）
 - セッション開始時の退行（検証が失敗）→ `passes` を `false` に戻し、進捗ログに退行として記録（2.2）
