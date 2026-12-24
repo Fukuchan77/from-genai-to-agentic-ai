@@ -429,6 +429,15 @@ function openSession(
 		return result(0);
 	}
 
+	/** Only `git reset -q -- <path>...`: the index entries go back to what the last commit holds. */
+	function gitReset(paths: readonly string[]): ExecResult {
+		const under = (path: string) =>
+			paths.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+		for (const path of [...git.index.keys()]) if (under(path)) git.index.delete(path);
+		for (const [path, bytes] of git.head) if (under(path)) git.index.set(path, bytes);
+		return result(0);
+	}
+
 	function gitCommit(args: readonly string[]): ExecResult {
 		const messages: string[] = [];
 		for (let index = 0; index < args.length; index += 1) {
@@ -547,12 +556,14 @@ function openSession(
 		}
 		const subcommand = argv[index];
 		const args = argv.slice(index + 1);
-		if (!["init", "add", "commit", "log", "bundle"].includes(subcommand ?? "")) {
+		const resetsPaths = subcommand === "reset" && args[0] === "-q" && args[1] === "--";
+		if (!resetsPaths && !["init", "add", "commit", "log", "bundle"].includes(subcommand ?? "")) {
 			return notScripted(argv);
 		}
 		if (subcommand === "init") return gitInit(args);
 		if (!git.initialized) return result(128, "", NOT_A_REPOSITORY);
 		if (subcommand === "add") return gitAdd(args, cwd);
+		if (resetsPaths) return gitReset(args.slice(2));
 		if (subcommand === "commit") return gitCommit(args);
 		if (subcommand === "log") return gitLog(args);
 		return gitBundle(args, cwd);

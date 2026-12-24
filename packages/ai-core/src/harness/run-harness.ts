@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { realpath, stat } from "node:fs/promises";
+import { access, constants, realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LanguageModel, ToolSet } from "ai";
@@ -61,7 +61,7 @@ const GIT_ENV = {
 	GIT_CONFIG_KEY_0: "core.attributesFile",
 	GIT_CONFIG_VALUE_0: "/dev/null",
 } as const;
-// In the workspace that checks a bundle: the bundle and its clone.
+// In the workspace that checks a bundle: the bundle and its clones, one for each passing feature.
 const CHECK_BUNDLE = "export.bundle";
 const CHECK_CLONE = `${WORKSPACE_ROOT}/repository`;
 // The container workspace writes at most 32 MiB at once, and an export can be larger.
@@ -251,6 +251,11 @@ async function assertExportDirectory(exportDir: string): Promise<void> {
 	// `realpath` follows every link on the way, so a different path means there was one.
 	if (real !== resolve(exportDir)) throw refuse("symlink");
 	if (!(await stat(real)).isDirectory()) throw refuse("not-directory");
+	try {
+		await access(real, constants.W_OK | constants.X_OK);
+	} catch {
+		throw refuse("write-failed");
+	}
 	for (const from of [dirname(fileURLToPath(import.meta.url)), process.cwd()]) {
 		const repository = findRepositoryRoot(from);
 		if (repository === undefined) continue;
@@ -269,7 +274,7 @@ function workspaceLifetimeMs({ session, maxSessions, verifyTimeoutMs }: HarnessL
 
 /** For the workspace that checks one bundle. */
 function checkLifetimeMs({ verifyTimeoutMs }: HarnessLimits): number {
-	const total = HARNESS_MAX_FEATURES * verifyTimeoutMs + LIFETIME_MARGIN_MS;
+	const total = HARNESS_MAX_FEATURES * (verifyTimeoutMs + BUNDLE_TIMEOUT_MS) + LIFETIME_MARGIN_MS;
 	return Math.min(MAX_TIME_LIMIT_MS, total);
 }
 
@@ -336,9 +341,9 @@ async function commitHostFiles(
 	return succeeded(commit) || NOTHING_TO_COMMIT.test(commit.stdout);
 }
 
-/** The clone seen as a workspace, so a feature is verified there as it is in the work directory. */
-function inClone(session: WorkspaceSession): WorkspaceSession {
-	const moved = (path: string) => `${CHECK_CLONE}${path.slice(WORKSPACE_ROOT.length)}`;
+/** A clone seen as a workspace, so a feature is verified there as it is in the work directory. */
+function inClone(session: WorkspaceSession, clone: string): WorkspaceSession {
+	const moved = (path: string) => `${clone}${path.slice(WORKSPACE_ROOT.length)}`;
 	return {
 		exec: (argv, options) => session.exec(argv, { ...options, cwd: moved(options.cwd) }),
 		writeFile: (path, bytes) => session.writeFile(moved(path), bytes),
@@ -351,11 +356,12 @@ function inClone(session: WorkspaceSession): WorkspaceSession {
 const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 
 /**
- * The host's files that the clone does not hold byte for byte. The hashes are taken in the check's
+ * The host's files that a clone does not hold byte for byte. The hashes are taken in the check's
  * workspace before any generated code runs there.
  */
 async function findUnrecorded(
 	session: WorkspaceSession,
+	clone: string,
 	{ featureList, scripts }: HostState,
 	progress: string,
 ): Promise<readonly string[]> {
@@ -369,7 +375,7 @@ async function findUnrecorded(
 	const { exitCode, stdout, timedOut } = await session.exec(
 		["sha256sum", "--", ...expected.keys()],
 		{
-			cwd: CHECK_CLONE,
+			cwd: clone,
 			timeoutMs: HARNESS_DEFAULT_COMMAND_TIMEOUT_MS,
 		},
 	);
@@ -407,8 +413,12 @@ async function bundleRepository(harness: Harness, state: HostState): Promise<Bun
 	return { fileName, bytes: await session.exportFile(source), progress };
 }
 
-/** Clones the bundle in a workspace that has nothing else in it. */
-async function cloneBundle(session: WorkspaceSession, bytes: Uint8Array): Promise<void> {
+/** Clones the bundle `count` times in a workspace that has nothing else in it. */
+async function cloneBundle(
+	session: WorkspaceSession,
+	bytes: Uint8Array,
+	count: number,
+): Promise<readonly string[]> {
 	if (bytes.length <= WRITE_CHUNK_BYTES) {
 		await session.writeFile(`${WORKSPACE_ROOT}/${CHECK_BUNDLE}`, bytes);
 	} else {
@@ -424,16 +434,21 @@ async function cloneBundle(session: WorkspaceSession, bytes: Uint8Array): Promis
 			throw workspaceFailure("書き出すファイルを確認");
 		}
 	}
-	const clone = ["git", "clone", "-q", CHECK_BUNDLE, CHECK_CLONE];
-	if (!succeeded(await exec(session, clone, BUNDLE_TIMEOUT_MS))) {
-		throw workspaceFailure("書き出すファイルを確認");
+	const clones = Array.from({ length: count }, (_, index) => `${CHECK_CLONE}-${index + 1}`);
+	for (const clone of clones) {
+		const command = ["git", "clone", "-q", CHECK_BUNDLE, clone];
+		if (!succeeded(await exec(session, command, BUNDLE_TIMEOUT_MS))) {
+			throw workspaceFailure("書き出すファイルを確認");
+		}
 	}
+	return clones;
 }
 
 /**
  * Verifies every passing feature on a clone of the bundle, in a workspace of its own. The last
  * session is checked by no later one, and in the work directory a test could pass with files that
- * no commit holds. A feature whose test fails here, or is not the host's test, is reset and
+ * no commit holds. Each feature gets its own clone, because a test can leave such files too; all
+ * are made before any generated code runs, which could change the bundle. A feature whose test fails here, or is not the host's test, is reset and
  * recorded as a regression.
  */
 async function checkBundle(
@@ -447,12 +462,15 @@ async function checkBundle(
 	let unrecorded: readonly string[];
 	const session = await provider.create({ timeoutMs: checkLifetimeMs(limits), signal });
 	try {
-		await cloneBundle(session, bundle.bytes);
-		unrecorded = await findUnrecorded(session, state, bundle.progress);
-		for (const feature of featureList.snapshot().features.filter((item) => item.passes)) {
+		const passing = featureList.snapshot().features.filter((item) => item.passes);
+		// The host's files are compared even when no feature passes.
+		const clones = await cloneBundle(session, bundle.bytes, Math.max(1, passing.length));
+		unrecorded = await findUnrecorded(session, clones[0] as string, state, bundle.progress);
+		for (const [index, feature] of passing.entries()) {
 			signal.throwIfAborted();
 			if (!unrecorded.includes(verificationScriptPath(feature.id))) {
-				const run = await verifyFeature(inClone(session), feature, limits.verifyTimeoutMs, scripts);
+				const clone = inClone(session, clones[index] as string);
+				const run = await verifyFeature(clone, feature, limits.verifyTimeoutMs, scripts);
 				// A verification the stop cut off says nothing about the feature.
 				signal.throwIfAborted();
 				if (run.passed) continue;

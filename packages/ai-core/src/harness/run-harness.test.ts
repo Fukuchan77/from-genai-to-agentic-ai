@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+	chmod,
 	mkdir,
 	mkdtemp,
 	readdir,
@@ -191,7 +192,8 @@ function strict(session: WorkspaceSession): WorkspaceSession {
 	});
 }
 
-const CLONE = "/work/repository";
+/** The check clones the bundle once for each passing feature. */
+const CLONE = /^\/work\/repository-\d+$/;
 const answer = (exitCode: number, stdout = "") => ({
 	exitCode,
 	stdout,
@@ -242,8 +244,8 @@ function cloning(
 
 	const checking = (session: WorkspaceSession): WorkspaceSession["exec"] => {
 		const files = () => fake().sessions.at(-1)?.files ?? new Map<string, Uint8Array>();
-		const inside = (path: string) => files().get(`repository/${path}`);
 		return async (argv, options) => {
+			const inside = (path: string) => files().get(`${options.cwd.slice("/work/".length)}/${path}`);
 			if (argv[0] === "sh") {
 				const parts = argv.slice(5).map((path) => files().get(path) as Uint8Array);
 				await session.writeFile(`/work/${argv[4]}`, new Uint8Array(Buffer.concat(parts)));
@@ -252,10 +254,10 @@ function cloning(
 			if (argv[0] === "git" && argv[1] === "clone") {
 				const held = bundled.get(decode(files().get(argv[3] as string)));
 				if (held === undefined) return answer(128);
-				for (const [path, bytes] of held) await session.writeFile(`${CLONE}/${path}`, bytes);
+				for (const [path, bytes] of held) await session.writeFile(`${argv[4]}/${path}`, bytes);
 				return answer(0);
 			}
-			if (options.cwd !== CLONE) return answer(127);
+			if (!CLONE.test(options.cwd)) return answer(127);
 			if (argv[0] === "sha256sum") {
 				const lines = argv.slice(2).flatMap((path) => {
 					const bytes = inside(path);
@@ -449,6 +451,22 @@ describe("runHarness: what is refused before a container is created", () => {
 		expect(error.details).toEqual({ reason });
 		expect(created).toEqual([]);
 	});
+
+	// The superuser may write anywhere, so the mode bits refuse nothing there.
+	it.skipIf(process.getuid?.() === 0).each([0o500, 0o600])(
+		"refuses an export directory it cannot write a file into (mode %o)",
+		async (mode) => {
+			await chmod(exportDir, mode);
+			const { params, created } = fixture();
+
+			const error = await refusal(runHarness(params));
+
+			expect(error.code).toBe("invalid-request");
+			expect(error.details).toEqual({ reason: "write-failed" });
+			expect(created).toEqual([]);
+			await chmod(exportDir, 0o700);
+		},
+	);
 
 	it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
 		"refuses %s as the most sessions",
@@ -861,10 +879,70 @@ describe("runHarness: what is checked is what is exported", () => {
 			new Uint8Array(await readFile(report.exportedTo as string)),
 		);
 		const others = [...(check?.files.keys() ?? [])].filter(
-			(path) => path !== "export.bundle" && !path.startsWith("repository/"),
+			(path) => path !== "export.bundle" && !/^repository-[12]\//.test(path),
 		);
 		expect(others).toEqual([]);
 		expect(fake.sessions.map((session) => session.closeCalls)).toEqual([1, 1]);
+	});
+
+	it("gives each feature a clone that no other feature's test has run in", async () => {
+		const seen: { cwd: string; leftover: boolean }[] = [];
+		const { params } = fixture({
+			wrap: (session) =>
+				patched(session, {
+					exec: async (argv, options) => {
+						if (argv[0] !== "node" || !CLONE.test(options.cwd)) return session.exec(argv, options);
+						// Stands for a file one feature creates while it is tested, and another one imports.
+						const generated = `${options.cwd}/generated.mjs`;
+						const leftover = await session.readFile(generated).then(
+							() => true,
+							() => false,
+						);
+						seen.push({ cwd: options.cwd, leftover });
+						await session.writeFile(generated, encode("export {};\n"));
+						return session.exec(argv, options);
+					},
+				}),
+		});
+
+		expect((await runHarness(params)).status).toBe("all-passed");
+
+		expect(seen.map((run) => run.leftover)).toEqual([false, false]);
+		expect(new Set(seen.map((run) => run.cwd)).size).toBe(2);
+	});
+
+	it("makes every clone before any test runs, so no test can change a later one's source", async () => {
+		const { params, fake } = fixture();
+		const order: string[] = [];
+		const { provider } = params;
+
+		await runHarness({
+			...params,
+			provider: {
+				create: async (options) => {
+					const session = await provider.create(options);
+					if (fake.sessions.length === 1) return session;
+					return patched(session, {
+						exec: (argv, execOptions) => {
+							order.push(argv[0] === "git" ? "clone" : (argv[0] as string));
+							return session.exec(argv, execOptions);
+						},
+					});
+				},
+			},
+		});
+
+		expect(order).toEqual(["clone", "clone", "sha256sum", "node", "node"]);
+	});
+
+	it("compares the host's files even when no feature passes", async () => {
+		const { params } = fixture({
+			worker: workerModel({}),
+			maxSessions: 1,
+			commit: (files) => files.delete("progress.md"),
+		});
+
+		expect((await runHarness(params)).unrecorded).toEqual(["progress.md"]);
 	});
 
 	it("does not count a feature whose implementation was never committed", async () => {
@@ -923,7 +1001,7 @@ describe("runHarness: what is checked is what is exported", () => {
 				return patched(session, {
 					exec: async (argv, options) => {
 						const run = await session.exec(argv, options);
-						if (options.cwd === CLONE) {
+						if (CLONE.test(options.cwd)) {
 							const file = "/work/.git/harness-20261224T120000123Z.bundle";
 							await work?.writeFile(file, encode("replaced\n"));
 						}
@@ -1109,7 +1187,7 @@ describe("runHarness: what is checked is what is exported", () => {
 				patched(session, {
 					exec: async (argv, options) => {
 						if (argv.includes("bundle")) bundles += 1;
-						if (argv[0] === "node" && options.cwd === CLONE && bundles === 2) {
+						if (argv[0] === "node" && CLONE.test(options.cwd) && bundles === 2) {
 							return { exitCode: 1, stdout: "", stderr: "", timedOut: false };
 						}
 						return session.exec(argv, options);

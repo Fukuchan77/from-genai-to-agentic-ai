@@ -10,12 +10,15 @@ import type {
 import { assertSandboxFileName } from "../file-name";
 import type { DockerContainerSpec, DockerExecEngine } from "./engine";
 import { SANDBOX_LABEL, SANDBOX_USER } from "./provider";
-import { extractSingleFileFromTar } from "./tar";
+import { extractSingleFileFromTar, type TarOwner } from "./tar";
 
 /** Where the workspace volume is mounted. Files can be written, read and exported only below it. */
 export const WORKSPACE_ROOT = "/work";
-/** `HOME` of every command: inside the volume, because the root file system is read-only. */
-export const WORKSPACE_HOME = `${WORKSPACE_ROOT}/home`;
+/**
+ * `HOME` of every command: inside the volume, because the root file system is read-only. The dot
+ * keeps it apart from a `home` directory of the project itself.
+ */
+export const WORKSPACE_HOME = `${WORKSPACE_ROOT}/.home`;
 
 // A read-only root accepts files only in a volume (the same finding as the one-shot sandbox), so
 // `/work` is an anonymous volume and the only other writable place is a small tmpfs without the
@@ -23,6 +26,10 @@ export const WORKSPACE_HOME = `${WORKSPACE_ROOT}/home`;
 const TMP_OPTIONS = "rw,noexec,nosuid,size=64m";
 const LOG_CONFIG = { Type: "json-file", Config: { "max-size": "16m", "max-file": "1" } } as const;
 const REMOVE_ATTEMPTS = 2;
+// Files the caller writes belong to the user the commands run as: a program must be able to update
+// a data file that was written for it.
+const [USER_ID, GROUP_ID] = SANDBOX_USER.split(":").map(Number) as [number, number];
+const FILE_OWNER: TarOwner = { uid: USER_ID, gid: GROUP_ID };
 
 // Docker has no call to stop one exec, and abandoning the HTTP request leaves the command
 // running. So the limit is enforced inside the container: `timeout` signals the whole process
@@ -335,7 +342,7 @@ export function createDockerWorkspaceProvider(
 					const { directory, name } = workspaceFile(path);
 					assertSandboxFileName(name);
 					if (bytes.length > MAX_WRITE_BYTES) throw invalid("ファイルが大きすぎます。");
-					await whileOpen(() => engine.putFile(id, directory, name, bytes));
+					await whileOpen(() => engine.putFile(id, directory, name, bytes, FILE_OWNER));
 				},
 
 				readFile: (path) => fetchSingleFile(path, MAX_READ_BYTES),

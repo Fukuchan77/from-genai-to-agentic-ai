@@ -14,7 +14,7 @@ RUN apt-get update \
 # A numeric non-root user (the provider runs the container as 10001:10001). The work volume is
 # mounted at /work; the base image's own `node` user (uid 1000) is not used.
 RUN groupadd --gid 10001 harness \
-    && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /work/home --shell /usr/sbin/nologin harness \
+    && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /work/.home --shell /usr/sbin/nologin harness \
     && mkdir /work \
     && chown 10001:10001 /work
 

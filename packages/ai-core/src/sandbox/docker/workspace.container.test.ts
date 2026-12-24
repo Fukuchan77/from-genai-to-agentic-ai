@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_HARNESS } from "../../config/defaults";
 import { createDockerEngine, type DockerExecEngine } from "./engine";
 import { type DockerEnvironment, probeDockerEnvironment } from "./probe";
+import { SANDBOX_USER } from "./provider";
 import { createDockerWorkspaceProvider } from "./workspace";
 
 // Runs the long-lived workspace against a real Docker Engine and the real harness image
@@ -179,6 +180,14 @@ describe("the harness workspace on a real engine", () => {
 				const again = await session.readFile("/work/repo.bundle");
 				expect(again).toEqual(exported);
 
+				// A command can change a file the caller wrote, not only replace it.
+				await session.writeFile("/work/data.json", encoder.encode("{}"));
+				const update = 'require("node:fs").appendFileSync("/work/data.json", "\\n")';
+				const changed = await session.exec(["node", "-e", update], RUN);
+				expect(changed.exitCode, changed.stderr).toBe(0);
+				const owner = await session.exec(["stat", "-c", "%u:%g %a", "/work/data.json"], RUN);
+				expect(owner.stdout.trim()).toBe(`${SANDBOX_USER} 644`);
+
 				// A file written by the caller comes back byte for byte.
 				const blob = new Uint8Array([0, 255, 10, 13, 128]);
 				await session.writeFile("/work/blob.bin", blob);
@@ -193,7 +202,7 @@ describe("the harness workspace on a real engine", () => {
 		async () => {
 			await withWorkspace(async (session) => {
 				const home = await session.exec(["sh", "-c", 'echo "$HOME $(id -u):$(id -g)"'], RUN);
-				expect(home.stdout.trim()).toBe("/work/home 10001:10001");
+				expect(home.stdout.trim()).toBe("/work/.home 10001:10001");
 
 				await session.exec(["sh", "-c", "echo kept > /work/state.txt"], RUN);
 				const read = await session.exec(["cat", "/work/state.txt"], RUN);

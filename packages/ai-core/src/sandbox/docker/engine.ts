@@ -2,7 +2,7 @@ import http from "node:http";
 import { PlatformError } from "../../errors";
 import { assertSandboxFileName } from "../file-name";
 import { type DemuxedOutput, demuxDockerStream } from "./demux";
-import { createSingleFileTar } from "./tar";
+import { createSingleFileTar, type TarOwner } from "./tar";
 
 // A thin client for the Docker Engine API over a unix socket, with `node:http` and nothing else
 // (ADR-4: no `dockerode`). Only the calls the sandbox needs: create, put a file, start, wait,
@@ -73,8 +73,17 @@ export interface DockerEngine {
 	ping(): Promise<boolean>;
 	imageExists(name: string): Promise<boolean>;
 	createContainer(spec: DockerContainerSpec): Promise<string>;
-	/** Puts one file into `directory` of the container (a volume path when the root is read-only). */
-	putFile(id: string, directory: string, name: string, bytes: Uint8Array): Promise<void>;
+	/**
+	 * Puts one file into `directory` of the container (a volume path when the root is read-only). It
+	 * has mode 0644 and belongs to root unless `owner` is given, so only its owner can change it.
+	 */
+	putFile(
+		id: string,
+		directory: string,
+		name: string,
+		bytes: Uint8Array,
+		owner?: TarOwner,
+	): Promise<void>;
 	start(id: string): Promise<void>;
 	/** Resolves with the exit code once the container stops. Abort the signal to stop waiting. */
 	wait(id: string, options?: CallOptions): Promise<number>;
@@ -280,14 +289,14 @@ export function createDockerEngine(params: DockerEngineParams): DockerExecEngine
 			return id;
 		},
 
-		async putFile(id, directory, name, bytes) {
+		async putFile(id, directory, name, bytes, owner) {
 			assertContainerId(id);
 			assertSandboxFileName(name);
 			const message = "Docker のコンテナへファイルを配置できませんでした。";
 			const response = await call("archive", message, {
 				method: "PUT",
 				path: `${prefix}/containers/${id}/archive?path=${encodeURIComponent(directory)}`,
-				body: createSingleFileTar(name, bytes),
+				body: createSingleFileTar(name, bytes, owner),
 				contentType: "application/x-tar",
 				timeoutMs: requestTimeoutMs,
 			});

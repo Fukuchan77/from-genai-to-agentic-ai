@@ -16,6 +16,8 @@ import { verifyFeature } from "./verify";
 const WORKSPACE_ROOT = "/work";
 const FEATURE_LIST_FILE = "feature_list.json";
 const VERIFICATION_TEST_DIR = "tests";
+// `HOME` of every command: caches and settings, not the work.
+const HOME_DIR = ".home";
 const GIT_DIR = ".git";
 
 /** Characters of a file that `readFile` returns; the rest is cut and reported. */
@@ -31,9 +33,10 @@ export const HARNESS_DEFAULT_COMMAND_TIMEOUT_MS = 10_000;
 
 /**
  * Time the tool limit keeps beyond the verification limit for what follows a passing verification:
- * two file writes and the `git add` and `git commit` runs (10 s each at most).
+ * the restored tests, two file writes and the `mkdir` and git runs. It leaves room for those four
+ * commands at their 10 s limit and about 20 s for the files; it is no guaranteed bound.
  */
-export const HARNESS_TOOL_TIMEOUT_MARGIN_MS = 30_000;
+export const HARNESS_TOOL_TIMEOUT_MARGIN_MS = 60_000;
 
 const WORKSPACE_FEATURE_LIST = `${WORKSPACE_ROOT}/${FEATURE_LIST_FILE}`;
 const WORKSPACE_PROGRESS_LOG = `${WORKSPACE_ROOT}/progress.md`;
@@ -454,13 +457,27 @@ function markFeaturePassingTool(
 		await session.writeFile(path, new TextEncoder().encode(text));
 	}
 
-	/** Puts the host's feature list and progress log into the workspace and commits everything. */
+	/**
+	 * Puts the host's tests, feature list and progress log into the workspace and commits everything
+	 * but the home directory of the commands.
+	 */
 	async function commit(feature: Feature, abortSignal: AbortSignal): Promise<boolean> {
 		try {
+			// The Worker may have changed the test of any feature, and its own code ran since the one
+			// that was verified was restored. A command can also have removed the directory.
+			await session.exec(["mkdir", "-p", `${WORKSPACE_ROOT}/${VERIFICATION_TEST_DIR}`], {
+				cwd: WORKSPACE_ROOT,
+				timeoutMs: HARNESS_DEFAULT_COMMAND_TIMEOUT_MS,
+			});
+			for (const { featureId, tampered } of await scripts.restoreAll(session)) {
+				if (tampered) progressLog.recordTampering({ kind: "verification-test", featureId });
+			}
 			// `restoreContent` is the canonical list as file text; the empty copy is only a way to ask.
 			await writeText(WORKSPACE_FEATURE_LIST, featureList.compareWithCopy("").restoreContent);
 			await writeText(WORKSPACE_PROGRESS_LOG, progressLog.render());
 			if (!(await git(["add", "-A"], abortSignal))) return false;
+			// Not an exclusion in the `add`: git fails that when the directory is also ignored.
+			if (!(await git(["reset", "-q", "--", HOME_DIR], abortSignal))) return false;
 			const subject = oneLine(
 				`Complete ${feature.id}: ${feature.description}`,
 				COMMIT_SUBJECT_MAX_CHARS,

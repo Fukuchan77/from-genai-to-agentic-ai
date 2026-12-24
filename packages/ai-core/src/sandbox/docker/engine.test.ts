@@ -230,6 +230,18 @@ describe("createDockerEngine", () => {
 			expect(new Uint8Array(request?.body ?? [])).toEqual(createSingleFileTar("data.csv", bytes));
 		});
 
+		it("gives the file the owner the caller names", async () => {
+			const { engine, requests } = setup(() => ({ status: 200 }));
+			const bytes = new TextEncoder().encode("x");
+			const owner = { uid: 10001, gid: 10001 };
+
+			await engine.putFile(ID, "/work", "a.txt", bytes, owner);
+
+			expect(new Uint8Array(requests[0]?.body ?? [])).toEqual(
+				createSingleFileTar("a.txt", bytes, owner),
+			);
+		});
+
 		it("fails with provider-unavailable when the daemon refuses (for example a read-only path)", async () => {
 			const { engine } = setup(() =>
 				json(403, { message: "container rootfs is marked read-only" }),

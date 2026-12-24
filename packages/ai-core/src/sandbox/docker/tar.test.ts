@@ -64,6 +64,22 @@ describe("createSingleFileTar", () => {
 		expect(Number.parseInt(field(archive, 148, 8).trim(), 8)).toBe(expectedChecksum(header));
 	});
 
+	it("writes the owner it is given, and root when it is given none", () => {
+		const owned = createSingleFileTar("a.txt", text("x"), { uid: 10001, gid: 10002 });
+		const header = owned.subarray(0, BLOCK);
+
+		expect(Number.parseInt(field(owned, 108, 8), 8)).toBe(10001);
+		expect(Number.parseInt(field(owned, 116, 8), 8)).toBe(10002);
+		expect(Number.parseInt(field(owned, 148, 8).trim(), 8)).toBe(expectedChecksum(header));
+		const plain = createSingleFileTar("a.txt", text("x"));
+		expect([field(plain, 108, 8), field(plain, 116, 8)]).toEqual(["0000000", "0000000"]);
+	});
+
+	it.each([-1, 1.5, Number.NaN, 0o10000000])("refuses %s as an owner id", (id) => {
+		expect(() => createSingleFileTar("a", text("x"), { uid: id, gid: 0 })).toThrow(RangeError);
+		expect(() => createSingleFileTar("a", text("x"), { uid: 0, gid: id })).toThrow(RangeError);
+	});
+
 	it("puts the content right after the header and pads it to a whole block", () => {
 		const content = text("hello");
 		const archive = createSingleFileTar("a.txt", content);

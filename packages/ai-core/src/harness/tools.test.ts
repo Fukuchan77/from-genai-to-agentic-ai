@@ -984,6 +984,54 @@ describe("markFeaturePassing — a passing verification", () => {
 		);
 	});
 
+	it("puts back every feature's test before it commits, and records the ones that differed", async () => {
+		const { tools, session, record, verification } = await markSetup();
+		const canonical = record.files.get("tests/beta.test.mjs");
+		await session.writeFile("/work/tests/beta.test.mjs", encode("// weakened\n"));
+		dataOf(await mark(tools, "alpha"));
+		expect(record.files.get("tests/beta.test.mjs")).toEqual(canonical);
+		expect(completionCommits(record)[0]?.changed).not.toContain("tests/beta.test.mjs");
+		const log = "Tampering: verification test of beta";
+		expect(verification.progressLog.render()).toContain(log);
+		// The commit itself holds the record, not only a later one.
+		expect(decode(record.files.get("progress.md") as Uint8Array)).toContain(log);
+	});
+
+	it("makes the directory of the tests again before it puts them back", async () => {
+		const { tools, record } = await markSetup();
+		dataOf(await mark(tools, "alpha"));
+		const history = record.history.map((event) =>
+			event.kind === "exec" ? event.argv.join(" ") : "",
+		);
+		const made = history.lastIndexOf("mkdir -p /work/tests");
+		expect(made).toBeGreaterThan(history.indexOf("node --test tests/alpha.test.mjs"));
+		expect(made).toBeLessThan(history.lastIndexOf("git add -A"));
+	});
+
+	it("keeps the home directory of the commands out of the commit", async () => {
+		const { tools, session, record } = await markSetup();
+		await session.writeFile("/work/.home/.cache/junk", encode("junk\n"));
+		// A directory of the project may well have that name.
+		await session.writeFile("/work/home/page.mjs", encode("export {};\n"));
+		expect(dataOf(await mark(tools, "alpha"))).toMatchObject({ committed: true });
+		const changed = completionCommits(record)[0]?.changed;
+		expect(changed).toContain("home/page.mjs");
+		expect(changed).not.toContain(".home/.cache/junk");
+	});
+
+	it("commits nothing when the home directory cannot be kept out", async () => {
+		const { tools, record } = await markSetup({
+			wrap: (session) =>
+				overrideExec(session, async (argv, _options, run) =>
+					argv[1] === "reset"
+						? { exitCode: 128, stdout: "", stderr: "fatal\n", timedOut: false }
+						: run(),
+				),
+		});
+		expect(dataOf(await mark(tools, "alpha"))).toMatchObject({ marked: true, committed: false });
+		expect(completionCommits(record)).toEqual([]);
+	});
+
 	it("commits with an identity of its own, so a repository without one still works", async () => {
 		const { tools, record } = await markSetup();
 		dataOf(await mark(tools, "alpha"));

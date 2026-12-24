@@ -582,6 +582,25 @@ describe("createFakeWorkspaceSandbox: git", () => {
 		expect(record.commits.map((commit) => commit.message)).toEqual(["v1 staged", "v2"]);
 	});
 
+	it("unstages a path with reset, back to what the last commit holds", async () => {
+		const { session, record } = await open();
+		await run(session, "git", "init");
+		await session.writeFile("home/kept", text("v1"));
+		await run(session, "git", "add", "-A");
+		await run(session, "git", "commit", "-m", "first");
+		await session.writeFile("home/kept", text("v2"));
+		await session.writeFile("home/new", text("N"));
+		await session.writeFile("homepage", text("H"));
+		await run(session, "git", "add", "-A");
+		expect((await run(session, "git", "reset", "-q", "--", "home", "missing")).exitCode).toBe(0);
+		await run(session, "git", "commit", "-m", "second");
+		expect(record.commits[1]?.changed).toEqual(["homepage"]);
+		// The index holds v1 again, so writing v1 back leaves nothing to commit.
+		await session.writeFile("home/kept", text("v1"));
+		await run(session, "git", "add", "home/kept");
+		expect((await run(session, "git", "commit", "-m", "third")).exitCode).toBe(1);
+	});
+
 	it("does not stage files under .git/", async () => {
 		const { session, record } = await open();
 		await run(session, "git", "init");

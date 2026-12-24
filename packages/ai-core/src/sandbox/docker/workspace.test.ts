@@ -47,6 +47,7 @@ function makeEngine(options: FakeOptions = {}) {
 	const specs: DockerContainerSpec[] = [];
 	const execs: DockerExecSpec[] = [];
 	const files = new Map<string, Uint8Array>();
+	const owners: unknown[] = [];
 	const archiveRequests: { path: string; maxBytes: number | undefined }[] = [];
 	const startOptions: { signal: AbortSignal | undefined; maxBytes: number | undefined }[] = [];
 	const live = new Set<string>();
@@ -78,7 +79,8 @@ function makeEngine(options: FakeOptions = {}) {
 			options.duringCreate?.();
 			return id;
 		},
-		async putFile(_id, directory, name, bytes) {
+		async putFile(_id, directory, name, bytes, owner) {
+			owners.push(owner);
 			calls.push(`put:${directory}/${name}`);
 			maybeFail("putFile");
 			files.set(`${directory}/${name}`, bytes.slice());
@@ -150,7 +152,7 @@ function makeEngine(options: FakeOptions = {}) {
 			return createSingleFileTar(path.slice(path.lastIndexOf("/") + 1), content);
 		},
 	};
-	return { engine, calls, specs, execs, files, live, archiveRequests, startOptions };
+	return { engine, calls, specs, execs, files, owners, live, archiveRequests, startOptions };
 }
 
 async function open(
@@ -225,9 +227,9 @@ describe("createDockerWorkspaceProvider", () => {
 		it("puts HOME inside the volume, ignores system git config, and creates the home directory before use", async () => {
 			const { specs, execs, calls } = await open();
 
-			expect(WORKSPACE_HOME).toBe("/work/home");
-			expect(specs[0]?.Env).toEqual(["HOME=/work/home", "GIT_CONFIG_NOSYSTEM=1"]);
-			expect(inner(execs[0] as DockerExecSpec)).toEqual(["mkdir", "-p", "/work/home"]);
+			expect(WORKSPACE_HOME).toBe("/work/.home");
+			expect(specs[0]?.Env).toEqual(["HOME=/work/.home", "GIT_CONFIG_NOSYSTEM=1"]);
+			expect(inner(execs[0] as DockerExecSpec)).toEqual(["mkdir", "-p", "/work/.home"]);
 			expect(calls.indexOf("start")).toBeLessThan(calls.findIndex((c) => c.startsWith("exec-")));
 		});
 
@@ -496,6 +498,15 @@ describe("createDockerWorkspaceProvider", () => {
 			await session.writeFile("/work/repo/a.txt", enc.encode("hello"));
 
 			expect(files.get("/work/repo/a.txt")).toEqual(enc.encode("hello"));
+		});
+
+		it("gives a file to the user the commands run as, so that they can change it", async () => {
+			const { session, owners } = await open();
+
+			await session.writeFile("/work/repo/a.txt", enc.encode("hello"));
+
+			const [uid, gid] = SANDBOX_USER.split(":").map(Number);
+			expect(owners).toEqual([{ uid, gid }]);
 		});
 
 		it("places a file directly under /work", async () => {
