@@ -10,6 +10,7 @@ import {
 	type RunObserver,
 } from "../agents";
 import { PlatformError } from "../errors";
+import { createTracingObserver, type RunSpanOptions, withRunSpan } from "../observability/span";
 import type { Clock } from "../ports/clock";
 import type { WorkspaceSession } from "../ports/workspace-sandbox";
 import type { ApprovalGate } from "../safety/approval-gate";
@@ -30,8 +31,8 @@ export const HARNESS_REQUIREMENTS_MAX_CHARS = 20_000;
 const WORKSPACE_ROOT = "/work";
 const FEATURE_LIST_FILE = "feature_list.json";
 const PROGRESS_FILE = "progress.md";
-/** The first run and one regeneration. */
-const MAX_RUNS = 2;
+/** The most agent runs of one call: the first and one regeneration. */
+export const INITIALIZER_MAX_RUNS = 2;
 const MAX_REPORTED_ISSUES = 10;
 
 /** Where the feature list breaks its format. Never the value found there. */
@@ -93,6 +94,11 @@ export interface RunInitializerParams {
 	readonly signal: AbortSignal;
 	readonly providerOptions?: GuardedAgentOptions<ToolSet>["providerOptions"] | undefined;
 	readonly observers?: readonly RunObserver[] | undefined;
+	/**
+	 * When given, each agent run gets a run span of its own that carries its outcome, below
+	 * `traceParent` and grouped under `runId`. Only the trace uses this ID.
+	 */
+	readonly trace?: RunSpanOptions | undefined;
 }
 
 type Artifact =
@@ -269,6 +275,18 @@ async function runAgent(params: RunInitializerParams, prompt: string): Promise<A
 }
 
 /**
+ * One agent run inside its own run span, when the caller traces. The observer is made inside the
+ * span, so a second run cannot overwrite the first one's outcome.
+ */
+function runTraced(params: RunInitializerParams, prompt: string): Promise<AgentRunSummary> {
+	const { trace, observers = [] } = params;
+	if (trace === undefined) return runAgent(params, prompt);
+	return withRunSpan("harness.initializer", trace, () =>
+		runAgent({ ...params, observers: [...observers, createTracingObserver()] }, prompt),
+	);
+}
+
+/**
  * Runs every test once in the workspace, where no feature is implemented yet. A test that succeeds
  * there checks nothing (or the Initializer implemented the feature), and would later mark the
  * feature as done without any work.
@@ -311,9 +329,9 @@ export async function runInitializer(params: RunInitializerParams): Promise<Init
 	try {
 		const runs: AgentRunSummary[] = [];
 		let problems: readonly InitializerProblem[] = [];
-		while (runs.length < MAX_RUNS) {
+		while (runs.length < INITIALIZER_MAX_RUNS) {
 			signal.throwIfAborted();
-			runs.push(await runAgent(params, runMessage(requirements, problems)));
+			runs.push(await runTraced(params, runMessage(requirements, problems)));
 			const inspected = await inspectArtifacts(session);
 			signal.throwIfAborted();
 			if (!inspected.ok) {
