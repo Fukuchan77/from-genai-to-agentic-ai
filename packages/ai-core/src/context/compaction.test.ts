@@ -1,6 +1,7 @@
 import { isSummaryMessage, type ModelMessage, validateModelMessages } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it, vi } from "vitest";
+import { defaultModelFor, getModelEntry } from "../models/catalog";
 import { wrapExternalContent } from "../safety/external-content";
 import { createObjectModel } from "../testing/mock-models";
 import {
@@ -626,8 +627,35 @@ describe("compactMessages failure", () => {
 });
 
 describe("createModelSummarizer", () => {
+	const MOCK_ENTRY = getModelEntry(defaultModelFor("mock", "mock", "structured"));
+
+	it("sends the context length of an Ollama model with every attempt", async () => {
+		const entry = getModelEntry(defaultModelFor("local", "ollama", "structured"));
+		const model = createObjectModel({ summary: "" });
+
+		await expect(
+			createModelSummarizer(model, entry)({ messages: plainHistory() }),
+		).rejects.toBeDefined();
+
+		expect(model.doGenerateCalls.length).toBeGreaterThan(1);
+		for (const options of model.doGenerateCalls) {
+			expect(options.providerOptions).toEqual({
+				ollama: { options: { num_ctx: entry.contextWindow } },
+			});
+		}
+	});
+
+	it("sends no provider options for a model of another provider", async () => {
+		const model = createObjectModel(SUMMARY);
+
+		await createModelSummarizer(model, MOCK_ENTRY)({ messages: plainHistory() });
+
+		expect(model.doGenerateCalls).toHaveLength(1);
+		expect(model.doGenerateCalls[0]?.providerOptions).toBeUndefined();
+	});
+
 	it("returns the structured summary the model produced", async () => {
-		const summarizer = createModelSummarizer(createObjectModel(SUMMARY));
+		const summarizer = createModelSummarizer(createObjectModel(SUMMARY), MOCK_ENTRY);
 
 		await expect(summarizer({ messages: plainHistory() })).resolves.toEqual(SUMMARY);
 	});
@@ -656,7 +684,7 @@ describe("createModelSummarizer", () => {
 			},
 		});
 
-		const value = await createModelSummarizer(model)({ messages: plainHistory() });
+		const value = await createModelSummarizer(model, MOCK_ENTRY)({ messages: plainHistory() });
 
 		expect(value).toEqual(SUMMARY);
 		expect(index).toBe(2);
@@ -670,7 +698,7 @@ describe("createModelSummarizer", () => {
 			messages,
 			thresholdTokens: 10,
 			keepRecentExchanges: 2,
-			summarizer: createModelSummarizer(model),
+			summarizer: createModelSummarizer(model, MOCK_ENTRY),
 		});
 
 		expect(outcome).toMatchObject({
@@ -697,7 +725,10 @@ describe("createModelSummarizer", () => {
 			},
 		});
 
-		await createModelSummarizer(model)({
+		await createModelSummarizer(
+			model,
+			MOCK_ENTRY,
+		)({
 			messages: [
 				user("find OPS-77"),
 				call("t1", "ticket_search"),
@@ -719,7 +750,10 @@ describe("createModelSummarizer", () => {
 		const model = new MockLanguageModelV4({ doGenerate });
 
 		await expect(
-			createModelSummarizer(model)({ messages: plainHistory(), signal: AbortSignal.abort() }),
+			createModelSummarizer(
+				model,
+				MOCK_ENTRY,
+			)({ messages: plainHistory(), signal: AbortSignal.abort() }),
 		).rejects.toBeDefined();
 		expect(doGenerate).not.toHaveBeenCalled();
 	});

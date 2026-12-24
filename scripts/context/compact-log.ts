@@ -20,11 +20,7 @@ import type {
 	ConversationCompaction,
 	ConversationResult,
 } from "../../packages/ai-core/src/context/index.ts";
-import type {
-	GatewayDeps,
-	LanguageModelV4,
-	OllamaRuntimeOptions,
-} from "../../packages/ai-core/src/models/index.ts";
+import type { GatewayDeps } from "../../packages/ai-core/src/models/index.ts";
 import type { startTracing } from "../../packages/ai-core/src/observability/index.ts";
 import type { RagDatabaseHandle } from "../../packages/ai-core/src/rag/db/index.ts";
 
@@ -183,33 +179,6 @@ function report({ compactions, runs }: ConversationResult): string[] {
 	return lines;
 }
 
-/**
- * Ollama cuts a prompt longer than its default context without saying so. The summarizer takes no
- * request options, so the context length is added to its model here.
- */
-function withRuntimeOptions(
-	model: LanguageModelV4,
-	{ providerOptions }: OllamaRuntimeOptions,
-): LanguageModelV4 {
-	if (!providerOptions) return model;
-	return {
-		specificationVersion: model.specificationVersion,
-		provider: model.provider,
-		modelId: model.modelId,
-		supportedUrls: model.supportedUrls,
-		doGenerate: (options) =>
-			model.doGenerate({
-				...options,
-				providerOptions: { ...options.providerOptions, ...providerOptions },
-			}),
-		doStream: (options) =>
-			model.doStream({
-				...options,
-				providerOptions: { ...options.providerOptions, ...providerOptions },
-			}),
-	};
-}
-
 function readArguments(argv: readonly string[]): Record<string, string | undefined> {
 	try {
 		const { values } = parseArgs({
@@ -295,9 +264,7 @@ async function compact(
 	const log = conversationLogSchema.safeParse(await readJson(args.log));
 	if (!log.success) throw logError(log.error.issues);
 
-	const { createModelGateway, ollamaRuntimeOptions } = await import(
-		"../../packages/ai-core/src/models/index.ts"
-	);
+	const { createModelGateway } = await import("../../packages/ai-core/src/models/index.ts");
 	const { createPgliteDatabase, createPostgresDatabase } = await import(
 		"../../packages/ai-core/src/rag/db/index.ts"
 	);
@@ -340,9 +307,7 @@ async function compact(
 			memory: { scope: memoryScope(log.data.messages), kinds: args.memory },
 			model: agent.model,
 			entry: agent.entry,
-			summarizer: createModelSummarizer(
-				withRuntimeOptions(summarizing.model, ollamaRuntimeOptions(summarizing.entry)),
-			),
+			summarizer: createModelSummarizer(summarizing.model, summarizing.entry),
 			db: database?.db,
 			embedding,
 			ratio,

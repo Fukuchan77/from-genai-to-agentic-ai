@@ -8,6 +8,8 @@ import {
 	validateModelMessages,
 } from "ai";
 import { z } from "zod";
+import { ollamaRuntimeOptions } from "../models/runtime-options";
+import type { ModelEntry } from "../models/types";
 import { wrapExternalContent } from "../safety/external-content";
 import { generateValidated } from "../structured";
 import { estimateMessagesTokens } from "./token-budget";
@@ -408,15 +410,20 @@ function renderTranscript(messages: readonly ModelMessage[]): string {
 /**
  * A summarizer backed by a model. The output is checked against `compactionSummarySchema` and
  * regenerated when it does not fit; if every attempt fails the promise rejects, which
- * `compactMessages` turns into a `failed` outcome.
+ * `compactMessages` turns into a `failed` outcome. `entry` is the model's catalog entry: Ollama
+ * would silently cut a long transcript without the context length taken from it.
  */
-export function createModelSummarizer(model: LanguageModel): CompactionSummarizer {
+export function createModelSummarizer(
+	model: LanguageModel,
+	entry: ModelEntry,
+): CompactionSummarizer {
 	return async ({ messages, signal }) => {
 		const { value } = await generateValidated({
 			model,
 			schema: compactionSummarySchema,
 			system: SUMMARIZER_INSTRUCTIONS,
 			prompt: `次の会話の記録を要約してください。\n\n${renderTranscript(messages)}`,
+			...ollamaRuntimeOptions(entry),
 			...(signal ? { abortSignal: signal } : {}),
 		});
 		return value;
