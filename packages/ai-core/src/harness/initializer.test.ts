@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto";
+import { propagation } from "@opentelemetry/api";
+import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-node";
 import { MockLanguageModelV4 } from "ai/test";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { LoopLimits } from "../agents";
 import { SYSTEM_PROMPT_HEADINGS } from "../context/system-prompt";
 import { PlatformError } from "../errors";
 import { defineScenario, type ScenarioToolCall, type ScenarioTurn } from "../mock/scenario";
 import { createScenarioModel } from "../mock/scenario-model";
+import { withRunSpan } from "../observability/span";
+import { startTracing, type TracingHandle } from "../observability/tracing";
 import { createFakeClock, type FakeClock } from "../ports/clock";
 import type { WorkspaceSession } from "../ports/workspace-sandbox";
 import { createApprovalGate } from "../safety/approval-gate";
@@ -785,5 +789,105 @@ describe("harness prompts", () => {
 		const text = WORKER_PROMPT.render();
 		expect(text).toContain("passes が false の機能を 1 つだけ");
 		expect(text).toContain("markFeaturePassing");
+	});
+});
+
+describe("runInitializer: run spans", () => {
+	let tracing: TracingHandle | undefined;
+
+	afterEach(async () => {
+		await tracing?.shutdown();
+		tracing = undefined;
+		propagation.disable();
+	});
+
+	/** Starts tracing into memory; `finish` stops it and returns every span that was sent. */
+	function trackSpans(): { finish(): Promise<readonly ReadableSpan[]> } {
+		const spans: ReadableSpan[] = [];
+		const exporter: SpanExporter = {
+			export(batch, done) {
+				spans.push(...batch);
+				done({ code: 0 });
+			},
+			shutdown: () => Promise.resolve(),
+		};
+		const started = startTracing(
+			{
+				enabled: true,
+				url: "http://trace.example.test/v1/traces",
+				headers: {},
+				recordContent: false,
+				serviceName: "unit-test-service",
+				secretValues: [],
+			},
+			{ exporter },
+		);
+		tracing = started;
+		return {
+			finish: async () => {
+				await started.shutdown();
+				return spans;
+			},
+		};
+	}
+
+	const runSpans = (spans: readonly ReadableSpan[]) =>
+		spans.filter((span) => span.name === "harness.initializer");
+
+	it("gives the first run and the regeneration a span each, both below the given parent", async () => {
+		const tracked = trackSpans();
+		const model = initializerModel(writes(without("progress.md")), writes(GOOD));
+		const { params } = await fixture(model);
+		const seen: string[] = [];
+
+		await withRunSpan("outer", { runId: "harness-1" }, (traceParent) =>
+			runInitializer({
+				...params,
+				observers: [{ onRunEnd: (summary) => seen.push(summary.stopReason) }],
+				trace: { runId: "harness-1", traceParent },
+			}),
+		);
+
+		const spans = await tracked.finish();
+		const outer = spans.find((span) => span.name === "outer") as ReadableSpan;
+		const runs = runSpans(spans);
+		expect(runs).toHaveLength(2);
+		for (const run of runs) {
+			expect(run.spanContext().traceId).toBe(outer.spanContext().traceId);
+			expect(run.parentSpanContext?.spanId).toBe(outer.spanContext().spanId);
+			expect(run.attributes["langfuse.session.id"]).toBe("harness-1");
+			expect(run.attributes["agent.run.stop_reason"]).toBe("completed");
+			expect(run.attributes["agent.run.steps"]).toBe(2);
+		}
+		expect(outer.attributes).not.toHaveProperty("agent.run.stop_reason");
+		// The caller's own observers are still told.
+		expect(seen).toEqual(["completed", "completed"]);
+	});
+
+	it("records the outcome of a run that a model error ended", async () => {
+		const tracked = trackSpans();
+		const model = new MockLanguageModelV4({
+			doGenerate: async () => {
+				throw new Error("model down");
+			},
+		});
+		const { params } = await fixture(model);
+
+		await expect(
+			runInitializer({ ...params, trace: { runId: "harness-2", traceParent: undefined } }),
+		).rejects.toThrow("model down");
+
+		const runs = runSpans(await tracked.finish());
+		expect(runs).toHaveLength(1);
+		expect(runs[0]?.attributes["agent.run.stop_reason"]).toBe("error");
+	});
+
+	it("opens no span of its own when no trace is given", async () => {
+		const tracked = trackSpans();
+		const { params } = await fixture(initializerModel(writes(GOOD)));
+
+		await runInitializer(params);
+
+		expect(runSpans(await tracked.finish())).toEqual([]);
 	});
 });
