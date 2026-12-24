@@ -8,7 +8,7 @@
 - 実装: 観測者がエラー文なしで状態を設定する。RED: 1 件失敗（`expected { code: +0 } to deeply equal { code: 2 }`）。PROVE: 状態を設定しない → 1 件失敗; 常に設定する → 5 件失敗; 状態にエラー文を入れる → 1 件失敗; エラー文を属性に入れる → 1 件失敗; エラー文をイベントに入れる → 1 件失敗。
 - 再審査: Codex は再び HTTP 525 で使えず、前回と同じ `sdd-reviewer` が修正の差分だけを審査した（`-ship-w12-fix.md`）。APPROVE_WITH_NOTES（LOW 6 件）。このうちテストの弱さ、plan の C17 の記述、この記録の 3 件を直した。**14.4 は別系統のモデルの審査を受けていない**。
 - 検証: 修正後の `mise run gate` が緑（ai-core 6522 件・skipped 4、ほかの件数は変わらない）。
-- 17.10 の前に決めること: Initializer の run をどのスパンに書くか（外側の `withRunSpan` の中で作った観測者は外側に書く。Initializer は最大 2 回 run するので、同じ観測者だと 2 回目が 1 回目を上書きする）。「同じ `runId`」の出どころ（`runHarness` の引数にはない）。
+- 学習者の判断（2026-12-24、17.10）: Initializer の各 run も個別の `withRunSpan` で包む（最大 2 回 run するので、同じ観測者だと 2 回目が 1 回目を上書きする）。トレースのセッション ID は `runHarness` が 1 つ作り、全区間で使う。承認ゲートの `runId` は変えない。run の繰り返しは `runInitializer` の中にあるため、17.10 の境界に `initializer.ts` と `initializer.test.ts` を加えた。
 - フォローアップ（LOW）: `traceParent` の説明が再開だけを述べ、外側の run の中で使う場合に触れていない。
 
 ### 2026-12-24 第 12 波の出荷の判定: **GO**（1 タスク: 14.4）

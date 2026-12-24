@@ -262,7 +262,7 @@ flowchart TD
   - `verifyFeature(session, feature, timeoutMs): Promise<VerifyResult>`、`createProgressLog()`、`writeExport(params: { exportDir: string; fileName: string; bytes: Uint8Array }): Promise<string>`（エクスポート先の直下の 1 ファイルだけを書く）
   - `INITIALIZER_PROMPT`、`WORKER_PROMPT: SystemPromptTemplate`
   - ハーネスのツールは `externalContent` を宣言しない（コンテナ内でハーネス自身のエージェントが作ったファイルと出力は外部コンテンツに含めない。research ADR-2）。したがって Worker の run は taint せず、write のツールは承認なしで動く
-- **Owns**: 機能リストの正本（ホスト）、最初のセッションの前に各検証テストが成功しないことの確認、検証テストの正本（Initializer が作った各 `tests/<id>.test.mjs` の内容と SHA-256 をホストが保持し、退行検証と `markFeaturePassing` の検証の直前に必ず書き戻す）、退行検証（各セッションの開始時と、終了の判定・書き出しの前）、1 セッション 1 機能の強制、コミットと進捗ログ、最大セッション数、エクスポート、トレースの構造（ハーネスの run 全体を `withRunSpan` で包み、各セッションは外側の traceparent と同じ `runId` を渡した `withRunSpan` で包む。セッションの結果の属性が互いに上書きされない）。
+- **Owns**: 機能リストの正本（ホスト）、最初のセッションの前に各検証テストが成功しないことの確認、検証テストの正本（Initializer が作った各 `tests/<id>.test.mjs` の内容と SHA-256 をホストが保持し、退行検証と `markFeaturePassing` の検証の直前に必ず書き戻す）、退行検証（各セッションの開始時と、終了の判定・書き出しの前）、1 セッション 1 機能の強制、コミットと進捗ログ、最大セッション数、エクスポート、トレースの構造（ハーネスの run 全体を `withRunSpan` で包み、Initializer の各 run と Worker の各セッションは、外側の traceparent と同じ ID を渡した `withRunSpan` で包み、観測者はその中で作る。結果の属性が互いに上書きされない。ID は `runHarness` がハーネス全体で 1 つ作り、トレースのセッション ID にだけ使う。承認ゲートの `runId` は、今のまま Initializer と Worker が run ごとに作る）。
 - **Does NOT own**: コンテナの作成と破棄（C13）、停止条件（C5）。
 - **ホストへの書き込み**: エクスポート先の 1 ファイルだけ（2.9）。非対話の承認ゲートの監査はメモリ上の実装（`createMemoryAuditLog`）にだけ記録し、プロセスの終了で消える。`HarnessReport` と進捗ログには自動拒否の件数とツール名だけを載せ、引数は載せない（進捗ログはコミット・エクスポートされるため。原則 7 の例外 (a) の条件を満たさない場所に引数を置かない）。トレースはネットワーク送信でファイルを書かない。
 - **種別**: ワークフロー（`runHarness`）+ 各セッションはエージェント。
