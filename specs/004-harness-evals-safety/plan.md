@@ -86,7 +86,7 @@ flowchart TD
   - `compactMessages(params: { messages: readonly ModelMessage[]; thresholdTokens: number; keepRecentExchanges: number; summarizer: CompactionSummarizer; signal?: AbortSignal }): Promise<CompactionOutcome>`
   - `type CompactionOutcome = { status: "skipped"; messages; tokens } | { status: "compacted"; messages; record: CompactionRecord } | { status: "failed"; messages /* 入力のまま */; reason: CompactionFailureReason }`
   - `CompactionRecord = { beforeTokens: number; afterTokens: number; reductionRatio: number; summarizedMessages: number }`
-  - `createModelSummarizer(model: LanguageModel): CompactionSummarizer`（`generateValidated` で `CompactionSummary = { openIssues: string[]; decisions: string[]; keyValues: { label: string; value: string }[]; summary: string }` を得る）
+  - `createModelSummarizer(model: LanguageModel, entry: ModelEntry): CompactionSummarizer`（Ollama のコンテキスト長 `num_ctx` を `entry` から送る。省くと長い記録が黙って切り詰められるため、`entry` は必須。`generateValidated` で `CompactionSummary = { openIssues: string[]; decisions: string[]; keyValues: { label: string; value: string }[]; summary: string }` を得る）
   - `createCompactionStep(options: { entry: ModelEntry; summarizer: CompactionSummarizer; ratio?: number; onRecord?: (outcome: CompactionOutcome) => void }): PrepareStepFunction`
 - **Owns**: 閾値の計算、分割（`splitMessages`、`groupMessageExchanges`）、要約メッセージの組み立て（`createSummaryMessage`）、組の検査（`validateModelMessages`）、失敗時の原状維持。
 - **分割の規則**: 先頭のシステムメッセージは常にそのまま残す。
@@ -339,6 +339,7 @@ flowchart TD
 - **Responsibility**: 4-1・4-2・4-3 のハンズオンと評価のコマンドを mise タスクとして提供する。
 - **Public interface**: `context:compact`（会話ログの JSON を読み、閾値で Compaction を繰り返して記録を表で出す）、`harness:build`、`harness:run`、`eval:capability`、`eval:review`、`eval:graduate`、`eval:synthesize`、`eval:accept`、`test:mutation:evals`。トレースは各 CLI の起動時に `startTracing` を呼ぶ。
 - **メモリの scope**: `context:compact` は会話ログの内容のハッシュから scope を作り、別の会話ログのメモや記憶を読まない（`local` / `live` では Postgres に残るため）。
+- **起動の検査**: `check:cli-start` が `context:compact` を実プロセスとして `mock` で 2 回起動し、正しい入力で終了コード 0、不正な引数で理由の表示と終了コード 1 を確かめる。`gate` の `test` と `docs:check` の間の段とする。Vitest は `main` を直接呼ぶので、解決フックと `process.exitCode` を検査できず、テストからの子プロセスの起動は `no-dynamic-eval` が拒否するため。
 - **Owns**: 引数の検証と、ai-core / eval-suite の関数の呼び出しだけ。
 - **Does NOT own**: ロジック（すべて ai-core / eval-suite）。
 - **Requirements**: 1.3、2.12、3.9、3.14、3.15
@@ -680,7 +681,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 |------|---------------|----------------|
 | `scripts/context/compact-log.ts` | Create | `context:compact` の CLI |
 | `scripts/harness/run.ts` | Create | `harness:run` の CLI |
-| `mise.toml` | Modify | `context:compact`、`harness:build`、`harness:run`、`eval:*`、`test:mutation:evals`、`check:repo-rules` の規則一覧、`check:client-bundle` の sentinel |
+| `mise.toml` | Modify | `context:compact`、`check:cli-start`（`gate` の段）、`harness:build`、`harness:run`、`eval:*`、`test:mutation:evals`、`check:repo-rules` の規則一覧、`check:client-bundle` の sentinel |
 | `turbo.json` | Modify | 新しい環境変数の受け渡し |
 | `.env.example` | Modify | M4 の環境変数 |
 | `stryker.config.mjs` | Modify | `mutate` に M4 の制御ロジック（承認方針、台帳、taint、写像、Compaction、開示、機能リスト、`markFeaturePassing`、グレーダー、履歴） |

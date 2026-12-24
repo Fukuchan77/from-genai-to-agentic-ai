@@ -122,3 +122,5 @@ forced: false
 Verdict after adjudication: APPROVE_WITH_NOTES.
 
 Later the same day the user decided that notes are kept per conversation log. The scope now comes from a hash of the conversation, and a test runs two logs on one database.
+
+Later the same day the user asked for the two remaining MEDIUM findings to be fixed (the process check and the summarizer's context length). Both are resolved; see `-f-fix.md`.

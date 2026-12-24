@@ -59,7 +59,7 @@
 - 17.6: `markFeaturePassing` の `git add -A` が、未完成のファイルや変えられたテストを履歴に入れる。
 - 16.5: `writeFile` のファイルが root 所有の 0644 になり、コンテナ内のコマンドが上書きできない。
 - 14.5: `routeByDifficulty`（`workflows/model-tier.ts`）にスパンがなく、1 回の実行が 2 つのトレースになる。
-- 22.1: コマンドをプロセスとして起動する自動テストがない（`no-dynamic-eval` が `node:child_process` を禁じる）。要約の `num_ctx` を `createModelSummarizer` でなく CLI が渡している。
+- 22.1（同じ日に直した。`gate` の段 `check:cli-start` と、`createModelSummarizer(model, entry)`）: コマンドをプロセスとして起動する自動テストがない（`no-dynamic-eval` が `node:child_process` を禁じる）。要約の `num_ctx` を `createModelSummarizer` でなく CLI が渡している。
 
 フォローアップ（LOW）: 17.10 は、コミットされた `eol=crlf` で正しい書き出しを退行とみなす。テストの clone の代役が実物より緩く、`runHarness` のコンテナテストがない。ほかは各報告にある。
 

@@ -424,7 +424,7 @@ _Traces:_ REQ-001, REQ-004, C2
   _Depends:_ 10.1, 4.2
   _Requirements:_ 1.1, 1.2, 1.3, 1.6, 1.9, 4.7, 4.8
   _Traces:_ REQ-001, REQ-004, C2
-  _Done when:_ `compactMessages({ messages, thresholdTokens, keepRecentExchanges, summarizer, signal? })` が、閾値以下なら `skipped`、超えたら `splitMessages` でツールのやり取りを分断しない境界で古い側を `CompactionSummary`（`openIssues`、`decisions`、`keyValues`、`summary`）に要約し、`createSummaryMessage` で置き換えて `compacted` と `CompactionRecord`（`beforeTokens`、`afterTokens`、`reductionRatio = 1 - after / before`、`summarizedMessages`）を返す。要約メッセージは未解決事項・決定事項・重要な値を本文に保持し、古い側に外部コンテンツのツール結果が含まれれば本文を `<external-content kind="compaction-summary">` で包む。要約の失敗（例外・中断）と `validateModelMessages` の組の不整合は、入力のメッセージを変えずに `failed` と理由を返す。分割しても古い側が空なら `skipped`。システムプロンプト（`instructions`）は入力のメッセージ配列に含まれず、要約されない。`createModelSummarizer(model)` は `generateValidated` で `CompactionSummary` を得る
+  _Done when:_ `compactMessages({ messages, thresholdTokens, keepRecentExchanges, summarizer, signal? })` が、閾値以下なら `skipped`、超えたら `splitMessages` でツールのやり取りを分断しない境界で古い側を `CompactionSummary`（`openIssues`、`decisions`、`keyValues`、`summary`）に要約し、`createSummaryMessage` で置き換えて `compacted` と `CompactionRecord`（`beforeTokens`、`afterTokens`、`reductionRatio = 1 - after / before`、`summarizedMessages`）を返す。要約メッセージは未解決事項・決定事項・重要な値を本文に保持し、古い側に外部コンテンツのツール結果が含まれれば本文を `<external-content kind="compaction-summary">` で包む。要約の失敗（例外・中断）と `validateModelMessages` の組の不整合は、入力のメッセージを変えずに `failed` と理由を返す。分割しても古い側が空なら `skipped`。システムプロンプト（`instructions`）は入力のメッセージ配列に含まれず、要約されない。`createModelSummarizer(model, entry)` は `generateValidated` で `CompactionSummary` を得る
   _Prove:_ 閾値以下は何もしない → 閾値の比較を外して常に要約する; 組を分断しない → `splitMessages` の代わりに件数の半分で切る（ツール呼び出しと結果が分かれ、検査が落ちる）; 重要な値の保持 → 要約メッセージから `keyValues` を落とす; 未解決事項・決定事項の保持 → `openIssues` を落とす; 記録の削減率 → `reductionRatio` を `after / before` にする; 外部コンテンツの要約を包む → 包みをやめる; 要約の失敗で原状維持 → 失敗時に古い側を捨てたメッセージを返す; 組の不整合で失敗扱い → `validateModelMessages` の呼び出しを外す; 古い側が空なら skipped → 空の要約で `compacted` を返す; モデルの要約器 → `generateValidated` でなく `generateText` の生テキストを使う（スキーマ外の出力が通る）
 - [x] 10.3 (P) Compaction の `prepareStep` と合成
   _Boundary:_ `ai-core/context/compaction-step.ts`, `ai-core/context/compaction-step.test.ts`
@@ -1169,13 +1169,13 @@ _Traces:_ REQ-002, REQ-003, C16
 
 ## 22. CLI と mise タスク
 
-_Boundary:_ `scripts/context/compact-log.ts`, `scripts/context/compact-log.test.ts`, `scripts/harness/run.ts`, `scripts/harness/run.test.ts`, `mise.toml`
+_Boundary:_ `scripts/context/compact-log.ts`, `scripts/context/compact-log.test.ts`, `scripts/harness/run.ts`, `scripts/harness/run.test.ts`, `mise.toml`, `ai-core/context/compaction.ts`, `ai-core/context/compaction.test.ts`
 _Depends:_ 11.6, 14.4, 17.10, 21.7
 _Requirements:_ 1.3, 2.9, 2.12, 2.13, 3.9, 3.14, 3.15
 _Traces:_ REQ-001, REQ-002, REQ-003, C20
 
 - [x] 22.1 (P) `context:compact` の CLI
-  _Boundary:_ `scripts/context/compact-log.ts`, `scripts/context/compact-log.test.ts`
+  _Boundary:_ `scripts/context/compact-log.ts`, `scripts/context/compact-log.test.ts`, `ai-core/context/compaction.ts`, `ai-core/context/compaction.test.ts`, `mise.toml`（`check:cli-start` だけ）
   _Depends:_ 11.6, 14.4
   _Requirements:_ 1.3, 1.7
   _Traces:_ REQ-001, C20
@@ -1199,6 +1199,7 @@ _Traces:_ REQ-001, REQ-002, REQ-003, C20
 ### Implementation Notes
 
 <!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 22.1: 出荷の審査の指摘 2 件を直すため、境界を `compaction.ts` と `mise.toml` に広げた（学習者の承認、2026-12-24）。要約器のコンテキスト長は `createModelSummarizer` が送る。CLI の起動は `gate` の段 `check:cli-start` で検査する。
 - 22.1: メモリの scope は会話ログごとに分ける（学習者の判断、2026-12-24）。会話の内容の SHA-256 から作るので、ファイル名や整形が違っても同じ会話なら前回のメモを読む。会話が 1 文字でも変われば別の scope になる。
 
 ---
