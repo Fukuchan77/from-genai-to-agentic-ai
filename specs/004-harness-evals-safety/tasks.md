@@ -601,7 +601,7 @@ _Traces:_ REQ-004, C11
 
 ## 14. オブザーバビリティ
 
-_Boundary:_ `ai-core/observability/redact.ts`, `ai-core/observability/redact.test.ts`, `ai-core/observability/tracing.ts`, `ai-core/observability/tracing.test.ts`, `ai-core/observability/span.ts`, `ai-core/observability/span.test.ts`, `ai-core/observability/index.ts`, `ai-core/observability/index.test.ts`, `ai-core/workflows/prompt-chaining.ts`, `ai-core/workflows/routing.ts`, `ai-core/workflows/parallelization.ts`, `ai-core/workflows/orchestrator-workers.ts`, `ai-core/workflows/evaluator-optimizer.ts`, `ai-core/helpdesk/helpdesk.ts`
+_Boundary:_ `ai-core/observability/redact.ts`, `ai-core/observability/redact.test.ts`, `ai-core/observability/tracing.ts`, `ai-core/observability/tracing.test.ts`, `ai-core/observability/span.ts`, `ai-core/observability/span.test.ts`, `ai-core/observability/index.ts`, `ai-core/observability/index.test.ts`, `ai-core/workflows/prompt-chaining.ts`, `ai-core/workflows/routing.ts`, `ai-core/workflows/parallelization.ts`, `ai-core/workflows/orchestrator-workers.ts`, `ai-core/workflows/evaluator-optimizer.ts`, `ai-core/workflows/model-tier.ts`, `ai-core/helpdesk/helpdesk.ts`
 _Depends:_ 1.2, 1.3, 2.1, 9.2
 _Requirements:_ 5.1, 5.2, 5.3, 5.4, 5.5, 5.6
 _Traces:_ REQ-005, C17
@@ -635,7 +635,7 @@ _Traces:_ REQ-005, C17
   _Done when:_ `withSpan(name, attributes, fn)` が親スパンを作って `fn` の中の AI SDK のスパンを子にし、プロバイダが未登録なら何もせず `fn` の結果を返し、例外をスパンに記録して投げ直す。`withRunSpan(name, { runId, traceParent? }, fn)` が `langfuse.session.id` に `runId` を入れ、`traceParent` があればその親から続けて同じトレース ID になり、`fn` に自分の traceparent を渡す。`createTracingObserver()` の `onRunEnd` が停止理由、ステップ数、累積トークン、経過時間を現在の run のスパンの属性にする。`observability/index.ts` が `TracingConfig` を再公開し、C17 の公開 API を出す
   _Prove:_ 子にする → `withSpan` が新しいコンテキストを有効にしない（子が別のトレースになる）; 未登録なら素通し → 未登録で例外を投げる; 例外の記録 → 例外を握りつぶして `undefined` を返す; セッション ID → `langfuse.session.id` を付けない; 親からの継続 → `traceParent` を無視する（トレース ID が変わる）; traceparent を渡す → `fn` に `undefined` を渡す; run の属性 → 停止理由を属性にしない; 公開 → `index.ts` から `withRunSpan` を外す（`index.test.ts` が落ちる）
 - [x] 14.5 (P) ワークフローとヘルプデスクの計装
-  _Boundary:_ `ai-core/observability/span.test.ts`, `ai-core/workflows/prompt-chaining.ts`, `ai-core/workflows/routing.ts`, `ai-core/workflows/parallelization.ts`, `ai-core/workflows/orchestrator-workers.ts`, `ai-core/workflows/evaluator-optimizer.ts`, `ai-core/helpdesk/helpdesk.ts`
+  _Boundary:_ `ai-core/observability/span.test.ts`, `ai-core/workflows/prompt-chaining.ts`, `ai-core/workflows/routing.ts`, `ai-core/workflows/parallelization.ts`, `ai-core/workflows/orchestrator-workers.ts`, `ai-core/workflows/evaluator-optimizer.ts`, `ai-core/workflows/model-tier.ts`, `ai-core/helpdesk/helpdesk.ts`
   _Depends:_ 14.4
   _Requirements:_ 5.1
   _Traces:_ REQ-005, C17
@@ -662,7 +662,7 @@ _Traces:_ REQ-005, C17
 - 14.6: `error.message` の属性も落とす（今の SDK は付けない）。`exception.type` は `error.name` なので、名前に自由文を入れたエラーは残る。スパン名、イベント名、リンクの属性は 14.7 で扱う。
 - 14.7: スパン名、イベント名、リンクの属性も除去する。名前の自由文は見分けられずに残るので、呼び出し側が入れない。属性のキー、`traceState`、resource の属性は除去の対象外。
 - 14.4: `withRunSpan` は、呼び出し元がトレース中でも新しいトレースを始める（1 回の run を 1 つのトレースで見せるため）。`traceParent` があればその親から続け、読めない値なら新しいトレースにする。観測者は、作られた時点の run のスパン、なければ終了時の run のスパンに `agent.run.*` の属性を書く。中断は中断した側のコンテキストで届くので、観測者は `withRunSpan` の中で作る。`gen_ai.usage.*` は使わない（収集先が LLM 呼び出しの分と二重に数えるため）。
-- 14.5: ステップのスパンの属性は件数、番号、定義済みの経路名だけ。`workflows/model-tier.ts` は境界の外で、スパンがない。
+- 14.5: ステップのスパンの属性は件数、番号、定義済みの経路名だけ。`workflows/model-tier.ts`（`model-routing`）は出荷後に学習者の指示で境界に加え、分類と回答のスパンを付けた（属性は `difficulty` と `tier` だけ）。
 
 ---
 
@@ -763,7 +763,7 @@ _Traces:_ REQ-002, C13
   _Depends:_ 16.1, 16.2, 16.4
   _Requirements:_ 2.10, 2.12
   _Traces:_ REQ-002, C13
-  _Done when:_ Docker 実装がイメージ名を引数で受け取り（既定値を自分では持たない）、`create` がそのイメージで、ネットワーク `none`、非 root、読み取り専用のルート、`/work` の名前なしボリューム、`HOME=/work/home`、`GIT_CONFIG_NOSYSTEM=1`、CPU・メモリ・PID の上限、`sandbox:clean` の対象のラベルを持つコンテナの仕様を Engine に送り（`workspace.test.ts` が疑似 Engine で仕様を検査する）、`exec` が `timeoutMs` を超えたら実行を止めて `timedOut: true` を返し、`exportFile` が `getArchive` で 1 ファイルを返し、`close` と `signal` の中断がコンテナを破棄する。`workspace.container.test.ts`（`mise run test:container`）が実機で `git init`・`git commit`・`node --test`・`git bundle create` の往復と、外部への通信ができないことを確かめ、Docker かハーネス用イメージがなければ理由（`mise run harness:build` の案内）付きでスキップする
+  _Done when:_ Docker 実装がイメージ名を引数で受け取り（既定値を自分では持たない）、`create` がそのイメージで、ネットワーク `none`、非 root、読み取り専用のルート、`/work` の名前なしボリューム、`HOME=/work/.home`、`GIT_CONFIG_NOSYSTEM=1`、CPU・メモリ・PID の上限、`sandbox:clean` の対象のラベルを持つコンテナの仕様を Engine に送り（`workspace.test.ts` が疑似 Engine で仕様を検査する）、`exec` が `timeoutMs` を超えたら実行を止めて `timedOut: true` を返し、`exportFile` が `getArchive` で 1 ファイルを返し、`close` と `signal` の中断がコンテナを破棄する。`workspace.container.test.ts`（`mise run test:container`）が実機で `git init`・`git commit`・`node --test`・`git bundle create` の往復と、外部への通信ができないことを確かめ、Docker かハーネス用イメージがなければ理由（`mise run harness:build` の案内）付きでスキップする
   _Prove:_ イメージ名の受け渡し → 引数を無視して `agentic-ai-harness:local` に固定する; ネットワーク `none` → `NetworkMode` を既定にする; 非 root → `User` を外す; 読み取り専用のルート → `ReadonlyRootfs` を外す; `HOME` → `HOME` を渡さない（実機で `git commit` が失敗する）; リソース上限 → `PidsLimit` を外す; ラベル → ラベルを付けない; タイムアウト → `timeoutMs` を無視する（長いコマンドが返らない）; 1 ファイルの取り出し → `exportFile` がディレクトリの tar を返す; 中断で破棄 → `signal` の中断でコンテナを残す; イメージなしでスキップ → イメージの有無を見ずに走らせる（イメージのない環境で失敗する）
 - [x] 16.6 (P) 実行環境の可否の判定と `sandbox` の公開 API
   _Boundary:_ `ai-core/sandbox/select-workspace.ts`, `ai-core/sandbox/select-workspace.test.ts`, `ai-core/sandbox/index.ts`, `ai-core/sandbox/index.test.ts`
@@ -787,6 +787,7 @@ _Traces:_ REQ-002, C13
 - 16.2: 出力が上限を超えると、`execStart` はコマンドの終了前に返り、印は警告文だけである。16.5 で、終わりまで待つか、型で区別できるようにするかを決める。
 - 16.3: 台本は `verify`（機能ごとの結果の列、または関数）、`bundle`、`commands`。「最初は失敗し、直すと成功する」「3 回目に退行する」は結果の列で書ける。`commands` の `writeFile` は履歴に残らないので、17.8 の改ざん検出に使える。作業ルートは `/work`。
 - 16.7: E2B の作成時の指定は `allowInternetAccess: false` に固定し、選択肢を型からも外した。SDK が指定の名前を変えるとコンパイルが失敗する。E2B の中では `pip install` も使えない。
+- 16.5: 出荷後の修正で、`HOME` を `/work/.home` に変えた（プロジェクトの `home/` と区別してコミットから外すため）。`writeFile` のファイルはコマンドの実行ユーザーの所有になる。
 
 ---
 

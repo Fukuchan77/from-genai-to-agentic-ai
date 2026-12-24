@@ -100,3 +100,5 @@ forced: false
 | LOW (4) | follow-ups | Not reproduced one by one. |
 
 Verdict after adjudication: APPROVE_WITH_NOTES.
+
+Later the same day the user asked for the MEDIUM finding to be fixed; see `-e-fix.md`.

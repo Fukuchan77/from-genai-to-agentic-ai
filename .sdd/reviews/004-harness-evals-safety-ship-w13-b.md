@@ -150,3 +150,5 @@ forced: false
 | LOW (6) | follow-ups | A model or workspace error discarding finished sessions needs the user's decision. |
 
 Verdict after adjudication: the two HIGH findings are fixed; see `-b-fix.md` and `-b-fix-r2.md`.
+
+Later the same day the user asked for the remaining MEDIUM findings to be fixed; see `-b-fix-r3.md`, `-b-fix-r4.md` and, for the file owner, `-e-fix.md`.

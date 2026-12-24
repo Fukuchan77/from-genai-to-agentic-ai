@@ -111,3 +111,5 @@ forced: false
 | LOW: a second container that cannot be created loses the work | needs the user's decision | Matches the plan sentence. |
 
 Verdict after adjudication: APPROVE_WITH_NOTES.
+
+Later the same day the user asked for the MEDIUM finding to be fixed; see `-b-fix-r3.md`.

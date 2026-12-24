@@ -246,7 +246,7 @@ flowchart TD
   - Engine に `execCreate`、`execStart`、`execInspect`、`getArchive` を追加。`tar.ts` に単一ファイルの読み出しを追加。
   - `createFakeWorkspaceSandbox(script: FakeWorkspaceScript): FakeWorkspaceProvider`（コードを実行しない。メモリ上のファイル、`git` の疑似応答、検証コマンドへの台本どおりの結果、実行履歴の記録）
   - `selectWorkspaceSandbox(probe: { reachable: boolean; imagePresent: boolean }): { kind: "docker" } | { kind: "disabled"; reason: string; guidance: string }`
-- **Owns**: コンテナの仕様（ネットワーク `none`、非 root、読み取り専用のルート、`/work` の名前なしボリューム、`HOME=/work/home`、リソース上限）、ラベル（`sandbox:clean` の対象）。
+- **Owns**: コンテナの仕様（ネットワーク `none`、非 root、読み取り専用のルート、`/work` の名前なしボリューム、`HOME=/work/.home`、リソース上限）、ラベル（`sandbox:clean` の対象）。
 - **Does NOT own**: ハーネスの手順（C14）、Python のサンドボックス（既存の `SandboxSession` は変えない）。
 - **種別**: ポートと実装。
 - **Requirements**: 2.10、2.13、2.14
@@ -589,7 +589,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | `ai-core/ports/workspace-sandbox.ts` | Create | `WorkspaceSandboxProvider` / `WorkspaceSession` のポート |
 | `ai-core/ports/index.ts` | Modify | ポートの公開 |
 | `ai-core/sandbox/docker/engine.ts`、`engine.test.ts` | Modify | `execCreate` / `execStart` / `execInspect` / `getArchive` |
-| `ai-core/sandbox/docker/tar.ts`、`tar.test.ts` | Modify | 単一ファイルの tar の読み出し |
+| `ai-core/sandbox/docker/tar.ts`、`tar.test.ts` | Modify | 単一ファイルの tar の読み出し。書き込みの所有者の指定（ワークスペースの `writeFile` はコマンドの実行ユーザーの所有にする。既定は root で、1 回限りのサンドボックスは変えない） |
 | `ai-core/sandbox/docker/workspace.ts`、`workspace.test.ts`、`workspace.container.test.ts` | Create | 長寿命コンテナの作業環境（仕様、実行、入出力、破棄） |
 | `ai-core/sandbox/fake-workspace.ts`、`fake-workspace.test.ts` | Create | コードを実行しない疑似作業環境 |
 | `ai-core/sandbox/select-workspace.ts`、`select-workspace.test.ts` | Create | 実行環境の可否と案内 |
@@ -624,7 +624,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | `ai-core/observability/redact.ts`、`redact.test.ts` | Create | 秘密情報と（設定により）本文の属性を除くスパンプロセッサ。エージェント以外の呼び出し（`generateValidated`）のスパンでも本文が落ちることをテストする |
 | `ai-core/observability/span.ts`、`span.test.ts` | Create | `withSpan`（親スパン） |
 | `ai-core/observability/index.ts` | Create | `@platform/ai-core/observability` の公開 API |
-| `ai-core/workflows/prompt-chaining.ts`、`routing.ts`、`parallelization.ts`、`orchestrator-workers.ts`、`evaluator-optimizer.ts` | Modify | 各ステップを `withSpan` で包む |
+| `ai-core/workflows/prompt-chaining.ts`、`routing.ts`、`parallelization.ts`、`orchestrator-workers.ts`、`evaluator-optimizer.ts`、`model-tier.ts` | Modify | 各ステップを `withSpan` で包む |
 | `ai-core/helpdesk/helpdesk.ts` | Modify | 計画・実行・回答の各段を `withSpan` で包む |
 | `packages/ai-core/package.json` | Modify | `exports` に `context` / `safety` / `harness` / `evals` / `observability`、依存に OpenTelemetry と `@ai-sdk/otel` |
 
@@ -736,7 +736,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 
 - Docker に届かない、またはイメージがない → 起動せず、`mise run harness:build` と Docker の起動を案内して `sandbox-unavailable` で終わる（2.13）
 - Initializer の機能リストがスキーマに合わない、検証スクリプトがない → 1 回だけ再生成を求め、なお失敗なら `initializer-failed`（2.1）
-- 最後のセッションが合格済みの機能を壊す、または実装がコミットに入っていない（失敗した機能のコミット、`.gitignore`）→ 終了を決める前に、書き出す git bundle を作ってホストに読み取り、検証のたびに新しく作る 2 つ目のコンテナに clone して `passes` が `true` の全機能を再検証し（作業用のコンテナにだけあるファイルに頼る実装を合格にしないため）、失敗した機能と検証テストが正本と違う機能を `false` に戻して退行として記録し、理由を進捗ログの次の候補に書く。2 つ目のコンテナの作成、clone、照合ができなければ、合否とせずにエラーで終わる。制約: 1 回の確認の中では全機能が 1 つの clone を共有するので、別の機能のテストが作ったファイルに頼る機能は見つけられない。セッションが残っていれば続け、なければ戻した後の件数で `max-sessions` を返す。書き出すのは検証した bundle そのもの（2.2、2.8、2.12）
+- 最後のセッションが合格済みの機能を壊す、または実装がコミットに入っていない（失敗した機能のコミット、`.gitignore`）→ 終了を決める前に、書き出す git bundle を作ってホストに読み取り、検証のたびに新しく作る 2 つ目のコンテナに、生成コードを動かす前に合格済みの機能の数だけ clone して、機能ごとに別の clone で `passes` が `true` の全機能を再検証し（作業用のコンテナにだけあるファイルに頼る実装を合格にしないため）、失敗した機能と検証テストが正本と違う機能を `false` に戻して退行として記録し、理由を進捗ログの次の候補に書く。2 つ目のコンテナの作成、clone、照合ができなければ、合否とせずにエラーで終わる。制約: コンテナは 1 回の確認で 1 つなので、テストが自分の clone の外（`HOME`、`/tmp`、隣の clone）に残したものや、残したプロセスに頼る機能は見つけられない。clone は機能ごとに bundle の最大 2 倍ほどの容量を使う。セッションが残っていれば続け、なければ戻した後の件数で `max-sessions` を返す。書き出すのは検証した bundle そのもの（2.2、2.8、2.12）
 - 書き出しの前のコミットが失敗する、または Worker が変えた git の設定でコミットの中身が変わる → グローバル設定、属性、残ったインデックスとロックを使わずにコミットし、生成コードを動かす前の clone の機能リスト、進捗ログ、検証テストを SHA-256 でホストの正本と比べて、違うファイルを `HarnessReport.unrecorded` に載せる（2.6、2.12）
 - 検証テストが機能の実装前に成功する（中身のないテスト、Initializer による先回りの実装）→ 受け入れる前にコンテナ内で各テストを 1 回実行して見つけ、成果物の不備として同じ 1 回の再生成の対象にする（2.1、2.3）。制約: 自分の結果を細工するテスト（最初は失敗し、残した状態で次に成功するもの）と、import の失敗だけで落ちる assert のないテストは見つけられない
 - Initializer の機能リストに `passes: true` が含まれる → ハーネスが `false` に書き換える（2.1）
@@ -745,8 +745,9 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 - `markFeaturePassing` に `passes: false` 以外の機能、存在しない ID、2 件目の機能 → ツール結果でエラーを返す（2.2 の 1 機能だけ）
 - Worker が `runCommand` で検証テストを書き換えた → 検証の直前に正本を書き戻すため、書き換えは合否に影響しない。差分を検出したら進捗ログに改ざんとして記録する（2.3）
 - Worker が `writeFile` で `feature_list.json`、`tests/`、`.git/` を書こうとした → 拒否をツール結果で返す（2.6）。シェル経由の改変はセッション後の正本との比較で検出して戻し、進捗ログに記録
+- 機能の合格のコミットの前に、全機能の検証テストを正本に戻し、違っていたものを改ざんとして記録する。コマンドの `HOME`（`/work/.home`。プロジェクトの `home/` と重ならない名前にする）は入れない。Worker が残したほかのファイルは、未完成のものも区別できないので入る（2.5、2.6）
 - コミットの失敗（変更なしを含む）→ 進捗ログに記録し、`passes` の更新は保つ（検証の結果が根拠のため）
-- エクスポート先が相対パス、存在しない、リポジトリの中、シンボリックリンク → 起動前に拒否（2.9）。書き出しはエクスポート先の直下の 1 ファイルだけ（2.12）
+- エクスポート先が相対パス、存在しない、リポジトリの中、シンボリックリンク、書き込めない → 起動前に拒否（2.9）。書き出しはエクスポート先の直下の 1 ファイルだけ（2.12）
 - 学習者の停止（Ctrl-C）→ 実行中の LLM 呼び出しとコンテナの実行へ中断を伝え、コンテナを破棄して `aborted`。エクスポートは行わない
 
 ### 評価
