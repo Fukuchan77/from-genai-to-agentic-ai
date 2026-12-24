@@ -114,6 +114,7 @@ run = [
   "mise run check:repo-rules",
   "mise run typecheck",
   "mise run test",
+  "mise run check:cli-start",
   "mise run docs:check",
 ]
 
@@ -226,6 +227,40 @@ run = "mise run dev"
 [tasks."docs:check"]
 description = "Validate curriculum module documentation"
 run = "node scripts/check-docs.mjs"
+
+# The Vitest tests call a command's `main`, so they cannot see its start-up code: the resolve hook,
+# the exit code, and whether Node itself can load the package sources. A crash also exits with 1, so
+# the refused run must print its reason (on stderr) too. The runs get a clean environment: a model
+# or recording chosen in the shell for `local` would be refused in `mock`.
+[tasks."check:cli-start"]
+description = "Start the context:compact command as a real process in mock mode and check its exit codes"
+run = '''
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT HUP INT TERM
+printf '%s' '{"messages":[{"role":"user","content":"hello"},{"role":"assistant","content":"hi"}]}' > "$work_dir/log.json"
+
+compact_log() {
+  status=0
+  env -i PATH="$PATH" HOME="$HOME" AI_RUN_MODE=mock TRACE_ENABLED=false \
+    node scripts/context/compact-log.ts --log "$work_dir/log.json" --memory short-term "$@" \
+    > "$work_dir/stdout" 2> "$work_dir/stderr" || status=$?
+}
+
+compact_log
+if [ "$status" -ne 0 ] || ! grep -q 'mock:general-v1' "$work_dir/stdout"; then
+  cat "$work_dir/stdout" "$work_dir/stderr"
+  echo "check:cli-start: context:compact must accept a valid log with exit code 0 (got $status)" >&2
+  exit 1
+fi
+
+compact_log --ratio 5
+if [ "$status" -ne 1 ] || ! grep -q -e '--ratio は' "$work_dir/stderr"; then
+  cat "$work_dir/stdout" "$work_dir/stderr"
+  echo "check:cli-start: context:compact must refuse --ratio 5 with its reason and exit code 1 (got $status)" >&2
+  exit 1
+fi
+echo "check:cli-start: 2 runs of context:compact passed"
+'''
 
 [tasks."check:model-ids"]
 description = "Validate model ID centralization rules"

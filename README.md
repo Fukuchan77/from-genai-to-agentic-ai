@@ -70,7 +70,7 @@ mise run gate
 
 `.env.example`には変数名だけを収録しています。APIキーなしでも品質ゲートを`mock`モードで
 実行できます。`mise run gate`は、Biomeのlint・format、モデルID検査、リポジトリ規則、型検査、
-単体テスト（`mock`モード）、`docs:check`（モジュール解説の検査）を順に実行します。Postgresが必要な
+単体テスト（`mock`モード）、`check:cli-start`（`context:compact`の起動検査）、`docs:check`（モジュール解説の検査）を順に実行します。Postgresが必要な
 `test:db`やOllamaが必要な`test:local`、E2Eの`test:e2e`は`gate`に含まれません。
 
 `mise run setup`はpre-commitフック（`.githooks/pre-commit`）を有効にします。フックは

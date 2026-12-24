@@ -31,6 +31,7 @@
 | `check:repo-rules` | リポジトリの規則（11 規則。例: `frozen-lockfile`、`ai-core-no-ui-deps`、`tool-risk-declared`） | 規則ごとに検査 |
 | `typecheck` | `turbo run typecheck` に続けて、tsconfig ごとの走査ファイル数を数える | tsconfig が 0 ファイルなら失敗（`scripts/gate/count-tsc.mjs`） |
 | `test` | `mock` モードで全ワークスペースの Vitest を1回ずつ実行 | 実行件数が 0 なら失敗（`gate-reporter`） |
+| `check:cli-start` | CLI（`context:compact`）を実プロセスとして `mock` モードで起動し、正しい入力で終了コード 0、不正な引数で理由の表示と終了コード 1 になるか | 起動は 2 回で固定。どちらかが動かなければ失敗 |
 | `docs:check` | 解説（`docs/modules/`）の必須の節・トピック・手順の表記と、チェックリストが参照するテストの実在（修飾子付きの宣言 `.skip` / `.only` / `.todo` / `.fails` と、`PATTERN.test("…")` のようなメソッド呼び出しは参照先にならない。コメントアウトしたテストや `describe.skip` の中の `it` は検出できないため、レビューで確かめる） | 解説が 0 件、または参照が 0 件なら失敗 |
 
 E2E（`mise run test:e2e`）、クライアントバンドル検査（`mise run check:client-bundle`）、ミューテーションテスト（`mise run test:mutation`）も `gate` の外にあり、CI の別ジョブで実行します。`gate` に Docker は要りません。Docker が要るテストは `*.pg.test.ts` に分け、`mise run test:db` でだけ実行します。

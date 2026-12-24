@@ -121,7 +121,7 @@
 - **Gate command**: `mise run gate`。`lint`（Biome の非空走査を含む）→ `check:model-ids` →
   `check:repo-rules`（13規則。M2 で `workflow-no-agent-loop` と `no-sql-raw`、M3 で `mcp-import-scope`（`@ai-sdk/mcp` は `src/mcp/` の外で import しない）と
   `sandbox-import-scope`（`@e2b/code-interpreter` は `sandbox/e2b.ts`、Docker の socket は `sandbox/docker/` の外で使わない）を追加）→ `typecheck`（tsc の対象ファイル数を検査）→ `test`（`mock`）→
-  `docs:check`。Docker・API キー・ネットワーク不要。後続 milestone で規則や段を足すときも「0 件なら失敗」を保つ。
+  `check:cli-start`（CLI を実プロセスで起動し、終了コードを検査）→ `docs:check`。Docker・API キー・ネットワーク不要。後続 milestone で規則や段を足すときも「0 件なら失敗」を保つ。
 - **CI**: `gate`、`secret-scan`、`audit`、`mutation`、`client-bundle`、`e2e`（3エンジン）の各ジョブを
   `ci-status` が集約する。E2E は `mise run test:e2e`、SSE fixture は Route Handler から
   `mise run e2e:fixtures` で生成する。
