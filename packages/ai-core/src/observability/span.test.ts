@@ -8,12 +8,21 @@ import {
 } from "@opentelemetry/api";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-node";
 import { generateText } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildToolSet } from "../aci/tool-set";
 import { type AgentRunSummary, createGuardedAgent } from "../agents/guarded-agent";
+import { DEFAULT_HELPDESK } from "../config";
 import { defineSystemPrompt } from "../context/system-prompt";
+import { type RunHelpdeskParams, runHelpdesk } from "../helpdesk/helpdesk";
+import type { TicketStore } from "../helpdesk/ticket-store";
 import { createFakeClock } from "../ports/clock";
-import { createTextStreamModel } from "../testing/mock-models";
+import { createObjectModel, createTextStreamModel } from "../testing/mock-models";
+import { evaluateAndOptimize } from "../workflows/evaluator-optimizer";
+import { orchestrate } from "../workflows/orchestrator-workers";
+import { parallelSections, parallelVote } from "../workflows/parallelization";
+import { runPromptChain } from "../workflows/prompt-chaining";
+import { route } from "../workflows/routing";
 import { createTracingObserver, withRunSpan, withSpan } from "./span";
 import { startTracing, type TracingHandle } from "./tracing";
 
@@ -398,5 +407,556 @@ describe("createTracingObserver", () => {
 			"agent.run.tokens.output": summary.totalTokens.output,
 		});
 		expectChildOf(spanNamed(spans, "invoke_agent mock-model-id"), run);
+	});
+});
+
+type Tree = readonly [name: string, attributes: object, children: readonly Tree[]];
+
+/**
+ * The workflow's own spans (and the test's stand-ins for model calls) as a tree; the AI SDK's spans
+ * are left out. Siblings are in the order they ended, and parallel ones in the order of their index.
+ * Start times are not used: each span reads them from the wall clock, so they can be 1 ms off.
+ */
+function treeOf(spans: readonly ReadableSpan[]): Tree[] {
+	const own = spans.filter((span) => /^(workflow|helpdesk|call)\./.test(span.name));
+	const index = (span: ReadableSpan) => Number(span.attributes["workflow.step.index"] ?? 0);
+	const under = (parent: string | undefined): Tree[] =>
+		own
+			.filter((span) => span.parentSpanContext?.spanId === parent)
+			.sort((a, b) => (a.name === b.name ? index(a) - index(b) : 0))
+			.map((span) => [span.name, span.attributes, under(span.spanContext().spanId)]);
+	return under(undefined);
+}
+
+function expectOneTrace(spans: readonly ReadableSpan[]): void {
+	expect(new Set(spans.map((span) => span.spanContext().traceId)).size).toBe(1);
+}
+
+/** Stands for a model or tool call: it is a child of a step only while the step's span is active. */
+function call(label: string): Promise<string> {
+	return withSpan(`call.${label}`, {}, async () => label);
+}
+
+const leaf = (label: string): Tree => [`call.${label}`, {}, []];
+const step = (name: string, index: number, ...children: Tree[]): Tree => [
+	name,
+	{ "workflow.step.index": index },
+	children,
+];
+
+describe("traced workflows", () => {
+	it("puts every step of a prompt chain under one span, without the names the caller chose", async () => {
+		const tracked = trackSpans();
+
+		const result = await runPromptChain({
+			input: "topic",
+			steps: [
+				{ name: "written by a user: outline", run: () => call("outline") },
+				{ name: "written by a user: body", run: () => call("body") },
+			],
+		});
+		const spans = await tracked.finish();
+
+		expect(result).toMatchObject({ status: "completed", output: "body" });
+		expectOneTrace(spans);
+		expect(treeOf(spans)).toEqual([
+			[
+				"workflow.prompt_chaining",
+				{ "workflow.steps": 2 },
+				[
+					step("workflow.prompt_chaining.step", 1, leaf("outline")),
+					step("workflow.prompt_chaining.step", 2, leaf("body")),
+				],
+			],
+		]);
+	});
+
+	it("ends the spans of a chain whose step fails and throws the same error", async () => {
+		const tracked = trackSpans();
+		const failure = new Error("step broke");
+
+		await expect(
+			runPromptChain({
+				input: 1,
+				steps: [{ name: "only", run: () => Promise.reject(failure) }],
+			}),
+		).rejects.toBe(failure);
+		const spans = await tracked.finish();
+
+		expect(spans.map((span) => [span.name, span.status.code])).toEqual([
+			["workflow.prompt_chaining.step", SpanStatusCode.ERROR],
+			["workflow.prompt_chaining", SpanStatusCode.ERROR],
+		]);
+	});
+
+	it("starts no further step span after an abort and throws the abort reason", async () => {
+		const tracked = trackSpans();
+		const controller = new AbortController();
+		const reason = new Error("stopped by the learner");
+
+		await expect(
+			runPromptChain({
+				input: 1,
+				signal: controller.signal,
+				steps: [
+					{ name: "first", run: async () => controller.abort(reason) },
+					{ name: "second", run: () => call("second") },
+				],
+			}),
+		).rejects.toBe(reason);
+		const spans = await tracked.finish();
+
+		expect(spans.map((span) => span.name)).toEqual([
+			"workflow.prompt_chaining.step",
+			"workflow.prompt_chaining",
+		]);
+	});
+
+	it("joins the trace of a traced caller", async () => {
+		const tracked = trackSpans();
+
+		await withSpan("request", {}, () =>
+			runPromptChain({ input: 1, steps: [{ name: "only", run: () => call("only") }] }),
+		);
+		const spans = await tracked.finish();
+
+		expectChildOf(spanNamed(spans, "workflow.prompt_chaining"), spanNamed(spans, "request"));
+		expectOneTrace(spans);
+	});
+
+	it.each([
+		{ category: "billing", handled: "billing", attributes: { "workflow.route": "billing" } },
+		{ category: "typed by a user", handled: "fallback", attributes: {} },
+	])(
+		"records the route of $handled only when the category is a predefined one",
+		async ({ category, handled, attributes }) => {
+			const tracked = trackSpans();
+
+			await route({
+				input: "question",
+				categories: ["billing"],
+				classify: async () => {
+					await call("classify");
+					return { category, reason: "why" };
+				},
+				handlers: { billing: () => call("billing") },
+				fallback: () => call("fallback"),
+			});
+			const spans = await tracked.finish();
+
+			expectOneTrace(spans);
+			expect(treeOf(spans)).toEqual([
+				[
+					"workflow.routing",
+					{},
+					[
+						["workflow.routing.classify", {}, [leaf("classify")]],
+						[
+							"workflow.routing.handle",
+							{ "workflow.route.matched": handled !== "fallback", ...attributes },
+							[leaf(handled)],
+						],
+					],
+				],
+			]);
+		},
+	);
+
+	it("puts parallel sections under the same span, numbered and unnamed", async () => {
+		const tracked = trackSpans();
+
+		const outputs = await parallelSections({
+			sections: [{ name: "typed by a user: a" }, { name: "typed by a user: b" }],
+			run: (section) => call(section.name.slice(-1)),
+		});
+		const spans = await tracked.finish();
+
+		expect(outputs).toEqual(["a", "b"]);
+		expectOneTrace(spans);
+		expect(treeOf(spans)).toEqual([
+			[
+				"workflow.sectioning",
+				{ "workflow.steps": 2 },
+				[
+					step("workflow.sectioning.section", 1, leaf("a")),
+					step("workflow.sectioning.section", 2, leaf("b")),
+				],
+			],
+		]);
+	});
+
+	it("puts every vote under the voting span", async () => {
+		const tracked = trackSpans();
+
+		await parallelVote({
+			task: "task",
+			votes: 2,
+			run: (_task, index) => call(`vote${index}`),
+			normalize: () => "same",
+		});
+		const spans = await tracked.finish();
+
+		expectOneTrace(spans);
+		expect(treeOf(spans)).toEqual([
+			[
+				"workflow.voting",
+				{ "workflow.steps": 2 },
+				[
+					step("workflow.voting.vote", 1, leaf("vote1")),
+					step("workflow.voting.vote", 2, leaf("vote2")),
+				],
+			],
+		]);
+	});
+
+	it("traces the plan, each worker and the synthesis, without the titles the model wrote", async () => {
+		const tracked = trackSpans();
+		const planner = createObjectModel({
+			subtasks: [
+				{ title: "title written by the model", instruction: "first" },
+				{ title: "another title of the model", instruction: "second" },
+			],
+		});
+
+		const result = await orchestrate({
+			task: "task",
+			planner: { model: planner },
+			worker: async (subtask) => {
+				await call(subtask.instruction);
+				if (subtask.instruction === "second") throw new Error("worker broke");
+				return subtask.instruction;
+			},
+			synthesize: () => call("synthesize"),
+		});
+		const spans = await tracked.finish();
+
+		expect(result.results.map((entry) => entry.status)).toEqual(["completed", "failed"]);
+		expectOneTrace(spans);
+		expect(treeOf(spans)).toEqual([
+			[
+				"workflow.orchestrator_workers",
+				{},
+				[
+					["workflow.orchestrator_workers.plan", {}, []],
+					step("workflow.orchestrator_workers.worker", 1, leaf("first")),
+					step("workflow.orchestrator_workers.worker", 2, leaf("second")),
+					["workflow.orchestrator_workers.synthesize", {}, [leaf("synthesize")]],
+				],
+			],
+		]);
+		expectChildOf(
+			spanNamed(spans, "invoke_agent mock-model-id"),
+			spanNamed(spans, "workflow.orchestrator_workers.plan"),
+		);
+		const statuses = spans
+			.filter((span) => span.name === "workflow.orchestrator_workers.worker")
+			.map((span) => span.status.code);
+		expect(statuses.sort()).toEqual([SpanStatusCode.UNSET, SpanStatusCode.ERROR]);
+	});
+
+	it("calls the fallback of a route as a method of the parameters", async () => {
+		const params = {
+			input: "question",
+			categories: ["billing"],
+			classify: async () => ({ category: "other", reason: "why" }),
+			handlers: { billing: async () => "billing" },
+			fallback() {
+				return Promise.resolve(this.input);
+			},
+		};
+
+		await expect(route(params)).resolves.toMatchObject({ output: "question" });
+	});
+
+	it("records a worker that throws before it returns a promise as failed", async () => {
+		const tracked = trackSpans();
+
+		const result = await orchestrate({
+			task: "task",
+			planner: {
+				model: createObjectModel({
+					subtasks: [
+						{ title: "a", instruction: "throws" },
+						{ title: "b", instruction: "works" },
+					],
+				}),
+			},
+			worker: (subtask) => {
+				if (subtask.instruction === "throws") throw new Error("early");
+				return Promise.resolve("done");
+			},
+			synthesize: async () => "synthesis",
+		});
+		await tracked.finish();
+
+		expect(result.results.map((entry) => entry.status)).toEqual(["failed", "completed"]);
+	});
+
+	it("traces the generation and the evaluation of every round", async () => {
+		const tracked = trackSpans();
+
+		const result = await evaluateAndOptimize({
+			task: "task",
+			maxIterations: 2,
+			generate: ({ iteration }) => call(`draft${iteration}`),
+			evaluators: [
+				{
+					name: "typed by a user",
+					evaluate: async (output) => {
+						await call(`score-${output}`);
+						return { score: output === "draft1" ? 10 : 90, feedback: "feedback" };
+					},
+				},
+			],
+		});
+		const spans = await tracked.finish();
+
+		expect(result).toMatchObject({ passed: true, iterations: 2 });
+		expectOneTrace(spans);
+		const round = (iteration: number): Tree[] => [
+			[
+				"workflow.evaluator_optimizer.generate",
+				{ "workflow.iteration": iteration },
+				[leaf(`draft${iteration}`)],
+			],
+			[
+				"workflow.evaluator_optimizer.evaluate",
+				{ "workflow.iteration": iteration },
+				[
+					[
+						"workflow.sectioning",
+						{ "workflow.steps": 1 },
+						[step("workflow.sectioning.section", 1, leaf(`score-draft${iteration}`))],
+					],
+				],
+			],
+		];
+		expect(treeOf(spans)).toEqual([
+			["workflow.evaluator_optimizer", {}, [...round(1), ...round(2)]],
+		]);
+	});
+});
+
+/** A store that keeps nothing: the run only needs the ticket id and the revision number. */
+const DISCARDING_STORE = {
+	create: async () => ({ id: "T-0001" }),
+	setStatus: async () => ({ id: "T-0001" }),
+	recordRevision: async () => 1,
+} as unknown as TicketStore;
+
+const PLAN = {
+	tasks: [
+		{ id: "task-id-written-by-the-model", description: "first", dependsOn: [] },
+		{ id: "another-model-id", description: "second", dependsOn: ["task-id-written-by-the-model"] },
+	],
+};
+
+/** Answers each call of a help-desk run in order. */
+function queuedModel(texts: readonly unknown[]): MockLanguageModelV4 {
+	let next = 0;
+	return new MockLanguageModelV4({
+		doGenerate: async () => {
+			const value = texts[next];
+			next += 1;
+			return {
+				content: [
+					{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) },
+				],
+				finishReason: { unified: "stop", raw: undefined },
+				usage: {
+					inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+					outputTokens: { total: 1, text: 1, reasoning: 0 },
+				},
+				warnings: [],
+			};
+		},
+	});
+}
+
+function helpdeskParams(
+	model: MockLanguageModelV4,
+	overrides: Partial<RunHelpdeskParams> = {},
+): RunHelpdeskParams {
+	return {
+		inquiry: "typed by a user",
+		model,
+		store: DISCARDING_STORE,
+		knowledge: {
+			documentTitles: [],
+			// A hit without a tool call would not count as a source, so the model searches.
+			search: async () => [
+				{
+					chunk: {
+						id: "doc#1",
+						documentId: "doc",
+						documentTitle: "title",
+						headingPath: [],
+						page: null,
+						body: "body",
+					},
+				},
+			],
+		},
+		limits: {
+			maxSteps: 3,
+			maxTotalTokens: 1_000,
+			maxDurationMs: 60_000,
+			toolTimeoutMs: 1_000,
+		},
+		clock: createFakeClock(),
+		signal: new AbortController().signal,
+		...overrides,
+	};
+}
+
+/** One tool call and then a summary, so that the task finds a source. */
+function searchingModel(texts: readonly unknown[]): MockLanguageModelV4 {
+	const answers = queuedModel(texts);
+	return new MockLanguageModelV4({
+		doGenerate: async (options) => {
+			const prompt = JSON.stringify(options.prompt);
+			if (
+				prompt.includes("次のタスクを実行してください") &&
+				options.prompt.at(-1)?.role !== "tool"
+			) {
+				return {
+					content: [
+						{
+							type: "tool-call",
+							toolCallId: "call-1",
+							toolName: "searchKnowledgeBase",
+							input: JSON.stringify({ query: "q" }),
+						},
+					],
+					finishReason: { unified: "tool-calls", raw: undefined },
+					usage: {
+						inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+						outputTokens: { total: 1, text: 1, reasoning: 0 },
+					},
+					warnings: [],
+				};
+			}
+			return answers.doGenerate(options);
+		},
+	});
+}
+
+describe("traced help desk", () => {
+	it("traces the plan, each task, each decision and the answer under one span", async () => {
+		const tracked = trackSpans();
+		const model = searchingModel([
+			PLAN,
+			"summary one",
+			{ decision: "replan", reason: "why" },
+			{ tasks: [{ id: "third-model-id", description: "third", dependsOn: [] }] },
+			"summary two",
+			{ decision: "finish", reason: "why" },
+			{ outcome: "resolved", answer: "answer" },
+		]);
+
+		const outcome = await runHelpdesk(helpdeskParams(model));
+		const spans = await tracked.finish();
+
+		expect(outcome).toMatchObject({ status: "resolved", answer: "answer", stepsUsed: 4 });
+		expectOneTrace(spans);
+		expect(treeOf(spans)).toEqual([
+			[
+				"helpdesk.run",
+				{ "helpdesk.max_steps": DEFAULT_HELPDESK.maxSteps },
+				[
+					["helpdesk.plan", {}, []],
+					step("helpdesk.execute", 1),
+					["helpdesk.decide", {}, []],
+					step("helpdesk.execute", 2),
+					["helpdesk.decide", {}, []],
+					["helpdesk.answer", {}, []],
+				],
+			],
+		]);
+		// Every model call belongs to the stage that made it.
+		const stageOf = new Map(spans.map((span) => [span.spanContext().spanId, span.name]));
+		const callers = spans
+			// The calls of a run do not overlap, so they are exported in the order they were made.
+			.filter((span) => span.name.startsWith("invoke_agent "))
+			.map((span) => stageOf.get(span.parentSpanContext?.spanId ?? ""));
+		expect(callers).toEqual([
+			"helpdesk.plan",
+			"helpdesk.execute",
+			"helpdesk.decide",
+			// The replan is part of the decision.
+			"helpdesk.decide",
+			"helpdesk.execute",
+			"helpdesk.decide",
+			"helpdesk.answer",
+		]);
+	});
+
+	it("gives a re-created answer its own span", async () => {
+		const tracked = trackSpans();
+		const leak = `パスワードは ${["Fake", "Pw", "0001"].join("-")} です。`;
+		const model = searchingModel([
+			{ tasks: [PLAN.tasks[0]] },
+			"summary",
+			{ decision: "finish", reason: "why" },
+			{ outcome: "resolved", answer: leak },
+			{ outcome: "resolved", answer: "safe" },
+		]);
+
+		await runHelpdesk(helpdeskParams(model));
+		const spans = await tracked.finish();
+
+		expect(spans.filter((span) => span.name === "helpdesk.answer")).toHaveLength(2);
+	});
+
+	it("marks the stage and the run as failed when an error leaves the run", async () => {
+		const tracked = trackSpans();
+		const model = searchingModel([PLAN, "summary", "not json", "not json", "not json"]);
+
+		await expect(runHelpdesk(helpdeskParams(model))).rejects.toMatchObject({
+			code: "output-invalid",
+		});
+		const spans = await tracked.finish();
+
+		expect(spanNamed(spans, "helpdesk.decide").status.code).toBe(SpanStatusCode.ERROR);
+		expect(spanNamed(spans, "helpdesk.run").status.code).toBe(SpanStatusCode.ERROR);
+	});
+
+	it.each([
+		{ inquiry: "  ", maxSteps: 1, signal: new AbortController().signal },
+		{ inquiry: "question", maxSteps: 0, signal: new AbortController().signal },
+		{ inquiry: "question", maxSteps: 1, signal: AbortSignal.abort() },
+	])("starts no trace for a run that is refused: %o", async (overrides) => {
+		const tracked = trackSpans();
+
+		await expect(runHelpdesk(helpdeskParams(queuedModel([]), overrides))).rejects.toBeInstanceOf(
+			Error,
+		);
+
+		expect(await tracked.finish()).toEqual([]);
+	});
+
+	it("ends every span when the run is aborted during a task", async () => {
+		const tracked = trackSpans();
+		const controller = new AbortController();
+		const model = searchingModel([PLAN, "summary"]);
+
+		const outcome = await runHelpdesk(
+			helpdeskParams(model, {
+				signal: controller.signal,
+				knowledge: {
+					documentTitles: [],
+					search: async () => {
+						controller.abort();
+						return [];
+					},
+				},
+			}),
+		);
+		const spans = await tracked.finish();
+
+		expect(outcome).toMatchObject({ status: "open", stoppedReason: "aborted" });
+		expect(spanNamed(spans, "helpdesk.execute").status.code).toBe(SpanStatusCode.ERROR);
+		// The run stopped as it should, so the run itself did not fail.
+		expect(spanNamed(spans, "helpdesk.run").status.code).toBe(SpanStatusCode.UNSET);
 	});
 });

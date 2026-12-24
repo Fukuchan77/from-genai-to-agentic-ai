@@ -1,3 +1,5 @@
+import { withSpan } from "../observability/span";
+
 /** One stage of a prompt chain. `validate` returns the problems; an empty list is valid. */
 export interface ChainStep {
 	readonly name: string;
@@ -37,12 +39,23 @@ export interface PromptChainParams {
  * step, including an abort, propagates unchanged.
  */
 export async function runPromptChain(params: PromptChainParams): Promise<PromptChainResult> {
+	return withSpan("workflow.prompt_chaining", { "workflow.steps": params.steps.length }, () =>
+		runSteps(params),
+	);
+}
+
+async function runSteps(params: PromptChainParams): Promise<PromptChainResult> {
 	const { signal } = params;
 	const records: ChainStepRecord[] = [];
 	let current = params.input;
-	for (const step of params.steps) {
+	for (const [position, step] of params.steps.entries()) {
 		signal?.throwIfAborted();
-		const output = await step.run(current, signal);
+		// The index, not `step.name`: a name is the caller's text, and attributes are always exported.
+		const output = await withSpan(
+			"workflow.prompt_chaining.step",
+			{ "workflow.step.index": position + 1 },
+			() => step.run(current, signal),
+		);
 		const errors = step.validate?.(output) ?? [];
 		records.push({ name: step.name, output, errors });
 		if (errors.length > 0) {

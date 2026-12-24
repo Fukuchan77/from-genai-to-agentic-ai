@@ -2,6 +2,7 @@ import type { LanguageModel } from "ai";
 import { z } from "zod";
 import { DEFAULT_HELPDESK } from "../config";
 import { PlatformError } from "../errors";
+import { withSpan } from "../observability/span";
 import { generateValidated } from "../structured";
 import { type CredentialKind, detectCredentialShapes } from "./credentials";
 import type { Plan, PlanDiff, PlanTask } from "./plan-schema";
@@ -159,22 +160,30 @@ export async function runHelpdesk(params: RunHelpdeskParams): Promise<HelpdeskOu
 	if (params.inquiry.trim() === "") {
 		throw new PlatformError("invalid-request", "問い合わせの内容を入力してください。");
 	}
-	const { store, signal } = params;
-	signal.throwIfAborted();
+	params.signal.throwIfAborted();
+	return withSpan("helpdesk.run", { "helpdesk.max_steps": maxSteps }, () =>
+		runStages(params, maxSteps),
+	);
+}
 
+/** The stages of one run, each in a span of its own, for an input that has been checked. */
+async function runStages(params: RunHelpdeskParams, maxSteps: number): Promise<HelpdeskOutcome> {
+	const { store, signal } = params;
 	let steps = 0;
 	const emit = async (event: HelpdeskEvent) => {
 		await params.onEvent?.(event);
 	};
 
 	// 1. The plan. The ticket is created once it is valid.
-	const planned = await planTasks({
-		model: params.model,
-		ticket: { inquiry: params.inquiry },
-		knowledge: params.knowledge,
-		maxPlanRegenerations: params.maxPlanRegenerations,
-		signal,
-	});
+	const planned = await withSpan("helpdesk.plan", {}, () =>
+		planTasks({
+			model: params.model,
+			ticket: { inquiry: params.inquiry },
+			knowledge: params.knowledge,
+			maxPlanRegenerations: params.maxPlanRegenerations,
+			signal,
+		}),
+	);
 	steps += 1;
 	// A request that was cancelled while the plan was being made leaves no ticket behind.
 	signal.throwIfAborted();
@@ -267,16 +276,22 @@ export async function runHelpdesk(params: RunHelpdeskParams): Promise<HelpdeskOu
 
 			await emitPlan(task.id);
 			await emitProgress({ current: task.id });
-			const { result } = await runTask({
-				task,
-				inquiry: params.inquiry,
-				knowledge: params.knowledge,
-				model: params.model,
-				limits: params.limits,
-				clock: params.clock,
-				observer: params.observer,
-				signal,
-			});
+			// Numbered by execution order: the model wrote the task's id.
+			const { result } = await withSpan(
+				"helpdesk.execute",
+				{ "workflow.step.index": results.length + 1 },
+				() =>
+					runTask({
+						task,
+						inquiry: params.inquiry,
+						knowledge: params.knowledge,
+						model: params.model,
+						limits: params.limits,
+						clock: params.clock,
+						observer: params.observer,
+						signal,
+					}),
+			);
 			steps += 1;
 			completed.add(task.id);
 			results.push(result);
@@ -288,14 +303,16 @@ export async function runHelpdesk(params: RunHelpdeskParams): Promise<HelpdeskOu
 				if (unfinished().length > 0) return await stop("step-limit");
 				break;
 			}
-			const next = await decideNext({
-				model: params.model,
-				plan,
-				completed,
-				lastResult: result,
-				maxPlanRegenerations: params.maxPlanRegenerations,
-				signal,
-			});
+			const next = await withSpan("helpdesk.decide", {}, () =>
+				decideNext({
+					model: params.model,
+					plan,
+					completed,
+					lastResult: result,
+					maxPlanRegenerations: params.maxPlanRegenerations,
+					signal,
+				}),
+			);
 			// The reason is stored and streamed, so it gets the same check as the final answer.
 			const reason = safeReason(next.reason);
 			const decided = { decision: next.decision, reason };
@@ -319,29 +336,31 @@ export async function runHelpdesk(params: RunHelpdeskParams): Promise<HelpdeskOu
 
 		const compose = async (avoid?: readonly CredentialKind[]) =>
 			(
-				await generateValidated({
-					model: params.model,
-					schema: AnswerSchema,
-					system: ANSWER_INSTRUCTIONS,
-					prompt: [
-						"調べた結果から、利用者への最終回答を作成してください。",
-						"",
-						"<inquiry>",
-						params.inquiry,
-						"</inquiry>",
-						"",
-						"<results>",
-						...results.map((result) => `- ${result.taskId}: ${result.summary}`),
-						"</results>",
-						...(avoid && avoid.length > 0
-							? [
-									"",
-									`前回の回答には認証情報（${describeKinds(avoid)}）の形が含まれていたため使えません。値は書かず、再設定の手順や案内だけで回答してください。`,
-								]
-							: []),
-					].join("\n"),
-					abortSignal: signal,
-				})
+				await withSpan("helpdesk.answer", {}, () =>
+					generateValidated({
+						model: params.model,
+						schema: AnswerSchema,
+						system: ANSWER_INSTRUCTIONS,
+						prompt: [
+							"調べた結果から、利用者への最終回答を作成してください。",
+							"",
+							"<inquiry>",
+							params.inquiry,
+							"</inquiry>",
+							"",
+							"<results>",
+							...results.map((result) => `- ${result.taskId}: ${result.summary}`),
+							"</results>",
+							...(avoid && avoid.length > 0
+								? [
+										"",
+										`前回の回答には認証情報（${describeKinds(avoid)}）の形が含まれていたため使えません。値は書かず、再設定の手順や案内だけで回答してください。`,
+									]
+								: []),
+						].join("\n"),
+						abortSignal: signal,
+					}),
+				)
 			).value;
 
 		const first = await compose();
