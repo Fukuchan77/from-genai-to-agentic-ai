@@ -623,7 +623,7 @@ _Traces:_ REQ-005, C17
   _Traces:_ REQ-005, C5, C17
   _Done when:_ 注入した `InMemorySpanExporter` で、`mock` のモデルを使うガード付きエージェントの run が `invoke_agent` → `step` → `chat` / `execute_tool` の親子のスパンになり、`chat` のスパンにプロバイダ、モデル名、入力・出力トークン数、所要時間がある。`recordContent: false` では `createGuardedAgent` を通らない `generateValidated` のスパンでも本文が落ちる。エクスポーターの失敗（送信先に届かない）で run は続き、`onWarning` がコードだけの警告を 1 回受け取る。`shutdown()` が未送信のスパンを送ってから止まる
   _Prove:_ 親子のスパン → コンテキストマネージャーを登録しない（子のスパンが別のトレースになる）; LLM のスパンの属性 → `gen_ai.usage.input_tokens` を落とすプロセッサを入れる; エージェント以外の本文 → 本文の除去を `invoke_agent` の子孫のスパンだけに限る; 失敗で続行 → エクスポートの失敗を run へ投げる; 警告は 1 回 → 失敗のたびに警告する; 停止で送る → `shutdown` で `forceFlush` しない
-- [ ] 14.4 (P) 親スパン、run のルートスパン、トレースの観測者、公開 API
+- [x] 14.4 (P) 親スパン、run のルートスパン、トレースの観測者、公開 API
   _Boundary:_ `ai-core/observability/span.ts`, `ai-core/observability/span.test.ts`, `ai-core/observability/index.ts`, `ai-core/observability/index.test.ts`
   _Depends:_ 14.3, 14.6, 14.7
   _Requirements:_ 5.1, 5.3
@@ -657,6 +657,7 @@ _Traces:_ REQ-005, C17
 - 14.3: `trace.getTracer` の proxy は最初のプロバイダに固定されるので、AI SDK にはスパンごとに tracer を引くものを渡す（停止して再開した後もスパンが届く）。送信の失敗はエクスポーターの外側で成功に置き換え、固定コードの警告を 1 回だけ出す。
 - 14.6: `error.message` の属性も落とす（今の SDK は付けない）。`exception.type` は `error.name` なので、名前に自由文を入れたエラーは残る。スパン名、イベント名、リンクの属性は 14.7 で扱う。
 - 14.7: スパン名、イベント名、リンクの属性も除去する。名前の自由文は見分けられずに残るので、呼び出し側が入れない。属性のキー、`traceState`、resource の属性は除去の対象外。
+- 14.4: `withRunSpan` は、呼び出し元がトレース中でも新しいトレースを始める（1 回の run を 1 つのトレースで見せるため）。`traceParent` があればその親から続け、読めない値なら新しいトレースにする。観測者は、作られた時点の run のスパン、なければ終了時の run のスパンに `agent.run.*` の属性を書く。中断は中断した側のコンテキストで届くので、観測者は `withRunSpan` の中で作る。`gen_ai.usage.*` は使わない（収集先が LLM 呼び出しの分と二重に数えるため）。
 
 ---
 
