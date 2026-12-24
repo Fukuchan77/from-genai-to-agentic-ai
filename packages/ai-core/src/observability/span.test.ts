@@ -19,6 +19,7 @@ import type { TicketStore } from "../helpdesk/ticket-store";
 import { createFakeClock } from "../ports/clock";
 import { createObjectModel, createTextStreamModel } from "../testing/mock-models";
 import { evaluateAndOptimize } from "../workflows/evaluator-optimizer";
+import { type ModelTiers, routeByDifficulty } from "../workflows/model-tier";
 import { orchestrate } from "../workflows/orchestrator-workers";
 import { parallelSections, parallelVote } from "../workflows/parallelization";
 import { runPromptChain } from "../workflows/prompt-chaining";
@@ -555,6 +556,45 @@ describe("traced workflows", () => {
 							"workflow.routing.handle",
 							{ "workflow.route.matched": handled !== "fallback", ...attributes },
 							[leaf(handled)],
+						],
+					],
+				],
+			]);
+		},
+	);
+
+	it.each([
+		{ difficulty: "easy", tier: "light" },
+		{ difficulty: "hard", tier: "capable" },
+	] as const)(
+		"puts the $difficulty question's classification and its answer under one span",
+		async ({ difficulty, tier }) => {
+			const tracked = trackSpans();
+			const model = (id: string) => ({ entry: { id, displayName: id } });
+			const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2, cacheReadTokens: 0 };
+
+			await routeByDifficulty({
+				input: "typed by a user",
+				tiers: { light: model("light"), capable: model("capable") } as unknown as ModelTiers,
+				classifyDifficulty: async () => {
+					await call("classify");
+					return { difficulty, reason: "written by the model" };
+				},
+				run: async (_input, { entry }) => ({ output: await call(entry.id), usage }),
+			});
+			const spans = await tracked.finish();
+
+			expectOneTrace(spans);
+			expect(treeOf(spans)).toEqual([
+				[
+					"workflow.model_routing",
+					{},
+					[
+						["workflow.model_routing.classify", {}, [leaf("classify")]],
+						[
+							"workflow.model_routing.answer",
+							{ "workflow.difficulty": difficulty, "workflow.tier": tier },
+							[leaf(tier)],
 						],
 					],
 				],
