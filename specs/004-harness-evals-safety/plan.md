@@ -338,6 +338,7 @@ flowchart TD
 
 - **Responsibility**: 4-1・4-2・4-3 のハンズオンと評価のコマンドを mise タスクとして提供する。
 - **Public interface**: `context:compact`（会話ログの JSON を読み、閾値で Compaction を繰り返して記録を表で出す）、`harness:build`、`harness:run`、`eval:capability`、`eval:review`、`eval:graduate`、`eval:synthesize`、`eval:accept`、`test:mutation:evals`。トレースは各 CLI の起動時に `startTracing` を呼ぶ。
+- **メモリの scope**: `context:compact` は会話ログの内容のハッシュから scope を作り、別の会話ログのメモや記憶を読まない（`local` / `live` では Postgres に残るため）。
 - **Owns**: 引数の検証と、ai-core / eval-suite の関数の呼び出しだけ。
 - **Does NOT own**: ロジック（すべて ai-core / eval-suite）。
 - **Requirements**: 1.3、2.12、3.9、3.14、3.15

@@ -1198,7 +1198,7 @@ _Traces:_ REQ-001, REQ-002, REQ-003, C20
 ### Implementation Notes
 
 <!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
-- 22.1: メモリの scope は固定（`context-compact`）。`local` / `live` では、別の会話ログの実行にもメモが見える。
+- 22.1: メモリの scope は会話ログごとに分ける（学習者の判断、2026-12-24）。会話の内容の SHA-256 から作るので、ファイル名や整形が違っても同じ会話なら前回のメモを読む。会話が 1 文字でも変われば別の scope になる。
 
 ---
 

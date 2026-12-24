@@ -120,3 +120,5 @@ forced: false
 | LOW (5) | follow-ups | Not reproduced one by one. |
 
 Verdict after adjudication: APPROVE_WITH_NOTES.
+
+Later the same day the user decided that notes are kept per conversation log. The scope now comes from a hash of the conversation, and a test runs two logs on one database.
