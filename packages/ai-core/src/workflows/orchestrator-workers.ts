@@ -1,5 +1,6 @@
 import type { LanguageModel } from "ai";
 import { z } from "zod";
+import { withSpan } from "../observability/span";
 import { generateValidated, type StructuredUsage } from "../structured";
 import { toStepError } from "./errors";
 import { resolveWorkflowLimits, type WorkflowLimitOverrides } from "./limits";
@@ -57,6 +58,12 @@ const PLANNER_INSTRUCTIONS =
  * synthesize and the run fails.
  */
 export async function orchestrate<R>(params: OrchestrateParams<R>): Promise<OrchestrateResult<R>> {
+	return withSpan("workflow.orchestrator_workers", {}, () => planWorkAndSynthesize(params));
+}
+
+async function planWorkAndSynthesize<R>(
+	params: OrchestrateParams<R>,
+): Promise<OrchestrateResult<R>> {
 	const { signal } = params;
 	const limits = resolveWorkflowLimits(params.limits);
 	const schema = z.object({
@@ -65,20 +72,29 @@ export async function orchestrate<R>(params: OrchestrateParams<R>): Promise<Orch
 			.min(1)
 			.max(limits.maxSubtasks),
 	});
-	const planned = await generateValidated({
-		model: params.planner.model,
-		schema,
-		system: [PLANNER_INSTRUCTIONS, params.planner.instructions]
-			.filter((part) => part !== undefined)
-			.join("\n"),
-		prompt: `最大 ${limits.maxSubtasks} 個のサブタスクに分けてください。\n<task>\n${params.task}\n</task>`,
-		...(signal ? { abortSignal: signal } : {}),
-	});
+	const planned = await withSpan("workflow.orchestrator_workers.plan", {}, () =>
+		generateValidated({
+			model: params.planner.model,
+			schema,
+			system: [PLANNER_INSTRUCTIONS, params.planner.instructions]
+				.filter((part) => part !== undefined)
+				.join("\n"),
+			prompt: `最大 ${limits.maxSubtasks} 個のサブタスクに分けてください。\n<task>\n${params.task}\n</task>`,
+			...(signal ? { abortSignal: signal } : {}),
+		}),
+	);
 	const { subtasks } = planned.value;
 	signal?.throwIfAborted();
 
 	const settled = await Promise.allSettled(
-		subtasks.map((subtask) => params.worker(subtask, { task: params.task, signal })),
+		subtasks.map((subtask, position) =>
+			// The index, not the title: the model wrote the title.
+			withSpan(
+				"workflow.orchestrator_workers.worker",
+				{ "workflow.step.index": position + 1 },
+				() => params.worker(subtask, { task: params.task, signal }),
+			),
+		),
 	);
 	signal?.throwIfAborted();
 
@@ -93,7 +109,9 @@ export async function orchestrate<R>(params: OrchestrateParams<R>): Promise<Orch
 		throw toStepError("workers", firstFailure.reason);
 	}
 
-	const synthesis = await params.synthesize({ task: params.task, subtasks, results, signal });
+	const synthesis = await withSpan("workflow.orchestrator_workers.synthesize", {}, () =>
+		params.synthesize({ task: params.task, subtasks, results, signal }),
+	);
 	return {
 		subtasks,
 		results,
