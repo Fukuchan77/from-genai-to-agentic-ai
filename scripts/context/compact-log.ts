@@ -11,6 +11,7 @@
 // Node strips the types and starts this file directly (no `tsx`). The package sources import each
 // other without file extensions, which Node does not resolve, so a resolve hook that tries `.ts`
 // and `/index.ts` is registered first and the sources are imported afterwards.
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { parseArgs } from "node:util";
@@ -46,8 +47,14 @@ export interface CompactLogDeps {
 const USAGE =
 	"使い方: --log <file.json> --memory <short-term,semantic,state> [--model <モデル ID>] [--ratio <0 より大きく 1 より小さい数>]";
 
-/** The namespace of the notes and memories this command stores. */
-const MEMORY_SCOPE = "context-compact";
+/**
+ * The namespace of a log's notes and memories. In `local` / `live` they outlive the run, so one
+ * namespace for all logs would show the facts of one conversation as those of another. The same
+ * conversation gets the same namespace again, whatever its file is called.
+ */
+function memoryScope(messages: readonly unknown[]): string {
+	return `context-compact:${createHash("sha256").update(JSON.stringify(messages)).digest("hex")}`;
+}
 
 const ARGUMENT_REASONS: Readonly<Record<string, string>> = {
 	log: "--log に会話ログの JSON ファイルを指定してください。",
@@ -330,7 +337,7 @@ async function compact(
 		const ratio = args.ratio ?? config.context.compactionRatio;
 		const result = await runConversation({
 			messages: log.data.messages,
-			memory: { scope: MEMORY_SCOPE, kinds: args.memory },
+			memory: { scope: memoryScope(log.data.messages), kinds: args.memory },
 			model: agent.model,
 			entry: agent.entry,
 			summarizer: createModelSummarizer(
@@ -354,6 +361,10 @@ async function compact(
 			if (database) {
 				lines.push("データベースはこのプロセスの中だけにあり、終了すると消えます。");
 			}
+		} else if (database) {
+			lines.push(
+				"メモリは会話ログごとに Postgres に残り、同じ内容の会話ログを次に実行したときに読まれます。",
+			);
 		}
 		for (const line of [...lines, ...report(result)]) io.stdout(line);
 	} finally {

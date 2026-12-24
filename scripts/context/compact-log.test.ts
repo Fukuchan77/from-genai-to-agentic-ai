@@ -590,6 +590,51 @@ describe("context:compact: memory and database", { timeout: DB_TIMEOUT_MS }, () 
 		expect(openPostgres).not.toHaveBeenCalled();
 	});
 
+	it("keeps the notes of one log out of the runs of another", async () => {
+		const shared = await createPgliteDatabase();
+		const openPostgres = async () => ({ ...shared, close: async () => undefined });
+		/** One run whose agent calls `toolName` once; returns the results it was given. */
+		const runWith = async (log: string, toolName: string, input: unknown) => {
+			let asked = false;
+			const provider = localProvider((options) => {
+				if (isSummarizing(options)) return say(JSON.stringify(SUMMARY));
+				if (asked) return say("noted");
+				asked = true;
+				return {
+					content: [{ type: "tool-call", toolCallId: "c", toolName, input: JSON.stringify(input) }],
+					finishReason: { unified: "tool-calls", raw: undefined },
+					usage: USAGE,
+					warnings: [],
+				};
+			});
+			const result = await run(["--log", log, "--memory", "state"], {
+				env: LOCAL,
+				deps: { ...provider, openPostgres },
+			});
+			expect(result.stderr).toBe("");
+			expect(result.stdout).toContain("メモリは会話ログごとに Postgres に残り");
+			const results = provider.calls.flatMap(({ prompt }) =>
+				prompt.filter((message) => message.role === "tool"),
+			);
+			expect(results.length).toBeGreaterThan(0);
+			return JSON.stringify(results);
+		};
+		try {
+			const question = (content: string) => ({ messages: [{ role: "user", content }] });
+			const first = await writeLog(question("first log"));
+			await runWith(first, "writeNote", { key: "code", content: "ALPHA-FROM-FIRST" });
+
+			const other = await writeLog(question("second log"));
+			expect(await runWith(other, "readNotes", {})).not.toContain("ALPHA-FROM-FIRST");
+
+			// The same conversation finds its notes again, whatever the file's name and layout.
+			const again = await writeRaw(JSON.stringify(question("first log"), null, 2));
+			expect(await runWith(again, "readNotes", {})).toContain("ALPHA-FROM-FIRST");
+		} finally {
+			await shared.close();
+		}
+	});
+
 	it("tells how to start Postgres when it cannot be reached", async () => {
 		const openPostgres = vi.fn(async () => {
 			throw new KnowledgeBaseUnavailableError();
