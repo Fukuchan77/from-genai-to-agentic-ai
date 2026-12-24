@@ -23,8 +23,10 @@ const RUN_SPAN = createContextKey("@platform/ai-core run span");
  * Runs `fn` inside a span: the AI SDK calls and spans it makes become children. An exception is
  * recorded on the span and rethrown unchanged. While no provider is registered only `fn` runs.
  *
- * The name must be fixed text. Free text (a prompt, a tool argument) in a name is not removed
- * before export.
+ * The name must be fixed text, and no attribute value may hold a prompt, a tool argument or an
+ * output. Neither is recognised as body text before export, so it would be sent even when content
+ * recording is off. Pass identifiers, counts and closed codes; the AI SDK's own spans carry the
+ * bodies under keys that the content setting controls.
  */
 export function withSpan<T>(
 	name: string,
@@ -69,15 +71,16 @@ export function withRunSpan<T>(
 /**
  * Writes a run's outcome (stop reason, steps, tokens, elapsed time) on its `withRunSpan` span: the
  * one the observer was made in, or else the one active when the run ends. Prefer to make it inside
- * the run, because an abort ends the run in the context of whoever aborted. Without a run span it
- * does nothing.
+ * the run, because an abort ends the run in the context of whoever aborted. A run that stopped with
+ * `error` also marks the span as failed. Without a run span it does nothing.
  */
 export function createTracingObserver(): RunObserver {
 	const madeIn = runSpanOf(context.active());
 	return {
 		onRunEnd({ stopReason, steps, totalTokens, elapsedMs }) {
 			// Not `gen_ai.usage.*`: a collector would add these totals to those of the model calls.
-			(madeIn ?? runSpanOf(context.active()))?.setAttributes({
+			const span = madeIn ?? runSpanOf(context.active());
+			span?.setAttributes({
 				"agent.run.stop_reason": stopReason,
 				"agent.run.steps": steps,
 				"agent.run.tokens.input": totalTokens.input,
@@ -86,6 +89,8 @@ export function createTracingObserver(): RunObserver {
 				"agent.run.tokens.reasoning": totalTokens.reasoning,
 				"agent.run.elapsed_ms": elapsedMs,
 			});
+			// A failed run settles without throwing, so `withRunSpan` does not see the failure.
+			if (stopReason === "error") span?.setStatus({ code: SpanStatusCode.ERROR });
 		},
 	};
 }

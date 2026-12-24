@@ -309,6 +309,41 @@ describe("createTracingObserver", () => {
 		expect(spanNamed(await tracked.finish(), "run").attributes).toMatchObject(SUMMARY_ATTRIBUTES);
 	});
 
+	it("marks the run span as failed, without error text, when the run ended in an error", async () => {
+		const tracked = trackSpans();
+
+		// A failed guarded run reports through its summary and throws nothing.
+		await withRunSpan("run", { runId: "run-1" }, async () =>
+			createTracingObserver().onRunEnd({
+				...SUMMARY,
+				stopReason: "error",
+				error: { code: "provider-unavailable", message: "fixed learner text" },
+			}),
+		);
+		const run = spanNamed(await tracked.finish(), "run");
+
+		expect(run.status).toEqual({ code: SpanStatusCode.ERROR });
+		expect(run.events).toEqual([]);
+		expect(run.attributes).toEqual({
+			"langfuse.session.id": "run-1",
+			...SUMMARY_ATTRIBUTES,
+			"agent.run.stop_reason": "error",
+		});
+	});
+
+	it.each(["completed", "step-limit", "token-budget", "aborted", "timeout"] as const)(
+		"does not mark the run span as failed when the run stopped with %s",
+		async (stopReason) => {
+			const tracked = trackSpans();
+
+			await withRunSpan("run", { runId: "run-1" }, async () =>
+				createTracingObserver().onRunEnd({ ...SUMMARY, stopReason }),
+			);
+
+			expect(spanNamed(await tracked.finish(), "run").status.code).toBe(SpanStatusCode.UNSET);
+		},
+	);
+
 	it("leaves a span that belongs to no run alone", async () => {
 		const tracked = trackSpans();
 
