@@ -40,6 +40,29 @@ import { type AuditLog, createMemoryAuditLog } from "./audit-log";
 import { createRunSafety, type InjectionWarning } from "./external-content";
 import { SAFETY_SYSTEM_PROMPT } from "./prompt";
 
+/** `onEnd` is called when the run has read its own stream to the end. */
+const runStream = vi.hoisted(() => ({ onEnd: undefined as (() => Promise<void>) | undefined }));
+
+vi.mock("./sanitize", async (importOriginal) => {
+	const original = await importOriginal<typeof import("./sanitize")>();
+	const createSanitizingUIStream: typeof original.createSanitizingUIStream = (source) => {
+		const stream = original.createSanitizingUIStream(source);
+		const getReader = stream.getReader.bind(stream) as () => ReadableStreamDefaultReader;
+		const watched = () => {
+			const reader = getReader();
+			const read = reader.read.bind(reader);
+			reader.read = async () => {
+				const next = await read();
+				if (next.done) void runStream.onEnd?.();
+				return next;
+			};
+			return reader;
+		};
+		return Object.assign(stream, { getReader: watched });
+	};
+	return { ...original, createSanitizingUIStream };
+});
+
 const START = Date.parse("2026-12-24T00:00:00.000Z");
 
 const LIMITS: LoopLimits = {
@@ -82,7 +105,11 @@ type StreamResult = Awaited<ReturnType<MockLanguageModelV4["doStream"]>>;
 type ModelPart = StreamResult["stream"] extends ReadableStream<infer Part> ? Part : never;
 
 type Turn =
-	| { readonly calls: readonly { readonly toolName: string; readonly input: unknown }[] }
+	| {
+			readonly calls: readonly { readonly toolName: string; readonly input: unknown }[];
+			/** `tool-calls` unless the step was cut off. */
+			readonly finishReason?: "stop" | "length" | "content-filter" | "other";
+	  }
 	| { readonly text: string };
 
 const USAGE = {
@@ -109,7 +136,10 @@ function partsOf(turn: Turn, step: number): ModelPart[] {
 		...body,
 		{
 			type: "finish",
-			finishReason: { unified: "text" in turn ? "stop" : "tool-calls", raw: undefined },
+			finishReason: {
+				unified: "text" in turn ? "stop" : (turn.finishReason ?? "tool-calls"),
+				raw: undefined,
+			},
 			usage: USAGE,
 		},
 	];
@@ -181,6 +211,7 @@ beforeEach(async () => {
 	audit = createMemoryAuditLog();
 	sends = [];
 	issues = [];
+	runStream.onEnd = undefined;
 });
 
 afterEach(async () => {
@@ -838,6 +869,120 @@ describe("startSafetyRun: stopping for approval", () => {
 			expect.objectContaining({ runId: "run-1", toolName: "deleteFile", decision: "denied" }),
 		]);
 	});
+
+	it.each(["length", "content-filter", "other"] as const)(
+		"does not wait in a step that ended with %s, whose other calls never ran",
+		async (finishReason) => {
+			const gate = gateWith();
+			const written = join(root, "new.txt");
+			const { chunks, settled } = await run({
+				gate,
+				model: scripted({
+					calls: [
+						{ toolName: "writeFile", input: { path: written, content: "hello" } },
+						{ toolName: "deleteFile", input: { path: notesPath() } },
+					],
+					finishReason,
+				}),
+			});
+
+			// The write has no result, so the kept messages could never be sent to a model again.
+			expect(await exists(written)).toBe(false);
+			expect(summaryOf(settled)).toMatchObject({
+				stopReason: "error",
+				error: { message: AGENT_RUN_ERROR_MESSAGE },
+			});
+			expect(chunks.at(-1)).toEqual({ type: "error", errorText: AGENT_RUN_ERROR_MESSAGE });
+			const approvalId = String(
+				chunks.find((chunk) => chunk.type === "tool-approval-request")?.approvalId,
+			);
+			expect(
+				gate.ledger.consume({
+					runId: "run-1",
+					approvalId,
+					toolCallId: "call-1-1",
+					input: { path: notesPath() },
+				}),
+			).toEqual({ ok: false, reason: "unknown" });
+			expect(await exists(notesPath())).toBe(true);
+		},
+	);
+
+	it("waits in a step that ended with stop, whose other calls ran", async () => {
+		const path = join(root, "new.txt");
+
+		const { settled } = await run({
+			model: scripted({
+				calls: [
+					{ toolName: "writeFile", input: { path, content: "hello" } },
+					{ toolName: "deleteFile", input: { path: notesPath() } },
+				],
+				finishReason: "stop",
+			}),
+		});
+
+		expect(pendingOf(settled).approvals.map((approval) => approval.toolName)).toEqual([
+			"deleteFile",
+		]);
+		expect(await exists(path)).toBe(true);
+	});
+
+	/**
+	 * A run that asks for one approval and is stopped `delay` microtasks after its stream has been
+	 * read to the end. Tells how it settled, and for each issue of approvals whether the run had been
+	 * stopped before.
+	 */
+	async function stoppedAfterReading(how: "aborted" | "cancelled", delay: number) {
+		const caller = new AbortController();
+		const issuedAfterStop: boolean[] = [];
+		let handle: SafetyRunHandle | undefined;
+		let stopped = false;
+		runStream.onEnd = async () => {
+			for (let task = 0; task < delay; task += 1) await Promise.resolve();
+			stopped = true;
+			if (how === "aborted") caller.abort();
+			else await handle?.stream.cancel();
+		};
+		const real = gateWith();
+		const gate: StartSafetyRunParams["gate"] = {
+			...real,
+			bind: (bound) => {
+				const binding = real.bind(bound);
+				return {
+					...binding,
+					onRequested: (parts) => {
+						issuedAfterStop.push(stopped);
+						return binding.onRequested(parts);
+					},
+				};
+			},
+		};
+		handle = startSafetyRun(
+			params({ gate, model: scripted(deleteNotes()), signal: caller.signal }),
+		);
+		const settled = await handle.settled;
+		const outcome = settled.status === "finished" ? settled.summary.stopReason : settled.status;
+		return { outcome, issuedAfterStop };
+	}
+
+	it.each(["aborted", "cancelled"] as const)(
+		"issues no approval in a run %s after its model was done",
+		async (how) => {
+			const outcomes: string[] = [];
+
+			// Each round stops one microtask later, until a stop comes after the issue.
+			while (outcomes.length < 200 && outcomes.at(-1) !== "awaiting-approval") {
+				const { outcome, issuedAfterStop } = await stoppedAfterReading(how, outcomes.length);
+				expect(issuedAfterStop).toEqual(outcome === "awaiting-approval" ? [false] : []);
+				outcomes.push(outcome);
+			}
+
+			// Several stops fell before the issue, and none of those runs counts as completed.
+			expect(outcomes.length).toBeGreaterThan(3);
+			expect(new Set(outcomes.slice(0, -1))).toEqual(new Set(["aborted"]));
+			expect(outcomes.at(-1)).toBe("awaiting-approval");
+		},
+	);
 
 	it("issues no approval in a run that a path outside the workspace ended", async () => {
 		const { settled } = await run({

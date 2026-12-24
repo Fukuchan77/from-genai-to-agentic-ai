@@ -1,4 +1,4 @@
-import type { LanguageModel, ModelMessage, ToolSet, UIMessageChunk } from "ai";
+import type { FinishReason, LanguageModel, ModelMessage, ToolSet, UIMessageChunk } from "ai";
 import { FatalLatch } from "../aci/fatal";
 import { asRiskAware, buildToolSet } from "../aci/tool-set";
 import type { AnyAciTool, DisabledTool } from "../aci/types";
@@ -77,7 +77,11 @@ export interface SafetyRunHandle {
 	 * cancelling it aborts the run.
 	 */
 	readonly stream: ReadableStream<UIMessageChunk>;
-	/** How the run ended, or what to keep of it until the learner decides. Never rejects. */
+	/**
+	 * How the run ended, or what to keep of it until the learner decides. Never rejects. A run that
+	 * was aborted or cancelled issues no approval; when that happens after the issue, expiring the
+	 * approvals is up to the caller.
+	 */
 	readonly settled: Promise<SafetyRunSettled>;
 	/** The tools this run was not given, and why. */
 	readonly disabled: readonly DisabledTool[];
@@ -90,6 +94,14 @@ const RUN_SPAN_NAME = "safety-run";
 
 /** A run that was cut off leaves nothing to approve. */
 const CUT_OFF: ReadonlySet<StopReason> = new Set(["aborted", "timeout", "error"]);
+
+/**
+ * How a step ends in which the SDK has run every call that needed no approval. After any other
+ * reason it runs none, but still asks for approval: calls beside the request would have no result,
+ * and no model takes such messages again. A step with nothing beside the request could be resumed,
+ * but its answer was cut off as well, so it is not kept either.
+ */
+const CALLS_RAN: ReadonlySet<FinishReason> = new Set<FinishReason>(["stop", "tool-calls"]);
 
 /** What differs between the parts of one run that stops for approval. */
 interface Segment {
@@ -139,6 +151,11 @@ async function learnerRequests(
 				]
 			: [],
 	);
+}
+
+/** For a run stopped after its model was done, which its own summary does not know. */
+function aborted(summary: AgentRunSummary): AgentRunSummary {
+	return Object.freeze({ ...summary, stopReason: "aborted", error: undefined });
 }
 
 function failed(summary: AgentRunSummary): AgentRunSummary {
@@ -267,11 +284,18 @@ function runSegment(run: RunSettings, segment: Segment): SafetyRunHandle {
 				send(next.value);
 			}
 			const summary = await guarded.done;
-			if (cancelled.signal.aborted || CUT_OFF.has(summary.stopReason)) return finished(summary);
+			if (CUT_OFF.has(summary.stopReason)) return finished(summary);
 
 			const approvals = await learnerRequests(result);
 			if (approvals.length === 0) return finished(summary);
 			const messages = [...segment.messages, ...(await result.responseMessages)];
+			const finishReason = await result.finishReason;
+			// Nothing may be awaited from here to the issue, or a stop in between would go unseen.
+			if (signal.aborted) return finished(aborted(summary));
+			if (!CALLS_RAN.has(finishReason)) {
+				send({ type: "error", errorText: AGENT_RUN_ERROR_MESSAGE });
+				return finished(failed(summary));
+			}
 			const refusals = binding.onRequested(approvals);
 			if (refusals.length > 0) {
 				recordRefusals(gate, runId, approvals, refusals);
