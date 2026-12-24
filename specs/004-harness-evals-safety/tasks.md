@@ -1099,6 +1099,7 @@ _Traces:_ REQ-004, REQ-005, C19
 - 20.1: `take` は `{ value, lastActive }`、`restore` は真偽値を返す。同じ ID の生きた run があるときは上書きせず、`onDispose` も呼ばない。
 - 20.6: `ApprovalDialog` は 1 回の表示で 1 回だけ判断を受ける。20.7 は `key={approvalId}` で要求ごとに作り直す。
 - 20.11: S-4 の結果どおり `next.config.ts` の変更は不要だった。トレースの起動の失敗はサーバーの起動を止める（届かない収集先は警告だけ）。
+- 20.3 への引き継ぎ: `startSafetyRun` は、中断した run に承認を発行しない。発行の後の中断はルートが扱う。`PendingRun` を保存する前に `request.signal` を確かめ、中断済みなら台帳の項目を失効させる。
 
 ---
 

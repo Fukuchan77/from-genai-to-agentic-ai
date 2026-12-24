@@ -126,3 +126,5 @@ forced: false
 | LOW (8) | follow-ups | Not reproduced one by one. |
 
 Verdict after adjudication: APPROVE_WITH_NOTES. No HIGH; both MEDIUM findings need the resume path, which does not exist yet.
+
+Later the same day the user asked for both MEDIUM findings to be fixed; see `-a-fix.md`. The first LOW is closed by the same change.
