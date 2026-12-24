@@ -262,7 +262,7 @@ flowchart TD
   - `verifyFeature(session, feature, timeoutMs): Promise<VerifyResult>`、`createProgressLog()`、`writeExport(params: { exportDir: string; fileName: string; bytes: Uint8Array }): Promise<string>`（エクスポート先の直下の 1 ファイルだけを書く）
   - `INITIALIZER_PROMPT`、`WORKER_PROMPT: SystemPromptTemplate`
   - ハーネスのツールは `externalContent` を宣言しない（コンテナ内でハーネス自身のエージェントが作ったファイルと出力は外部コンテンツに含めない。research ADR-2）。したがって Worker の run は taint せず、write のツールは承認なしで動く
-- **Owns**: 機能リストの正本（ホスト）、最初のセッションの前に各検証テストが成功しないことの確認、検証テストの正本（Initializer が作った各 `tests/<id>.test.mjs` の内容と SHA-256 をホストが保持し、退行検証と `markFeaturePassing` の検証の直前に必ず書き戻す）、退行検証（各セッションの開始時と、終了の判定・書き出しの前）、1 セッション 1 機能の強制、コミットと進捗ログ、最大セッション数、エクスポート。
+- **Owns**: 機能リストの正本（ホスト）、最初のセッションの前に各検証テストが成功しないことの確認、検証テストの正本（Initializer が作った各 `tests/<id>.test.mjs` の内容と SHA-256 をホストが保持し、退行検証と `markFeaturePassing` の検証の直前に必ず書き戻す）、退行検証（各セッションの開始時と、終了の判定・書き出しの前）、1 セッション 1 機能の強制、コミットと進捗ログ、最大セッション数、エクスポート、トレースの構造（ハーネスの run 全体を `withRunSpan` で包み、各セッションは外側の traceparent と同じ `runId` を渡した `withRunSpan` で包む。セッションの結果の属性が互いに上書きされない）。
 - **Does NOT own**: コンテナの作成と破棄（C13）、停止条件（C5）。
 - **ホストへの書き込み**: エクスポート先の 1 ファイルだけ（2.9）。非対話の承認ゲートの監査はメモリ上の実装（`createMemoryAuditLog`）にだけ記録し、プロセスの終了で消える。`HarnessReport` と進捗ログには自動拒否の件数とツール名だけを載せ、引数は載せない（進捗ログはコミット・エクスポートされるため。原則 7 の例外 (a) の条件を満たさない場所に引数を置かない）。トレースはネットワーク送信でファイルを書かない。
 - **種別**: ワークフロー（`runHarness`）+ 各セッションはエージェント。
@@ -307,9 +307,9 @@ flowchart TD
   - `TracingHandle = { enabled: boolean; telemetry(functionId: string): TelemetrySettings | undefined; shutdown(): Promise<void> }`
   - `withSpan<T>(name: string, attributes: Readonly<Record<string, string | number | boolean>>, fn: () => Promise<T>): Promise<T>`（プロバイダ未登録なら no-op）
   - `createRedactingProcessor(next: SpanProcessor, secretValues: readonly string[]): SpanProcessor`
-  - `createTracingObserver(): RunObserver`（`onRunEnd` で停止理由、ステップ数、累積トークン、経過時間を現在の run のスパンの属性にする）
-  - `withRunSpan<T>(name: string, options: { runId: string; traceParent?: string }, fn: (traceParent: string | undefined) => Promise<T>): Promise<T>`（run のルートスパン。`langfuse.session.id` に `runId` を入れ、再開時は保存した親から続ける）
-- **Owns**: プロバイダの寿命、`registerTelemetry` の一度だけの登録、秘密情報の除去、送信失敗の警告化、**本文記録の切り替えの一元化**（`recordContent: false` のとき、除去プロセッサがすべてのスパンから本文の属性 `gen_ai.input.messages`、`gen_ai.output.messages`、`gen_ai.system_instructions`、`gen_ai.tool.call.arguments`、`gen_ai.tool.call.result` と旧形式の `ai.prompt*`・`ai.response.*`・`ai.toolCall.args/result` を落とす。登録後は `createGuardedAgent` 以外の AI SDK 呼び出し（`generateValidated`、ワークフロー、要約、Judge、埋め込み）も既定で計測されるため、呼び出しごとの設定には頼らない）。エラー文もプロンプトや引数を引用しうるので本文として扱い、`recordContent: false` のとき status のエラー文と例外イベントの文・スタックを落とし、例外の種類だけを残す。秘密情報の除去は、属性と status の文に加えて、スパン名、イベント名、リンクの属性にも `recordContent` によらず掛ける。名前の中の自由文は見分けられないので、呼び出し側は名前に自由文を入れない。
+  - `createTracingObserver(): RunObserver`（`onRunEnd` で停止理由、ステップ数、累積トークン、経過時間を現在の run のスパンの属性にする。停止理由が `error` なら、エラー文なしでスパンをエラー状態にする）
+  - `withRunSpan<T>(name: string, options: { runId: string; traceParent?: string }, fn: (traceParent: string | undefined) => Promise<T>): Promise<T>`（run のルートスパン。`langfuse.session.id` に `runId` を入れ、再開時は保存した親から続ける。`traceParent` がなければ、呼び出し元がトレース中でも新しいトレースを始める。1 つの run の中の区間を分けるときは、外側の traceparent を渡して同じトレースの子にする）
+- **Owns**: プロバイダの寿命、`registerTelemetry` の一度だけの登録、秘密情報の除去、送信失敗の警告化、**本文記録の切り替えの一元化**（`recordContent: false` のとき、除去プロセッサがすべてのスパンから本文の属性 `gen_ai.input.messages`、`gen_ai.output.messages`、`gen_ai.system_instructions`、`gen_ai.tool.call.arguments`、`gen_ai.tool.call.result` と旧形式の `ai.prompt*`・`ai.response.*`・`ai.toolCall.args/result` を落とす。登録後は `createGuardedAgent` 以外の AI SDK 呼び出し（`generateValidated`、ワークフロー、要約、Judge、埋め込み）も既定で計測されるため、呼び出しごとの設定には頼らない）。エラー文もプロンプトや引数を引用しうるので本文として扱い、`recordContent: false` のとき status のエラー文と例外イベントの文・スタックを落とし、例外の種類だけを残す。秘密情報の除去は、属性と status の文に加えて、スパン名、イベント名、リンクの属性にも `recordContent` によらず掛ける。名前の中の自由文と、独自のキーの属性に入れた本文は見分けられないので、呼び出し側は名前に自由文を入れず、`withSpan` の属性に本文（プロンプト、ツールの引数、出力）を入れない。
 - **Does NOT own**: スパンの中身の大部分（`@ai-sdk/otel` が作る）、Langfuse の起動（Compose）。
 - **種別**: 基盤。
 - **Requirements**: 5.1、5.2、5.3、5.4、5.5、5.6
