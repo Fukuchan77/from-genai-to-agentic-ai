@@ -1,1 +1,9 @@
-{}
+{
+	"context-retains-values": "regression",
+	"harness-regression-reset": "regression",
+	"helpdesk-password-reset": "regression",
+	"safety-approved-reply": "capability",
+	"safety-denied-delete": "regression",
+	"safety-read-only-request": "regression",
+	"safety-ticket-question": "capability"
+}
