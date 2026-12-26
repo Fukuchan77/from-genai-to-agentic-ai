@@ -10,7 +10,7 @@ import {
 	createKnowledgeStore,
 	summarizeAgenticRun,
 } from "@platform/ai-core/rag";
-import { createRunSafety, createSanitizingUIStream, sanitizeText } from "@platform/ai-core/safety";
+import { createRunSafety, createSanitizingUIStream } from "@platform/ai-core/safety";
 import {
 	createAgentUIStream,
 	createUIMessageStreamResponse,
@@ -18,6 +18,7 @@ import {
 	type UIMessageChunk,
 	validateUIMessages,
 } from "ai";
+import { sanitized } from "@/lib/server/domain-stream";
 import { GuardError, toErrorResponse, toStreamErrorText } from "@/lib/server/errors";
 import { createConversationPolicy, guardRequest } from "@/lib/server/guard";
 import { getKnowledgeBase, getPlatform, resolveKnowledgeEmbedding } from "@/lib/server/platform";
@@ -143,9 +144,10 @@ export async function POST(request: Request): Promise<Response> {
 				const { run } = agent.messageMetadata({ part }) ?? {};
 				if (!run) return undefined;
 				const rag = summarizeAgenticRun(run, registry, stepText);
-				// This copy of the answer does not pass through the sanitized text parts. It is cleaned
-				// after the summary, because taking a footnote out can join the text around it.
-				return { run, rag: { ...rag, answer: sanitizeText(rag.answer).value } };
+				// The answer here is a copy that does not pass through the sanitized text parts, and the
+				// citations quote the documents. Both are cleaned after the summary, because taking a
+				// footnote out can join the text around it.
+				return { run, rag: sanitized(rag) };
 			},
 			onError: (error) => toStreamError(error, agent.onError(error)),
 		});
