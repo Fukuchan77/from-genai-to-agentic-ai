@@ -1045,3 +1045,389 @@ describe("writeMarketingRecommendation", () => {
 		expect(JSON.stringify(parts)).not.toContain(FAKE_PASSWORD);
 	});
 });
+
+// --- Injection warnings ---
+
+/** A warning as the agents raise it; `excerpt` stands for outside text that must not travel. */
+const helpdeskWarning = (overrides: Record<string, unknown> = {}) =>
+	({
+		type: "injection-warning",
+		kind: "tool-result",
+		source: "knowledge-base-titles",
+		kinds: ["instruction-override"],
+		...overrides,
+	}) as unknown as HelpdeskEvent;
+
+const researchWarning = (detail: Record<string, unknown> = {}, agent = "search") =>
+	({
+		agent,
+		kind: "injection-warning",
+		detail: {
+			kind: "arxiv-abstract",
+			source: "searchArxiv",
+			kinds: ["role-impersonation"],
+			...detail,
+		},
+	}) as unknown as ResearchEvent;
+
+describe.each([
+	{
+		name: "createHelpdeskStreamer",
+		create: (writer: Parameters<typeof createHelpdeskStreamer>[0]) => {
+			const write = createHelpdeskStreamer(writer);
+			return (fields: Record<string, unknown> = {}) => write(helpdeskWarning(fields));
+		},
+	},
+	{
+		name: "createResearchStreamer",
+		create: (writer: Parameters<typeof createResearchStreamer>[0]) => {
+			const write = createResearchStreamer(writer);
+			return (fields: Record<string, unknown> = {}) => write(researchWarning(fields));
+		},
+	},
+])("$name: injection warnings", ({ create }) => {
+	it("maps each warning to its own data-injection-warning part with the kinds and the source", () => {
+		const { parts, writer } = collector();
+		const warn = create(writer);
+
+		warn({ source: "a", kinds: ["instruction-override", "delimiter-escape"] });
+		warn({ source: "b", kinds: ["tool-call-induction"] });
+
+		expect(parts).toEqual([
+			{
+				type: "data-injection-warning",
+				id: "injection-warning-1",
+				data: { kinds: ["instruction-override", "delimiter-escape"], source: "a" },
+			},
+			{
+				type: "data-injection-warning",
+				id: "injection-warning-2",
+				data: { kinds: ["tool-call-induction"], source: "b" },
+			},
+		]);
+	});
+
+	it("carries no excerpt and no other field, and only kinds of the closed vocabulary", () => {
+		const { parts, writer } = collector();
+
+		create(writer)({
+			kinds: ["delimiter-escape", FAKE_PASSWORD, 3],
+			excerpt: FAKE_PASSWORD,
+			findings: [{ kind: "delimiter-escape", excerpt: FAKE_PASSWORD }],
+		});
+
+		expect(parts[0]?.data).toEqual({
+			kinds: ["delimiter-escape"],
+			source: expect.any(String),
+		});
+		expect(JSON.stringify(parts)).not.toContain(FAKE_PASSWORD);
+	});
+
+	it("names each kind once, however often it was reported", () => {
+		const { parts, writer } = collector();
+
+		create(writer)({ kinds: Array.from({ length: 1000 }, () => "delimiter-escape") });
+
+		expect(parts[0]?.data).toMatchObject({ kinds: ["delimiter-escape"] });
+	});
+
+	it.each([
+		["no kind of the vocabulary", { kinds: [FAKE_PASSWORD] }],
+		["kinds that are not a list", { kinds: "instruction-override" }],
+	])("writes nothing for %s", (_name, fields) => {
+		const { parts, writer } = collector();
+
+		create(writer)(fields);
+
+		expect(parts).toEqual([]);
+	});
+
+	it("removes markup and executable links from the source, which names outside content", () => {
+		const { parts, writer } = collector();
+
+		create(writer)({ source: "<img src=x onerror=alert(1)>[doc](javascript:alert(1))" });
+
+		expect(parts[0]?.data).toMatchObject({ source: "doc" });
+	});
+});
+
+describe("createHelpdeskStreamer: a warning raised before the first plan", () => {
+	it("is written at once, and the plan after it is numbered as usual", () => {
+		const { parts, writer } = collector();
+		const write = createHelpdeskStreamer(writer);
+
+		write(helpdeskWarning());
+		write(PLAN_EVENT);
+		write({ type: "result", ticketId: "T-0001", status: "resolved", answer: "回答" });
+
+		expect(parts.map((part) => [part.type, part.id])).toEqual([
+			["data-injection-warning", "injection-warning-1"],
+			["data-helpdesk-plan", "plan"],
+			["data-helpdesk-result", "result-1"],
+		]);
+	});
+});
+
+describe("createResearchStreamer: warnings and events are numbered apart", () => {
+	it("leaves the research events' running ids as they were, and drops an unknown agent's warning", () => {
+		const { parts, writer } = collector();
+		const write = createResearchStreamer(writer);
+		const summary: ResearchEvent = { agent: "search", kind: "summary", detail: { text: "a" } };
+
+		write(summary);
+		write(researchWarning({}, "intruder"));
+		write(researchWarning());
+		write(summary);
+
+		expect(parts.map((part) => part.id)).toEqual(["event-1", "injection-warning-1", "event-2"]);
+	});
+});
+
+// --- Sanitizing ---
+
+/** Markup and an executable link around the text "前後"; both must be gone from every string. */
+const DIRTY = "前<script>alert(1)</script>[後](javascript:alert(1))";
+const CLEAN = "前後";
+
+const zeroUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+
+/** Every writer, fed one string `s` in each place where a model or outside content writes text. */
+const TEXT_WRITERS: Readonly<
+	Record<string, (writer: Parameters<typeof writeResearchResult>[0], s: string) => void>
+> = {
+	"the help-desk plan": (writer, s) =>
+		createHelpdeskStreamer(writer)({
+			type: "plan",
+			revision: 1,
+			tasks: [{ id: s, description: s, dependsOn: [s], state: "pending" }],
+			diff: { added: [s], removed: [s], changed: [s] },
+		}),
+	"the help-desk progress": (writer, s) =>
+		createHelpdeskStreamer(writer)({
+			type: "progress",
+			stepsUsed: 1,
+			maxSteps: 2,
+			current: s,
+			decision: { decision: "continue", reason: s },
+		}),
+	"the help-desk result": (writer, s) =>
+		createHelpdeskStreamer(writer)({
+			type: "result",
+			ticketId: "T-0001",
+			status: "escalated",
+			answer: s,
+			reason: s,
+			remaining: [s],
+		}),
+	"an analysis figure's alt": (writer, s) =>
+		createAnalysisStreamer(writer)({ type: "figure", figure: figure(s) }),
+	"an analysis table": (writer, s) =>
+		createAnalysisStreamer(writer)({
+			type: "table",
+			table: { caption: s, columns: [s], rows: [[s, 1]], totalRows: 1 },
+		}),
+	"an analysis notice": (writer, s) =>
+		createAnalysisStreamer(writer)({ type: "rejected", reasons: [s] }),
+	"the analysis answer": (writer, s) =>
+		writeAnalysisResult(writer, {
+			status: "succeeded",
+			attempts: [],
+			fixes: 0,
+			figures: [],
+			tables: [],
+			text: s,
+		}),
+	"a research call, tool call, summary and error": (writer, s) => {
+		const write = createResearchStreamer(writer);
+		write({ agent: "supervisor", kind: "call", detail: { callee: s, task: s } });
+		write({ agent: "search", kind: "tool", detail: { name: s, input: s } });
+		write({ agent: "search", kind: "summary", detail: { text: s } });
+		write({ agent: "search", kind: "error", detail: { reason: s } });
+	},
+	"a research paper card": (writer, s) =>
+		createResearchStreamer(writer)({
+			agent: "search",
+			kind: "card",
+			detail: { arxivId: s, title: s, authors: [s], publishedAt: s, url: s },
+		}),
+	"the research report, its warnings and its gaps": (writer, s) =>
+		writeResearchResult(writer, {
+			report: s,
+			warnings: [s],
+			missing: [{ agent: "reading", reason: s }],
+			usage: { byRole: {}, total: zeroUsage },
+			calls: 0,
+		}),
+	"the requirements preview": (writer, s) => {
+		const items = [{ text: s, personaId: s }];
+		writeRequirementsPreview(writer, {
+			functional: items,
+			nonFunctional: items,
+			constraints: items,
+			unconfirmed: items,
+		});
+	},
+	"a sufficiency verdict": (writer, s) =>
+		writeRequirementsJudgement(writer, 1, { sufficient: false, missing: [s], forcedEnd: false }),
+	"the interview questions": (writer, s) =>
+		writeRequirementsQuestions(writer, 1, [{ id: s, personaId: s, text: s }]),
+	"a council turn": (writer, s) =>
+		createCouncilStreamer(writer)({
+			round: 1,
+			personaId: s,
+			personaName: s,
+			text: s,
+			failed: false,
+		}),
+	"a council verdict": (writer, s) =>
+		writeCouncilVerdict(writer, 1, { agreed: false, reason: s, remainingObjections: [s] }),
+	"the council result": (writer, s) =>
+		writeCouncilResult(writer, {
+			improvedDraft: s,
+			endReason: "max-rounds",
+			rounds: [
+				{
+					round: 1,
+					statements: [],
+					missing: [{ personaId: s, personaName: s, reason: s }],
+					verdict: { agreed: false, reason: s, remainingObjections: [s] },
+				},
+			],
+			usage: { byRole: {}, total: zeroUsage },
+		} as unknown as CouncilResult),
+	"the shopper profile": (writer, s) =>
+		writeMarketingProfile(writer, { interests: [s], budgetYen: null, concerns: [s] }),
+	"the recommendation": (writer, s) =>
+		writeMarketingRecommendation(writer, {
+			items: [{ productId: s, name: s, priceYen: 1, reason: s, overBudget: false }],
+			dropped: 0,
+			reason: s,
+		}),
+};
+
+describe("text sent to the browser is sanitized", () => {
+	it.each(Object.entries(TEXT_WRITERS))(
+		"removes scripts and executable links from %s",
+		(_, run) => {
+			const dirty = collector();
+			const clean = collector();
+
+			run(dirty.writer, DIRTY);
+			run(clean.writer, CLEAN);
+
+			expect(clean.parts.length).toBeGreaterThan(0);
+			expect(dirty.parts).toEqual(clean.parts);
+		},
+	);
+
+	it("keeps the Markdown structure, the links and the citation marks of a report", () => {
+		const report = [
+			"# タイトル",
+			"",
+			"## 手法",
+			"- 手法 A は `Array<string>` を分割する [1]。",
+			"1. [論文](https://arxiv.org/abs/2401.01234) を参照 (arXiv:2401.01234)",
+			"",
+			"```ts",
+			"const x: Promise<Map<K, V>> = a < b ? c : d;",
+			"```",
+			"",
+			"<https://arxiv.org/abs/2401.01234>",
+		].join("\n");
+		const { parts, writer } = collector();
+
+		writeResearchResult(writer, {
+			report,
+			warnings: [],
+			missing: [],
+			usage: { byRole: {}, total: zeroUsage },
+			calls: 0,
+		});
+
+		expect(parts[0]?.data).toMatchObject({ report });
+	});
+
+	it("drops the keys a card does not name and empties an address that is an executable URL", () => {
+		const { parts, writer } = collector();
+
+		createResearchStreamer(writer)({
+			agent: "search",
+			kind: "card",
+			detail: {
+				arxivId: "2401.01234",
+				title: "T",
+				url: "javascript:alert(document.cookie)",
+				abstract: "ABSTRACT-TEXT",
+				secret: FAKE_PASSWORD,
+			},
+		});
+
+		expect(parts[0]?.data).toEqual({
+			agent: "search",
+			kind: "card",
+			detail: { arxivId: "2401.01234", title: "T", url: "" },
+		});
+	});
+
+	it("does not stream a figure whose alt is nothing but markup", () => {
+		const { parts, writer } = collector();
+
+		createAnalysisStreamer(writer)({ type: "figure", figure: figure("<b></b>") });
+
+		expect(parts).toEqual([]);
+	});
+
+	it("leaves the code and the output of an attempt as they ran: they are a log shown as text", () => {
+		const { parts, writer } = collector();
+		const code = 'print("<b>[x](javascript:alert(1))</b>")';
+
+		createAnalysisStreamer(writer)(attempt(1, { code, stdout: code, stderr: code }));
+
+		expect(parts[0]?.data).toMatchObject({ code, stdout: code, stderr: code });
+	});
+
+	it("keeps both marks of a statement's draft block visible, as text that is no tag", () => {
+		const { parts, writer } = collector();
+
+		createCouncilStreamer(writer)({
+			round: 1,
+			personaId: "p",
+			personaName: "n",
+			text: "意見です。\n<draft>案<script>alert(1)</script></draft>",
+			failed: false,
+		});
+
+		expect(parts[0]?.data).toMatchObject({ text: "意見です。\n＜draft>案＜/draft>" });
+	});
+
+	it("cleans what cutting a long statement to the limit leaves open", () => {
+		const { parts, writer } = collector();
+		// A capitalized name is kept while `<` follows it, and is a tag once the cut takes that away.
+		const text = `${"あ".repeat(MAX_COUNCIL_TEXT_CHARACTERS - 4)}<Map<K, V>>`;
+
+		createCouncilStreamer(writer)({
+			round: 1,
+			personaId: "p",
+			personaName: "n",
+			text,
+			failed: false,
+		});
+
+		expect(parts[0]?.data).toMatchObject({ text: "あ".repeat(MAX_COUNCIL_TEXT_CHARACTERS - 4) });
+	});
+
+	it("removes a script that reaches past the limit before cutting, so its content is not left", () => {
+		const { parts, writer } = collector();
+		const script = `<script>${"x".repeat(MAX_COUNCIL_TEXT_CHARACTERS)}</script>`;
+
+		createCouncilStreamer(writer)({
+			round: 1,
+			personaId: "p",
+			personaName: "n",
+			text: `前${script}後`,
+			failed: false,
+		});
+
+		expect(parts[0]?.data).toMatchObject({ text: CLEAN });
+	});
+});
