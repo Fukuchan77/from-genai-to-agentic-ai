@@ -1,6 +1,13 @@
 import { expect, type Page, test } from "@playwright/test";
 import { fillUntilEnabled } from "./support/form";
-import { errorReply, jsonReply, type MockApi, mockApi, streamReply } from "./support/mock-api";
+import {
+	errorReply,
+	jsonReply,
+	type MockApi,
+	mockApi,
+	type SseEvent,
+	streamReply,
+} from "./support/mock-api";
 
 /** The visible alerts; Next.js keeps an empty `role="alert"` route announcer on every page. */
 function alerts(page: Page) {
@@ -227,9 +234,30 @@ test("rag: emptying the knowledge base asks first, and the dialog defaults to Ca
 	).not.toBeChecked();
 });
 
+// The server sends sanitized text a line at a time, so the short generated answer is one delta.
+// Cutting it after `head` gives the screen a half-received answer to stop on.
+function splitAnswerAfter(events: readonly SseEvent[], head: string): SseEvent[] {
+	const deltas = events.filter((event) => event.type === "text-delta");
+	const text = deltas[0]?.delta;
+	if (deltas.length !== 1 || !text?.startsWith(head) || text === head) {
+		throw new Error(`expected one text delta that goes on after "${head}"`);
+	}
+	return events.flatMap((event) =>
+		event.type === "text-delta"
+			? [
+					{ ...event, delta: head },
+					{ ...event, delta: text.slice(head.length) },
+				]
+			: [event],
+	);
+}
+
 test("rag: stop keeps the text received so far and is not an error", async ({ page }) => {
 	const api = await mockApi(page, {
-		"/api/rag/query": streamReply("rag-query", { holdAfter: { type: "text-delta", count: 2 } }),
+		"/api/rag/query": streamReply("rag-query", {
+			transform: (events) => splitAnswerAfter(events, "RAG は、質問の前に外部の文書"),
+			holdAfter: { type: "text-delta" },
+		}),
 	});
 	await page.goto("/rag");
 	await ask(page);

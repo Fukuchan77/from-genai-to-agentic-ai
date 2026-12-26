@@ -242,7 +242,7 @@ const STATES: readonly RenderedState[] = [
 		name: "rag answer while streaming",
 		path: "/rag",
 		routes: {
-			"/api/rag/query": streamReply("rag-query", { holdAfter: { type: "text-delta", count: 2 } }),
+			"/api/rag/query": streamReply("rag-query", { holdAfter: { type: "text-delta" } }),
 		},
 		reach: async (page, api) => {
 			await askRag(page);
