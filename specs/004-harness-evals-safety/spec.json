@@ -8,7 +8,7 @@
     "005-hub-alignment"
   ],
   "created_at": "2026-09-27T00:27:52Z",
-  "updated_at": "2026-12-26T06:54:20Z",
+  "updated_at": "2026-12-26T09:56:44Z",
   "approvals": {
     "requirements": {
       "generated": true,
@@ -23,5 +23,7 @@
       "approved": true
     }
   },
-  "autopilot": {}
+  "autopilot": {
+    "pending": "wave:18"
+  }
 }
