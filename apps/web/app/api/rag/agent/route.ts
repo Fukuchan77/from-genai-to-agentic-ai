@@ -1,5 +1,5 @@
 import { buildToolSet, createSearchKnowledgeBaseTool } from "@platform/ai-core/aci";
-import { createGuardedAgent } from "@platform/ai-core/agents";
+import { createExternalContentLog, createGuardedAgent } from "@platform/ai-core/agents";
 import { type AgentRequest, agentRequestSchema } from "@platform/ai-core/chat";
 import { PlatformError } from "@platform/ai-core/errors";
 import { ollamaRuntimeOptions } from "@platform/ai-core/models";
@@ -10,7 +10,14 @@ import {
 	createKnowledgeStore,
 	summarizeAgenticRun,
 } from "@platform/ai-core/rag";
-import { createAgentUIStreamResponse, type UIMessage, validateUIMessages } from "ai";
+import { createRunSafety, createSanitizingUIStream, sanitizeText } from "@platform/ai-core/safety";
+import {
+	createAgentUIStream,
+	createUIMessageStreamResponse,
+	type UIMessage,
+	type UIMessageChunk,
+	validateUIMessages,
+} from "ai";
 import { GuardError, toErrorResponse, toStreamErrorText } from "@/lib/server/errors";
 import { createConversationPolicy, guardRequest } from "@/lib/server/guard";
 import { getKnowledgeBase, getPlatform, resolveKnowledgeEmbedding } from "@/lib/server/platform";
@@ -35,6 +42,36 @@ function toStreamError(error: unknown, fixedText: string): string {
 }
 
 const AGENT_POLICY = createConversationPolicy<AgentRequest>(agentRequestSchema);
+
+/**
+ * The external-content defence of one run: `safety` goes to the tool set, and `defend` sanitizes
+ * the run's UI message stream and adds a `data-injection-warning` part for what `safety` found.
+ * Create one per request: the queued warnings are that run's.
+ */
+function createRunDefence() {
+	const warnings: UIMessageChunk[] = [];
+	const safety = createRunSafety({
+		log: createExternalContentLog(),
+		onWarning: ({ source, findings }) => {
+			const kinds = findings.map((finding) => finding.kind);
+			warnings.push({ type: "data-injection-warning", data: { kinds, source } });
+		},
+	});
+	// Warnings are queued and written from inside the stream, so none is written after it closes.
+	// One found in the history is queued before the stream exists; `start` still goes first,
+	// because it is what opens the message on the client.
+	const defend = (stream: ReadableStream<UIMessageChunk>) =>
+		createSanitizingUIStream(stream).pipeThrough(
+			new TransformStream<UIMessageChunk, UIMessageChunk>({
+				transform(chunk, controller) {
+					if (chunk.type === "start") controller.enqueue(chunk);
+					for (const warning of warnings.splice(0)) controller.enqueue(warning);
+					if (chunk.type !== "start") controller.enqueue(chunk);
+				},
+			}),
+		);
+	return { safety, defend };
+}
 
 export async function POST(request: Request): Promise<Response> {
 	try {
@@ -64,11 +101,12 @@ export async function POST(request: Request): Promise<Response> {
 			rerank: platform.ports.rerank,
 			clock: platform.clock,
 		});
+		const { safety, defend } = createRunDefence();
 		const { tools } = buildToolSet(
 			[createSearchKnowledgeBaseTool({ search, registry })],
 			// Availability comes from the server's own configuration, never from the request.
 			{},
-			platform.toolRuntime,
+			{ ...platform.toolRuntime, safety },
 		);
 
 		const agent = createGuardedAgent({
@@ -93,7 +131,7 @@ export async function POST(request: Request): Promise<Response> {
 
 		// The text of the newest step is the answer; earlier steps only announce a search.
 		let stepText = "";
-		return await createAgentUIStreamResponse({
+		const stream = await createAgentUIStream({
 			agent: agent.agent,
 			uiMessages: validated,
 			abortSignal: agent.abortSignal,
@@ -103,10 +141,15 @@ export async function POST(request: Request): Promise<Response> {
 				if (part.type !== "finish") return undefined;
 				// The guarded agent finalises its summary here, before the RAG summary is built.
 				const { run } = agent.messageMetadata({ part }) ?? {};
-				return run ? { run, rag: summarizeAgenticRun(run, registry, stepText) } : undefined;
+				if (!run) return undefined;
+				const rag = summarizeAgenticRun(run, registry, stepText);
+				// This copy of the answer does not pass through the sanitized text parts. It is cleaned
+				// after the summary, because taking a footnote out can join the text around it.
+				return { run, rag: { ...rag, answer: sanitizeText(rag.answer).value } };
 			},
 			onError: (error) => toStreamError(error, agent.onError(error)),
 		});
+		return createUIMessageStreamResponse({ stream: defend(stream) });
 	} catch (error) {
 		return toErrorResponse(error);
 	}

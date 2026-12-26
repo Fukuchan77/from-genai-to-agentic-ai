@@ -4,7 +4,11 @@ import {
 	FatalLatch,
 	type RunMetrics,
 } from "@platform/ai-core/aci";
-import { type AgentRunSummary, createGuardedAgent } from "@platform/ai-core/agents";
+import {
+	type AgentRunSummary,
+	createExternalContentLog,
+	createGuardedAgent,
+} from "@platform/ai-core/agents";
 import { DEFAULT_INPUT_LIMITS } from "@platform/ai-core/config";
 import { defineSystemPrompt } from "@platform/ai-core/context";
 import { PlatformError } from "@platform/ai-core/errors";
@@ -19,6 +23,7 @@ import {
 	mcpCompareRequestSchema,
 } from "@platform/ai-core/mcp";
 import { ollamaRuntimeOptions } from "@platform/ai-core/models";
+import { createRunSafety, type InjectionKind } from "@platform/ai-core/safety";
 import { toErrorResponse } from "@/lib/server/errors";
 import { type GuardPolicy, guardRequest } from "@/lib/server/guard";
 import { getMcpRegistry, getPlatform, type Platform } from "@/lib/server/platform";
@@ -26,7 +31,8 @@ import { getMcpRegistry, getPlatform, type Platform } from "@/lib/server/platfor
 // POST /api/mcp/compare: the same task done with one high-level tool and with
 // low-level tools in combination. Each way is one guarded agent run, measured in steps and tokens;
 // `compareApproaches` turns the two measurements into the comparison. A run that did not finish is
-// reported as an error and no ratio is computed.
+// reported as an error and no ratio is computed. The response holds no content, only measurements
+// and what the injection detector found in what the runs read (`injectionWarnings`).
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +59,12 @@ interface MeasuredRun extends RunMetrics {
 	readonly error?: { readonly code: string; readonly message: string };
 }
 
+/** What the learner is shown about injection phrasing in content a run read; never the content. */
+interface ComparisonWarning {
+	readonly kinds: readonly InjectionKind[];
+	readonly source: string;
+}
+
 function metricsOf(summary: AgentRunSummary): MeasuredRun {
 	const failed = summary.stopReason !== "completed";
 	return {
@@ -72,15 +84,23 @@ async function runApproach(options: {
 	readonly task: McpCompareRequest["task"];
 	readonly signal: AbortSignal;
 	readonly resolved: Awaited<ReturnType<Platform["gateway"]["resolve"]>>;
+	/** Collects the warnings of the request; each run still has its own guard. */
+	readonly warnings: ComparisonWarning[];
 }): Promise<MeasuredRun> {
-	const { platform, registry, approach, task, signal, resolved } = options;
+	const { platform, registry, approach, task, signal, resolved, warnings } = options;
 	const mcpTools = registry.toolsFor(`mcp-compare-${approach}`, {
 		allow: { [FILES_SERVER_ID]: MCP_COMPARE_TOOLS[approach] },
+	});
+	const safety = createRunSafety({
+		log: createExternalContentLog(),
+		onWarning: ({ source, findings }) => {
+			warnings.push({ kinds: findings.map((finding) => finding.kind), source });
+		},
 	});
 	const { tools } = buildToolSet(
 		mcpTools,
 		{},
-		{ ...platform.toolRuntime, fatal: new FatalLatch() },
+		{ ...platform.toolRuntime, fatal: new FatalLatch(), safety },
 	);
 	const agent = createGuardedAgent({
 		model: resolved.model,
@@ -127,6 +147,7 @@ export async function POST(request: Request): Promise<Response> {
 			require: ["tools"],
 		});
 
+		const injectionWarnings: ComparisonWarning[] = [];
 		// One after the other, so the two runs never compete for the same rate limit or model.
 		const [highLevel, lowLevel] = [
 			await runApproach({
@@ -136,6 +157,7 @@ export async function POST(request: Request): Promise<Response> {
 				task: body.task,
 				signal: request.signal,
 				resolved,
+				warnings: injectionWarnings,
 			}),
 			await runApproach({
 				platform,
@@ -144,12 +166,14 @@ export async function POST(request: Request): Promise<Response> {
 				task: body.task,
 				signal: request.signal,
 				resolved,
+				warnings: injectionWarnings,
 			}),
 		];
 		return Response.json({
 			highLevel,
 			lowLevel,
 			comparison: compareApproaches({ highLevel, lowLevel }),
+			injectionWarnings,
 		});
 	} catch (error) {
 		return toErrorResponse(error);

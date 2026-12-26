@@ -7,7 +7,7 @@ import {
 	createWebSearchTool,
 	toolAvailabilityFromConfig,
 } from "@platform/ai-core/aci";
-import { createGuardedAgent } from "@platform/ai-core/agents";
+import { createExternalContentLog, createGuardedAgent } from "@platform/ai-core/agents";
 import {
 	adaptHistoryForModel,
 	agentRequestSchema,
@@ -16,7 +16,14 @@ import {
 } from "@platform/ai-core/chat";
 import { PlatformError } from "@platform/ai-core/errors";
 import { ollamaRuntimeOptions } from "@platform/ai-core/models";
-import { createAgentUIStreamResponse, type UIMessage, validateUIMessages } from "ai";
+import { createRunSafety, createSanitizingUIStream } from "@platform/ai-core/safety";
+import {
+	createAgentUIStream,
+	createUIMessageStreamResponse,
+	type UIMessage,
+	type UIMessageChunk,
+	validateUIMessages,
+} from "ai";
 import { GuardError, toErrorResponse, toStreamErrorText } from "@/lib/server/errors";
 import { createConversationPolicy, guardRequest, isImageMediaType } from "@/lib/server/guard";
 import { getPlatform } from "@/lib/server/platform";
@@ -50,6 +57,36 @@ function toStreamError(error: unknown, fixedText: string): string {
 	return toStreamErrorText(new PlatformError("provider-unavailable", fixedText));
 }
 
+/**
+ * The external-content defence of one run: `safety` goes to the tool set, and `defend` sanitizes
+ * the run's UI message stream and adds a `data-injection-warning` part for what `safety` found.
+ * Create one per request: the queued warnings are that run's.
+ */
+function createRunDefence() {
+	const warnings: UIMessageChunk[] = [];
+	const safety = createRunSafety({
+		log: createExternalContentLog(),
+		onWarning: ({ source, findings }) => {
+			const kinds = findings.map((finding) => finding.kind);
+			warnings.push({ type: "data-injection-warning", data: { kinds, source } });
+		},
+	});
+	// Warnings are queued and written from inside the stream, so none is written after it closes.
+	// One found in the history is queued before the stream exists; `start` still goes first,
+	// because it is what opens the message on the client.
+	const defend = (stream: ReadableStream<UIMessageChunk>) =>
+		createSanitizingUIStream(stream).pipeThrough(
+			new TransformStream<UIMessageChunk, UIMessageChunk>({
+				transform(chunk, controller) {
+					if (chunk.type === "start") controller.enqueue(chunk);
+					for (const warning of warnings.splice(0)) controller.enqueue(warning);
+					if (chunk.type !== "start") controller.enqueue(chunk);
+				},
+			}),
+		);
+	return { safety, defend };
+}
+
 export async function POST(request: Request): Promise<Response> {
 	try {
 		const platform = await getPlatform();
@@ -67,6 +104,7 @@ export async function POST(request: Request): Promise<Response> {
 			require: newestMessageHasImage(body.messages) ? ["tools", "imageInput"] : ["tools"],
 		});
 
+		const { safety, defend } = createRunDefence();
 		const { tools, disabled } = buildToolSet(
 			[
 				createCurrentTimeTool(platform.clock),
@@ -77,7 +115,7 @@ export async function POST(request: Request): Promise<Response> {
 			],
 			// Availability comes from the server's own configuration, never from the request.
 			toolAvailabilityFromConfig(platform.config),
-			platform.toolRuntime,
+			{ ...platform.toolRuntime, safety },
 		);
 
 		// One GuardedAgent per request. It owns the start time, the stop record and the totals.
@@ -107,7 +145,7 @@ export async function POST(request: Request): Promise<Response> {
 			throw new PlatformError("invalid-request", INVALID_MESSAGES_MESSAGE);
 		}
 
-		return await createAgentUIStreamResponse({
+		const stream = await createAgentUIStream({
 			agent: agent.agent,
 			uiMessages: adaptHistoryForModel(validated, entry),
 			abortSignal: agent.abortSignal,
@@ -130,6 +168,7 @@ export async function POST(request: Request): Promise<Response> {
 			},
 			onError: (error) => toStreamError(error, agent.onError(error)),
 		});
+		return createUIMessageStreamResponse({ stream: defend(stream) });
 	} catch (error) {
 		return toErrorResponse(error);
 	}
