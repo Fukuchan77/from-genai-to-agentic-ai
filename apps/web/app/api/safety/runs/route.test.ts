@@ -15,6 +15,7 @@ import { createFakeClock } from "@platform/ai-core/testing";
 import { readUIMessageStream, simulateReadableStream, type UIMessage } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseStreamErrorText } from "@/lib/server/errors";
 import {
 	createPlatform,
 	setKnowledgeBaseForTesting,
@@ -479,7 +480,10 @@ describe("POST /api/safety/runs: the run's stream", () => {
 	it("keeps a provider's error out of the stream", async () => {
 		const { parts } = await start(scripted({ failure: "401 for key sk-secret-value" }));
 
-		expect(ofType(parts, "error")).toHaveLength(1);
+		// The client reads only this JSON form with a known code; plain text would show as "unexpected".
+		expect(
+			ofType(parts, "error").map((part) => parseStreamErrorText(String(part.errorText))),
+		).toEqual([expect.objectContaining({ code: "provider-unavailable" })]);
 		expect(JSON.stringify(parts)).not.toContain("sk-secret-value");
 		expect(stateOf(parts)).toEqual([{ runId: RUN_ID, status: "finished", pending: 0 }]);
 		expect(getPendingRuns().size()).toBe(0);
@@ -507,6 +511,9 @@ describe("POST /api/safety/runs: the run's stream", () => {
 		expect(ofType(parts, "error")).toHaveLength(1);
 		expect(ofType(parts, "tool-approval-request")).toEqual([]);
 		expect(stateOf(parts)).toEqual([]);
+		// Nobody can answer these approvals, and the run that already held the ID is left alone.
+		expect(decisions()).toEqual([{ decision: "expired", reason: "aborted" }]);
+		expect(getPendingRuns().size()).toBe(1);
 	});
 });
 
@@ -559,6 +566,85 @@ describe("POST /api/safety/runs: a request that is cut off", () => {
 
 		await vi.waitFor(() => expect(decisions()).toEqual(expired));
 		expect(getPendingRuns().size()).toBe(0);
+	});
+
+	it("expires a kept run when the reader cancels before everything was delivered", async () => {
+		await install(scripted(sendReply()));
+		const response = await POST(post());
+		const reader = response.body?.getReader();
+		await reader?.read();
+		await vi.waitFor(() => expect(getPendingRuns().size()).toBe(1));
+
+		await reader?.cancel();
+
+		// The cancel passes through the encoding steps of the response before it reaches the run.
+		await vi.waitFor(() => expect(decisions()).toEqual(expired));
+		expect(getPendingRuns().size()).toBe(0);
+	});
+
+	it("expires a kept run when the request is aborted before everything was delivered", async () => {
+		const controller = new AbortController();
+		await install(scripted(sendReply()));
+		await POST(post(body(), { signal: controller.signal }));
+		await vi.waitFor(() => expect(getPendingRuns().size()).toBe(1));
+
+		controller.abort();
+
+		expect(getPendingRuns().size()).toBe(0);
+		expect(decisions()).toEqual(expired);
+	});
+
+	it("leaves a run alone that an answer has already taken out", async () => {
+		const controller = new AbortController();
+		await install(scripted(sendReply()));
+		await POST(post(body(), { signal: controller.signal }));
+		await vi.waitFor(() => expect(getPendingRuns().size()).toBe(1));
+		const taken = getPendingRuns().take(RUN_ID);
+
+		controller.abort();
+
+		expect(taken).toBeDefined();
+		expect(decisions()).toEqual([]);
+	});
+
+	it("keeps a run whose stream was read to the end", async () => {
+		await install(scripted(sendReply()));
+		const response = await POST(post());
+		const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+		const decoder = new TextDecoder();
+		let text = "";
+		while (!text.includes("[DONE]")) {
+			const { value, done } = await reader.read();
+			if (done) break;
+			text += decoder.decode(value, { stream: true });
+		}
+		expect(text).toContain("[DONE]");
+
+		// Resolves only when the cancel was accepted: the body is not locked by another reader.
+		await reader.cancel();
+
+		expect(getPendingRuns().size()).toBe(1);
+		expect(decisions()).toEqual([]);
+	});
+
+	it("leaves another wait stored under the same run ID alone when it is cut off", async () => {
+		const controller = new AbortController();
+		await install(scripted(sendReply()));
+		const response = await POST(post(body(), { signal: controller.signal }));
+		await vi.waitFor(() => expect(getPendingRuns().size()).toBe(1));
+		const parts = parseParts(await response.text());
+		const [state] = ofType(parts, "data-safety-run") as unknown as { data: { runId: string } }[];
+		const runId = state?.data.runId ?? "";
+		const taken = getPendingRuns().take(runId);
+		if (!taken) throw new Error("the run was not kept");
+		// What a resumed run that stops again looks like: a new value under the same ID.
+		const later = { ...taken.value, pending: { ...taken.value.pending } };
+		getPendingRuns().create(runId, () => later);
+
+		controller.abort();
+
+		expect(getPendingRuns().get(runId)).toBe(later);
+		expect(decisions()).toEqual([]);
 	});
 
 	it("keeps a run that nobody has read yet", async () => {
