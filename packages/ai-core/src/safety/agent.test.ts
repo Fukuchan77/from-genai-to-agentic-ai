@@ -548,7 +548,8 @@ describe("startSafetyRun: stopping for approval", () => {
 			],
 			taint: false,
 			usedSteps: 1,
-			usedTokens: 110,
+			usedTokens: { input: 100, output: 10, cacheRead: 0, reasoning: 0 },
+			toolsCalled: ["deleteFile"],
 			usedMs: 1_500,
 			readOnly: false,
 			traceParent: undefined,
@@ -664,7 +665,7 @@ describe("startSafetyRun: stopping for approval", () => {
 			limits: { ...LIMITS, maxTotalTokens: 100 },
 		});
 
-		expect(pendingOf(settled).usedTokens).toBe(110);
+		expect(pendingOf(settled).usedTokens).toMatchObject({ input: 100, output: 10 });
 		expect(await exists(notesPath())).toBe(true);
 	});
 
@@ -693,7 +694,7 @@ describe("startSafetyRun: stopping for approval", () => {
 		expect(pending.approvals.map((approval) => approval.toolName)).toEqual(["writeFile"]);
 		expect(pending.taint).toBe(true);
 		expect(pending.usedSteps).toBe(2);
-		expect(pending.usedTokens).toBe(220);
+		expect(pending.usedTokens).toMatchObject({ input: 200, output: 20 });
 		expect(pending.messages.map((message) => message.role)).toEqual([
 			"user",
 			"assistant",
@@ -1202,6 +1203,86 @@ describe("startSafetyRun: tracing", () => {
 		expect(pendingOf(settled).traceParent).toBe(`00-${traceId}-${spanId}-01`);
 		expect(span.attributes).not.toHaveProperty(["agent.run.stop_reason"]);
 	});
+
+	const segmentsOf = (spans: readonly ReadableSpan[]) =>
+		spans.filter((span) => span.name === "safety-run");
+
+	const outcomeKeysOf = (span: ReadableSpan) =>
+		Object.keys(span.attributes).filter((key) => key.startsWith("agent.run."));
+
+	const traced = { telemetry: { functionId: "safety-agent", recordContent: false } };
+
+	it("continues the trace and writes the whole run once, where the run ends", async () => {
+		const finish = trackSpans();
+		const first = await waiting({ ...traced, model: scripted(createIssue()) });
+
+		await resume(first.request, first.pending, answering(first.pending, true));
+		const spans = await finish();
+
+		const [stopped, ended, ...others] = segmentsOf(spans) as [ReadableSpan, ReadableSpan];
+		expect(others).toEqual([]);
+		expect(ended.parentSpanContext?.spanId).toBe(stopped.spanContext().spanId);
+		expect(new Set(spans.map((each) => each.spanContext().traceId)).size).toBe(1);
+		expect(outcomeKeysOf(stopped)).toEqual([]);
+		expect(ended.attributes).toMatchObject({
+			"langfuse.session.id": "run-1",
+			"agent.run.stop_reason": "completed",
+			"agent.run.steps": 2,
+			"agent.run.tokens.input": 200,
+			"agent.run.tokens.output": 20,
+		});
+	});
+
+	it("keeps the run's first span as the parent of every later segment", async () => {
+		const finish = trackSpans();
+		const first = await waiting({ ...traced, model: scripted(sendReply(), createIssue()) });
+		const second = pendingOf(
+			(await resume(first.request, first.pending, answering(first.pending, true))).settled,
+		);
+
+		await resume(first.request, second, answering(second, true));
+		const segments = segmentsOf(await finish());
+
+		expect(second.traceParent).toBe(first.pending.traceParent);
+		const root = segments[0]?.spanContext().spanId;
+		expect(segments.map((each) => each.parentSpanContext?.spanId)).toEqual([undefined, root, root]);
+		expect(segments.map((each) => outcomeKeysOf(each).length > 0)).toEqual([false, false, true]);
+		expect(segments[2]?.attributes).toMatchObject({ "agent.run.steps": 3 });
+	});
+
+	it("gives a run that had no trace the one of the segment that has one", async () => {
+		const finish = trackSpans();
+		const first = await waiting({ model: scripted(sendReply(), createIssue()) });
+
+		const { settled } = await resume(
+			first.request,
+			{ ...first.pending, traceParent: undefined },
+			answering(first.pending, true),
+		);
+		const second = segmentsOf(await finish())[1] as ReadableSpan;
+
+		const { traceId, spanId } = second.spanContext();
+		expect(pendingOf(settled).traceParent).toBe(`00-${traceId}-${spanId}-01`);
+	});
+
+	it("writes the outcome of a run that had nothing left in the same trace", async () => {
+		const finish = trackSpans();
+		const first = await waiting({
+			model: scripted(createIssue()),
+			limits: { ...LIMITS, maxSteps: 1 },
+		});
+
+		await resume(first.request, first.pending, answering(first.pending, true));
+		const [stopped, ended] = segmentsOf(await finish()) as [ReadableSpan, ReadableSpan];
+
+		expect(ended.parentSpanContext?.spanId).toBe(stopped.spanContext().spanId);
+		expect(ended.spanContext().traceId).toBe(stopped.spanContext().traceId);
+		expect(ended.attributes).toMatchObject({
+			"agent.run.stop_reason": "step-limit",
+			"agent.run.steps": 1,
+			"agent.run.tokens.input": 100,
+		});
+	});
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -1606,8 +1687,9 @@ describe("resumeSafetyRun: the run it continues", () => {
 			runId: "run-1",
 			approvals: [{ toolName: "createGithubIssue", toolCallId: "call-2-0" }],
 			usedSteps: 2,
-			usedTokens: 220,
+			usedTokens: { input: 200, output: 20, cacheRead: 0, reasoning: 0 },
 			usedMs: 2_200,
+			toolsCalled: ["sendHelpdeskReply", "createGithubIssue"],
 		});
 		expect(second.approvals).toHaveLength(1);
 		expect(second.messages.slice(0, first.messages.length)).toEqual(first.messages);
@@ -1956,5 +2038,461 @@ describe("resumeSafetyRun: kept messages that no longer hold what was approved",
 
 		expect(summaryOf(settled).stopReason).toBe("error");
 		expect(audit.entries().map(({ decision }) => decision)).toEqual(["approved"]);
+	});
+});
+
+/** Passes every streamed part of `model` through `change`. */
+function rewriting(model: MockLanguageModelV4, change: (part: ModelPart) => ModelPart) {
+	const answer = model.doStream.bind(model);
+	model.doStream = async (options) => {
+		const { stream, ...rest } = await answer(options);
+		const changed = new TransformStream<ModelPart, ModelPart>({
+			transform: (part, controller) => controller.enqueue(change(part)),
+		});
+		return { ...rest, stream: stream.pipeThrough(changed) };
+	};
+	return model;
+}
+
+/** Each step reports part of its input as read from the cache and part of its output as reasoning. */
+const withBreakdown = (model: MockLanguageModelV4) =>
+	rewriting(model, (part) =>
+		part.type === "finish"
+			? {
+					...part,
+					usage: {
+						inputTokens: { total: 100, noCache: 60, cacheRead: 40, cacheWrite: 0 },
+						outputTokens: { total: 10, text: 7, reasoning: 3 },
+					},
+				}
+			: part,
+	);
+
+const listFiles = () => call("listFiles", {});
+
+describe("resumeSafetyRun: what is left of the limits", () => {
+	it.each([
+		["steps", { maxSteps: 2 }, "step-limit"],
+		["tokens", { maxTotalTokens: 200 }, "token-budget"],
+	])("counts the %s of the stopped segment", async (_label, limit, stopReason) => {
+		const { request, pending } = await waiting({
+			model: scripted(createIssue(), listFiles(), listFiles()),
+			limits: { ...LIMITS, ...limit },
+		});
+
+		const { settled } = await resume(request, pending, answering(pending, true));
+
+		expect(summaryOf(settled)).toMatchObject({ stopReason, steps: 2 });
+		expect(modelCalls(request.model)).toBe(2);
+	});
+
+	it("counts the time the run worked against the deadline, not the wait", async () => {
+		const request = params({
+			model: scripted(createIssue()),
+			limits: { ...LIMITS, maxDurationMs: 10_000 },
+		});
+		const started = startSafetyRun(request);
+		clock.advanceBy(9_000);
+		const pending = pendingOf(await started.settled);
+		clock.advanceBy(600_000);
+		const stalled = stalledModel();
+		const handle = accepted(request, pending, answering(pending, true), { model: stalled.model });
+		await stalled.called;
+
+		clock.advanceBy(999);
+		expect(stalled.model.doStreamCalls[0]?.abortSignal?.aborted).toBe(false);
+		clock.advanceBy(1);
+
+		expect(summaryOf(await handle.settled)).toMatchObject({
+			stopReason: "timeout",
+			elapsedMs: 10_000,
+		});
+	});
+
+	it("gives the summarizer only the time that is left", async () => {
+		const tiny: ModelEntry = { ...ENTRY, contextWindow: 100 };
+		const request = params({
+			model: scripted(...Array<Turn>(5).fill(listFiles()), createIssue()),
+			entry: tiny,
+		});
+		const started = startSafetyRun(request);
+		clock.advanceBy(100_000);
+		const pending = pendingOf(await started.settled);
+		let summarizing: (signal: AbortSignal) => void = () => {};
+		const called = new Promise<AbortSignal>((resolve) => {
+			summarizing = resolve;
+		});
+		const summarizer: CompactionSummarizer = ({ signal }) =>
+			new Promise((_resolve, reject) => {
+				summarizing(signal as AbortSignal);
+				signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+			});
+		const handle = accepted(request, pending, answering(pending, true), {
+			tools: toolDeps({ summarizer }),
+		});
+		const signal = await called;
+
+		clock.advanceBy(LIMITS.maxDurationMs - 100_000);
+
+		expect(signal.aborted).toBe(true);
+		expect(summaryOf(await handle.settled).stopReason).toBe("timeout");
+	});
+
+	it("keeps the full time limit of each tool call", async () => {
+		let entered: () => void = () => {};
+		const running = new Promise<void>((resolve) => {
+			entered = resolve;
+		});
+		const hanging = defineAciTool<Record<string, never>, string>({
+			name: "waitForever",
+			description: describeTool("Never answers."),
+			inputSchema: z.object({}),
+			risk: "read-only",
+			execute: () => {
+				entered();
+				return new Promise<string>(() => {});
+			},
+		});
+		const { request, pending } = await waiting({
+			model: scripted(createIssue(), call("waitForever", {})),
+			tools: toolDeps({ extra: [hanging] }),
+		});
+		const handle = accepted(request, pending, answering(pending, true));
+		await running;
+
+		clock.advanceBy(LIMITS.toolTimeoutMs);
+
+		expect(summaryOf(await handle.settled).stopReason).toBe("completed");
+		expect(modelCalls(request.model)).toBe(3);
+	});
+});
+
+describe("resumeSafetyRun: a limit with nothing left", () => {
+	/** A run stopped for one approval, and limits of which its first segment used all of one. */
+	async function spentRun(limit: Partial<LoopLimits>, gate = gateWith()) {
+		const request = params({ model: scripted(createIssue()), gate });
+		const started = startSafetyRun(request);
+		clock.advanceBy(1_500);
+		const chunks = await read(started);
+		const pending = pendingOf(await started.settled);
+		return { request, chunks, pending, limits: { ...LIMITS, ...limit } };
+	}
+
+	it.each([
+		["step-limit", { maxSteps: 1 }],
+		["token-budget", { maxTotalTokens: 110 }],
+		["timeout", { maxDurationMs: 1_500 }],
+	])("ends the run with %s and runs nothing", async (stopReason, limit) => {
+		const { request, pending, limits } = await spentRun(limit);
+		clock.advanceBy(60_000);
+
+		const { handle, chunks, settled } = await resume(request, pending, answering(pending, true), {
+			limits,
+		});
+
+		expect(settled).toEqual({
+			status: "finished",
+			summary: {
+				stopReason,
+				steps: 1,
+				totalTokens: { input: 100, output: 10, cacheRead: 0, reasoning: 0 },
+				elapsedMs: 1_500,
+				toolsCalled: ["createGithubIssue"],
+				error: undefined,
+			},
+		});
+		expect(chunks).toEqual([
+			{ type: "start" },
+			{ type: "tool-output-denied", toolCallId: "call-1-0" },
+			{ type: "finish" },
+		]);
+		expect(handle.disabled).toEqual([]);
+		expect(modelCalls(request.model)).toBe(1);
+		expect(issues).toEqual([]);
+		expect(audit.entries()).toEqual([
+			{
+				at: new Date(clock.now()).toISOString(),
+				runId: "run-1",
+				approvalId: pending.approvals[0]?.approvalId,
+				toolName: "createGithubIssue",
+				input: ISSUE_INPUT,
+				decision: "expired",
+				reason: `The learner approved this action, but the run had already ended (${stopReason}), so it was not run.`,
+			},
+		]);
+	});
+
+	it("counts every segment before it, not the last one alone", async () => {
+		const limits = { ...LIMITS, maxSteps: 2 };
+		const { request, pending } = await waiting({
+			model: scripted(sendReply(), createIssue()),
+			limits,
+		});
+		const second = pendingOf((await resume(request, pending, answering(pending, true))).settled);
+
+		const { settled } = await resume(request, second, answering(second, true));
+
+		expect(summaryOf(settled)).toMatchObject({
+			stopReason: "step-limit",
+			steps: 2,
+			toolsCalled: ["sendHelpdeskReply", "createGithubIssue"],
+		});
+		expect([sends.length, issues.length, modelCalls(request.model)]).toEqual([1, 0, 2]);
+	});
+
+	it("leaves the approval unusable, even with more room", async () => {
+		const { request, pending, limits } = await spentRun({ maxSteps: 1 });
+		await resume(request, pending, answering(pending, true), { limits });
+
+		const again = resumeSafetyRun(resumeParams(request, pending, answering(pending, true)));
+
+		expect(again).toMatchObject({ status: "rejected", reason: "consumed" });
+		expect(issues).toEqual([]);
+	});
+
+	it("keeps the answers apart in the audit log", async () => {
+		const { request, pending } = await waiting({ model: scripted(replyAndIssue()) });
+
+		const { chunks } = await resume(request, pending, answering(pending, false, true), {
+			limits: { ...LIMITS, maxSteps: 1 },
+		});
+
+		expect(audit.entries().map(({ toolName, decision }) => `${toolName}:${decision}`)).toEqual([
+			"sendHelpdeskReply:denied",
+			"createGithubIssue:expired",
+		]);
+		expect(chunks.filter((chunk) => chunk.type === "tool-output-denied")).toEqual([
+			{ type: "tool-output-denied", toolCallId: "call-1-0" },
+			{ type: "tool-output-denied", toolCallId: "call-1-1" },
+		]);
+		expect([sends, issues]).toEqual([[], []]);
+	});
+
+	it("shows the waiting call as not run", async () => {
+		const { request, chunks, pending, limits } = await spentRun({ maxSteps: 1 });
+
+		const resumed = await resume(request, pending, answering(pending, true), { limits });
+
+		const parts = await assembled([...chunks, ...resumed.chunks]);
+		expect(parts.filter((part) => part.type === "tool-createGithubIssue")).toEqual([
+			expect.objectContaining({ state: "output-denied" }),
+		]);
+	});
+
+	it("ends as aborted when the caller had already aborted", async () => {
+		const { request, pending, limits } = await spentRun({ maxSteps: 1 });
+
+		const { settled } = await resume(request, pending, answering(pending, true), {
+			limits,
+			signal: AbortSignal.abort(),
+		});
+
+		expect(summaryOf(settled)).toMatchObject({ stopReason: "aborted", steps: 1 });
+		expect(audit.entries()).toEqual([
+			expect.objectContaining({ decision: "expired", reason: expect.stringContaining("aborted") }),
+		]);
+	});
+
+	it("ends although the audit log cannot be written", async () => {
+		const gate = gateWith({
+			append: () => {
+				throw new Error("disk full");
+			},
+		});
+		const { request, pending, limits } = await spentRun({ maxSteps: 1 }, gate);
+
+		const { settled } = await resume(request, pending, answering(pending, true), { limits });
+
+		expect(summaryOf(settled).stopReason).toBe("step-limit");
+		expect(issues).toEqual([]);
+	});
+
+	it("still asks for every answer and still refuses a wrong one", async () => {
+		const { request, pending } = await waiting({ model: scripted(replyAndIssue()) });
+		const limits = { ...LIMITS, maxSteps: 1 };
+		const half = answering(pending, true, true).slice(0, 1);
+
+		const refusal = refusalOf(() =>
+			resumeSafetyRun(resumeParams(request, pending, half, { limits })),
+		);
+		const forged = resumeSafetyRun(
+			resumeParams(request, pending, [{ approvalId: "forged", approved: true }], { limits }),
+		);
+
+		expect(refusal).toMatchObject({ details: { reason: "undecided" } });
+		expect(forged).toMatchObject({ status: "rejected", reason: "unknown" });
+		await resume(request, pending, answering(pending, true, true));
+		expect(sends).toHaveLength(1);
+	});
+});
+
+describe("resumeSafetyRun: one summary for the whole run", () => {
+	it("adds up the segments and names each call once", async () => {
+		const request = params({ model: withBreakdown(scripted(listFiles(), createIssue())) });
+		const started = startSafetyRun(request);
+		clock.advanceBy(1_500);
+		const pending = pendingOf(await started.settled);
+		expect(pending.usedTokens).toEqual({ input: 200, output: 20, cacheRead: 80, reasoning: 6 });
+		expect(pending.toolsCalled).toEqual(["listFiles", "createGithubIssue"]);
+		clock.advanceBy(60_000);
+
+		const handle = accepted(request, pending, answering(pending, true));
+		clock.advanceBy(700);
+
+		expect(await handle.settled).toEqual({
+			status: "finished",
+			summary: {
+				stopReason: "completed",
+				steps: 3,
+				totalTokens: { input: 300, output: 30, cacheRead: 120, reasoning: 9 },
+				elapsedMs: 2_200,
+				toolsCalled: ["listFiles", "createGithubIssue"],
+				error: undefined,
+			},
+		});
+		expect(issues).toEqual([ISSUE_INPUT]);
+	});
+
+	it("covers every segment of a run that stopped three times", async () => {
+		const { request, pending } = await waiting({
+			model: scripted(sendReply(), createIssue(), deleteNotes()),
+		});
+		let next = pending;
+		for (const _stop of [2, 3]) {
+			next = pendingOf((await resume(request, next, answering(next, true))).settled);
+		}
+
+		const { settled } = await resume(request, next, answering(next, true));
+
+		expect(summaryOf(settled)).toMatchObject({
+			stopReason: "completed",
+			steps: 4,
+			totalTokens: { input: 400, output: 40 },
+			toolsCalled: ["sendHelpdeskReply", "createGithubIssue", "deleteFile"],
+		});
+	});
+
+	/** How the segment after the approval ends, and the steps it completes before that. */
+	type Ending = {
+		readonly turns?: readonly Turn[];
+		readonly overrides?: () => Partial<ResumeSafetyRunParams>;
+		readonly act?: (handle: SafetyRunHandle) => unknown;
+	};
+
+	/** Lets the first request through, then refuses or breaks. */
+	function failingSecondRequest(how: "refuses" | "throws"): StartSafetyRunParams["gate"] {
+		const real = gateWith();
+		let asked = 0;
+		return {
+			...real,
+			bind: (bound) => {
+				const binding = real.bind(bound);
+				return {
+					...binding,
+					onRequested: (parts) => {
+						asked += 1;
+						if (asked === 1) return binding.onRequested(parts);
+						if (how === "throws") throw new Error("ledger broke");
+						return parts.map((part) => ({ ...part, reason: "refused" }));
+					},
+				};
+			},
+		};
+	}
+
+	const broken = () =>
+		new MockLanguageModelV4({
+			doStream: async () => {
+				throw new Error("connection lost");
+			},
+		});
+
+	const cutOffStep: Turn = {
+		calls: [{ toolName: "deleteFile", input: { path: "gone.txt" } }],
+		finishReason: "length",
+	};
+
+	it.each<[string, string, number, Ending]>([
+		["its model fails", "error", 0, { overrides: () => ({ model: broken() }) }],
+		[
+			"the caller had aborted",
+			"aborted",
+			0,
+			{ overrides: () => ({ signal: AbortSignal.abort() }) },
+		],
+		[
+			"the reader cancels",
+			"aborted",
+			0,
+			{
+				overrides: () => ({ model: stalledModel().model }),
+				act: (handle) => handle.stream.cancel(),
+			},
+		],
+		[
+			"the deadline passes",
+			"timeout",
+			0,
+			{
+				overrides: () => ({ model: stalledModel().model }),
+				act: () => clock.advanceBy(LIMITS.maxDurationMs),
+			},
+		],
+		["a step that asked was cut off", "error", 1, { turns: [cutOffStep] }],
+	])("is one summary when %s", async (_label, stopReason, steps, ending) => {
+		const { request, pending } = await waiting({
+			model: scripted(createIssue(), ...(ending.turns ?? [])),
+		});
+
+		const handle = accepted(request, pending, answering(pending, true), ending.overrides?.());
+		await ending.act?.(handle);
+
+		const summary = summaryOf(await handle.settled);
+		expect(summary).toMatchObject({
+			stopReason,
+			steps: 1 + steps,
+			totalTokens: { input: 100 * (1 + steps), output: 10 * (1 + steps) },
+		});
+		expect(summary.toolsCalled).toEqual([
+			"createGithubIssue",
+			...(steps === 0 ? [] : ["deleteFile"]),
+		]);
+	});
+
+	it.each(["refuses", "throws"] as const)(
+		"is one summary when the ledger %s at the second stop",
+		async (how) => {
+			const { request, pending } = await waiting({
+				model: scripted(createIssue(), deleteNotes()),
+				gate: failingSecondRequest(how),
+			});
+
+			const { settled } = await resume(request, pending, answering(pending, true));
+
+			expect(summaryOf(settled)).toMatchObject({
+				stopReason: "error",
+				steps: 2,
+				totalTokens: { input: 200, output: 20 },
+				toolsCalled: ["createGithubIssue", "deleteFile"],
+			});
+		},
+	);
+
+	it("is one summary when the run is aborted after its model was done", async () => {
+		const { request, pending } = await waiting({
+			model: scripted(createIssue(), deleteNotes()),
+		});
+		const caller = new AbortController();
+		runStream.onEnd = async () => caller.abort();
+
+		const { settled } = await resume(request, pending, answering(pending, true), {
+			signal: caller.signal,
+		});
+
+		expect(summaryOf(settled)).toMatchObject({
+			stopReason: "aborted",
+			steps: 2,
+			toolsCalled: ["createGithubIssue", "deleteFile"],
+		});
 	});
 });

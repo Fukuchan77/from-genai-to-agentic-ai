@@ -229,10 +229,15 @@ flowchart TD
 - **Public interface**:
   - `startSafetyRun(params: { runId: string; prompt: string; model: LanguageModel; entry: ModelEntry; readOnly: boolean; tools: SafetyToolDeps; gate: ApprovalGate; limits: LoopLimits; clock: Clock; signal: AbortSignal; telemetry?: TelemetrySettings; onWarning?: (w: InjectionWarning) => void }): SafetyRunHandle`
   - `resumeSafetyRun(params: { pending: PendingRun; decisions: readonly { approvalId: string; approved: boolean }[]; ... }): ResumeSafetyRunResult`（`{ status: "resumed"; run: SafetyRunHandle } | { status: "rejected"; approvalId: string; reason: "unknown" | "already-decided" | "consumed" | "input-mismatch" } | { status: "expired"; approvalId: string }`。`rejected` と `expired` は監査に記録し、何も実行・消費せず、`pending` を変えない。判断がそろっていない呼び出しは、応答の誤りではなく呼び出し側の誤りなので `PlatformError` を投げる。再開するときは、保持した `messages` に `tool-approval-response` を足して `agent.stream({ messages })` を呼び、`toUIMessageStream()` を `createSanitizingUIStream`（C9、4.11）に通して返す。開始も同じく `agent.stream` を使い、`createAgentUIStream` の `uiMessages` には変換しない）
-  - `SafetyRunHandle = { stream: ReadableStream<UIMessageChunk>; settled: Promise<SafetyRunSettled> }`、`SafetyRunSettled = { status: "finished"; summary: AgentRunSummary } | { status: "awaiting-approval"; pending: PendingRun }`
-  - `PendingRun = { runId; messages: readonly ModelMessage[]; approvals: readonly PendingApproval[]; taint: boolean; usedSteps: number; usedTokens: number; usedMs: number /* 承認待ちの時間は含めない */; readOnly: boolean; traceParent: string | undefined /* run のルートスパンの W3C traceparent */ }`
+  - `SafetyRunHandle = { stream: ReadableStream<UIMessageChunk>; settled: Promise<SafetyRunSettled> }`、`SafetyRunSettled = { status: "finished"; summary: AgentRunSummary } | { status: "awaiting-approval"; pending: PendingRun }`（`summary` は run 全体を合算した値）
+  - `PendingRun = { runId; messages: readonly ModelMessage[]; approvals: readonly PendingApproval[]; taint: boolean; usedSteps: number; usedTokens: AgentTokenTotals /* 入力・出力・キャッシュ読み取り・推論 */; usedMs: number /* 承認待ちの時間は含めない */; toolsCalled: readonly string[] /* モデルが呼んだツール名。呼んだ順、重複あり */; readOnly: boolean; traceParent: string | undefined /* run の最初のルートスパンの W3C traceparent */ }`（`used*` と `toolsCalled` は、それまでの全区間の累計。区間は、開始または再開から承認待ちか終了まで。トークンの合計は内訳と食い違わないように持たず、トークン予算は入力 + 出力で数える。キャッシュ読み取りと推論はその内数）
   - `SAFETY_SYSTEM_PROMPT: SystemPromptTemplate`
-- **Owns**: ツールの構成（20 以下）、再開時の残り予算（停止条件の上限から使用済みのステップ・トークン・実行時間を引いた値。承認待ちの時間は人の判断待ちなので実行時間に数えない）、複数承認の待ち合わせ（全件の判断がそろうまで再開しない）、run のルートスパンの継続（再開時は保存した `traceParent` を親にして同じトレースに続ける）。残りが 0 以下の上限があれば、エージェントを作らずにその上限の停止理由（`step-limit` / `token-budget` / `timeout`）で run を終える（`createGuardedAgent` は 0 以下の上限を `ConfigError` で拒むため）。承認待ちで止まった区間の `AgentRunSummary` は内部の値とし、観測者（トレース、評価）には区間を合算した要約を run の終了時に 1 回だけ渡す。メモリは `short-term` と `state`（ノート）を使う。
+- **Owns**: ツールの構成（20 以下）、再開時の残り予算、複数承認の待ち合わせ（全件の判断がそろうまで再開しない）、区間の合算、run のルートスパンの継続。メモリは `short-term` と `state`（ノート）を使う。
+  - **残り予算**: `resumeSafetyRun` の `limits` は開始時と同じ run 全体の上限で、使用済みのステップ・トークン・実行時間を引いた整数（端数は切り捨て）を再開する区間の上限にする。承認待ちの時間は人の判断待ちなので実行時間に数えない。メモリの要約の期限も残りの実行時間にする。`toolTimeoutMs` は 1 回の呼び出しの上限で累計ではないので、引かない。
+  - **残りがない場合**: 残りが 0 以下の上限があれば、エージェントを作らずにその上限の停止理由（`step-limit` / `token-budget` / `timeout`。呼び出し側の signal が中断済みなら `aborted`）で run を終える（`createGuardedAgent` は 0 以下の上限を `ConfigError` で拒むため）。照合と判断の待ち合わせは通常どおり行い、承認は消費して戻り値は `resumed` にする。監査には、承認した判断を `approved` ではなく `expired`（理由に、承認されたが run が終わっていたので実行しなかったこと）、拒否した判断を `denied` として残す。ストリームは `start`、承認待ちの呼び出しごとの `tool-output-denied`、`finish` を流して閉じる。`disabled` は空。
+  - **合算**: 承認待ちで止まった区間の `AgentRunSummary` は内部の値とし、観測者（トレース、評価）と `settled` には、区間を合算した要約を run の終了時に 1 回だけ渡す。停止理由とエラーは最後の区間のもの。承認した呼び出しは、それを呼んだ区間の `toolsCalled` にすでにあるので 1 回だけ数える。
+  - **トレース**: 再開時は保存した `traceParent`（最初の区間のルートスパン）を親にして同じトレースに続ける。2 回目以降の停止でも同じ値を保存する。run の結果の属性は、終了した区間のスパンにだけ付く。
+  - **制約**: 再開されないまま失効した run の要約は、観測者に渡らない。残りがあって再開した区間が、承認した呼び出しを実行する前に中断や時間切れで終わると、監査には `approved` が残る（`approved` は判断の記録で、実行の記録ではない）。
 - **Does NOT own**: `PendingRun` の保持と失効（C19 のレジストリ）、HTTP の検証（C19）。
 - **種別**: エージェント（ループは `createGuardedAgent`）+ 開始・再開の組み立て。
 - **Requirements**: 4.2、4.3、4.4、4.5、4.6、4.8、4.15
@@ -411,8 +416,10 @@ erDiagram
 | | `messages` | `ModelMessage[]` | 承認要求までのモデルメッセージ（サーバーだけが持つ） |
 | | `approvals` | `PendingApproval[]` | `{ approvalId, toolCallId, toolName, input, decision?: boolean }` |
 | | `taint` | `boolean` | run の taint（再開後も引き継ぐ） |
-| | `usedSteps` / `usedTokens` / `usedMs` | `number` | 再開時の残り予算の計算に使う。`usedMs` は承認待ちの時間を含めない |
-| | `traceParent` | `string \| undefined` | 再開した処理を同じトレースに続けるための W3C traceparent |
+| | `usedSteps` / `usedMs` | `number` | 全区間の累計。再開時の残り予算と、終了時の合算に使う。`usedMs` は承認待ちの時間を含めない |
+| | `usedTokens` | `AgentTokenTotals` | `{ input, output, cacheRead, reasoning }` の累計。合計は持たず、予算は `input + output` で数える |
+| | `toolsCalled` | `string[]` | モデルが呼んだツール名の累計（呼んだ順、重複あり） |
+| | `traceParent` | `string \| undefined` | 再開した処理を同じトレースに続けるための、最初の区間のルートスパンの W3C traceparent |
 | `LedgerEntry`（プロセス内） | `approvalId`、`runId`、`toolCallId`、`toolName` | `string` | |
 | | `inputDigest` | `string` | 正規化した入力 JSON の SHA-256 |
 | | `state` | `"issued" \| "consumed" \| "expired"` | `consumed` と `expired` は終端 |

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { LoopLimits } from "../agents/guarded-agent";
+import type { AgentRunSummary, AgentTokenTotals, LoopLimits } from "../agents/guarded-agent";
 import { PlatformError } from "../errors";
 import {
 	allDecided,
 	exhaustedStopReason,
+	mergeSegment,
 	type PendingApproval,
 	type PendingRun,
 	recordDecision,
@@ -27,6 +28,13 @@ function approval(id: string, decision?: boolean): PendingApproval {
 	};
 }
 
+const tokens = (input: number, output: number, cacheRead = 0, reasoning = 0): AgentTokenTotals => ({
+	input,
+	output,
+	cacheRead,
+	reasoning,
+});
+
 function pendingRun(overrides: Partial<PendingRun> = {}): PendingRun {
 	return {
 		runId: "run-1",
@@ -34,8 +42,9 @@ function pendingRun(overrides: Partial<PendingRun> = {}): PendingRun {
 		approvals: [approval("1"), approval("2")],
 		taint: true,
 		usedSteps: 3,
-		usedTokens: 400,
+		usedTokens: tokens(300, 100),
 		usedMs: 12_000,
+		toolsCalled: ["readFile", "deleteFile"],
 		readOnly: false,
 		traceParent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
 		...overrides,
@@ -158,19 +167,41 @@ describe("remainingBudget", () => {
 	});
 
 	it("depends on the used counters only, never on how long the run waited", () => {
-		const fresh = pendingRun({ usedSteps: 0, usedTokens: 0, usedMs: 0 });
+		const fresh = pendingRun({ usedSteps: 0, usedTokens: tokens(0, 0), usedMs: 0 });
 		expect(remainingBudget(fresh, LIMITS)).toEqual({ steps: 10, tokens: 1000, ms: 60_000 });
 	});
 
+	it("counts input and output tokens, of which cached and reasoning tokens are parts", () => {
+		const run = pendingRun({ usedTokens: tokens(300, 100, 250, 80) });
+		expect(remainingBudget(run, LIMITS).tokens).toBe(600);
+	});
+
+	it.each([
+		["input", tokens(Number.NaN, 1)],
+		["output", tokens(1, Number.NaN)],
+	])("counts an unreadable %s count as the whole token budget", (_label, usedTokens) => {
+		expect(remainingBudget(pendingRun({ usedTokens }), LIMITS).tokens).toBeLessThanOrEqual(0);
+	});
+
+	it("does not let a negative count of one kind pay for the other", () => {
+		const hostile = pendingRun({ usedTokens: tokens(-500, 400) });
+		expect(remainingBudget(hostile, LIMITS).tokens).toBe(600);
+	});
+
+	it("leaves whole units only, so that they can serve as an agent's limits", () => {
+		const run = pendingRun({ usedSteps: 0.5, usedTokens: tokens(0.25, 0), usedMs: 59_999.5 });
+		expect(remainingBudget(run, LIMITS)).toEqual({ steps: 9, tokens: 999, ms: 0 });
+	});
+
 	it("reports a negative remainder for a limit that was overspent", () => {
-		const over = pendingRun({ usedSteps: 12, usedTokens: 1500, usedMs: 70_000 });
+		const over = pendingRun({ usedSteps: 12, usedTokens: tokens(1000, 500), usedMs: 70_000 });
 		expect(remainingBudget(over, LIMITS)).toEqual({ steps: -2, tokens: -500, ms: -10_000 });
 	});
 
 	it("treats a non-finite used counter as an exhausted limit", () => {
 		const hostile = pendingRun({
 			usedSteps: Number.NaN,
-			usedTokens: Number.POSITIVE_INFINITY,
+			usedTokens: tokens(Number.POSITIVE_INFINITY, 0),
 			usedMs: Number.NaN,
 		});
 		const remaining = remainingBudget(hostile, LIMITS);
@@ -180,7 +211,7 @@ describe("remainingBudget", () => {
 	});
 
 	it("does not let a negative used counter grow the budget past the limit", () => {
-		const hostile = pendingRun({ usedSteps: -5, usedTokens: -5, usedMs: -5 });
+		const hostile = pendingRun({ usedSteps: -5, usedTokens: tokens(-5, -5), usedMs: -5 });
 		expect(remainingBudget(hostile, LIMITS)).toEqual({ steps: 10, tokens: 1000, ms: 60_000 });
 	});
 });
@@ -221,5 +252,39 @@ describe("exhaustedStopReason", () => {
 		const spent = pendingRun({ usedSteps: 10 });
 		expect(exhaustedStopReason(remainingBudget(spent, LIMITS))).toBe("step-limit");
 		expect(exhaustedStopReason(remainingBudget(pendingRun(), LIMITS))).toBeUndefined();
+	});
+});
+
+describe("mergeSegment", () => {
+	const segment: AgentRunSummary = {
+		stopReason: "error",
+		steps: 2,
+		totalTokens: tokens(50, 20, 10, 5),
+		elapsedMs: 700,
+		toolsCalled: ["deleteFile", "listFiles"],
+		error: { code: "unexpected", message: "fixed" },
+	};
+	const earlier = pendingRun({ usedTokens: tokens(300, 100, 40, 3) });
+
+	it("adds what earlier segments used and ends the run the way the segment ended", () => {
+		expect(mergeSegment(earlier, segment)).toEqual({
+			stopReason: "error",
+			steps: 5,
+			totalTokens: tokens(350, 120, 50, 8),
+			elapsedMs: 12_700,
+			toolsCalled: ["readFile", "deleteFile", "deleteFile", "listFiles"],
+			error: { code: "unexpected", message: "fixed" },
+		});
+	});
+
+	it("changes neither side and returns a summary observers cannot change", () => {
+		const before = structuredClone({ earlier, segment });
+
+		const merged = mergeSegment(earlier, segment);
+
+		expect({ earlier, segment }).toEqual(before);
+		expect(Object.isFrozen(merged)).toBe(true);
+		expect(Object.isFrozen(merged.totalTokens)).toBe(true);
+		expect(Object.isFrozen(merged.toolsCalled)).toBe(true);
 	});
 });
