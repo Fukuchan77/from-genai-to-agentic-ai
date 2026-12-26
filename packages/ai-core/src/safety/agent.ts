@@ -1,4 +1,13 @@
-import type { FinishReason, LanguageModel, ModelMessage, ToolSet, UIMessageChunk } from "ai";
+import {
+	type FinishReason,
+	InvalidToolApprovalError,
+	InvalidToolApprovalSignatureError,
+	type LanguageModel,
+	type ModelMessage,
+	ToolCallNotFoundForApprovalError,
+	type ToolSet,
+	type UIMessageChunk,
+} from "ai";
 import { FatalLatch } from "../aci/fatal";
 import { asRiskAware, buildToolSet } from "../aci/tool-set";
 import type { AnyAciTool, DisabledTool } from "../aci/types";
@@ -27,6 +36,7 @@ import { createTracingObserver, withRunSpan } from "../observability/span";
 import type { Clock } from "../ports/clock";
 import type { RagDatabase } from "../rag/db";
 import type { ApprovalBinding, ApprovalGate, ApprovalRequestedPart } from "./approval-gate";
+import type { LedgerFailureReason } from "./approval-ledger";
 import { createRunSafety, type InjectionWarning } from "./external-content";
 import { createGithubIssueTool, GITHUB_ISSUE_TOOL_NAME } from "./github-issue";
 import { allDecided, type PendingApproval, type PendingRun, recordDecision } from "./pending-run";
@@ -102,6 +112,25 @@ export interface SafetyRunHandle {
 	/** The tools this run was not given, and why. */
 	readonly disabled: readonly DisabledTool[];
 }
+
+/**
+ * What became of the answers. Unless the run was resumed, nothing ran, no approval was spent and
+ * `pending` is unchanged, and the answer named by `approvalId` is in the audit log if that can be
+ * written.
+ */
+export type ResumeSafetyRunResult =
+	| { readonly status: "resumed"; readonly run: SafetyRunHandle }
+	/**
+	 * The answer does not match a waiting request. The right answers can still resume the run,
+	 * unless its approvals were already spent (`consumed`).
+	 */
+	| {
+			readonly status: "rejected";
+			readonly approvalId: string;
+			readonly reason: Exclude<LedgerFailureReason, "expired"> | "already-decided";
+	  }
+	/** The request expired while it was waiting; it can never be answered again. */
+	| { readonly status: "expired"; readonly approvalId: string };
 
 /** Long-term semantic memory is not part of this agent. */
 const MEMORY: readonly MemoryKind[] = ["short-term", "state"];
@@ -213,9 +242,14 @@ function recordRefusals(
 
 /**
  * Runs the agent from `segment.messages` until it ends or stops for approval. The agent is built
- * before anything runs, so a configuration error is thrown to the caller.
+ * before anything runs, so a configuration error is thrown to the caller. `onFault` is given every
+ * raw error of the run, which goes nowhere else.
  */
-function runSegment(run: RunSettings, segment: Segment): SafetyRunHandle {
+function runSegment(
+	run: RunSettings,
+	segment: Segment,
+	onFault: (error: unknown) => void = () => {},
+): SafetyRunHandle {
 	const { runId, entry, gate, limits, clock } = run;
 	const cancelled = new AbortController();
 	const signal = AbortSignal.any([run.signal, cancelled.signal]);
@@ -291,9 +325,13 @@ function runSegment(run: RunSettings, segment: Segment): SafetyRunHandle {
 			tracing.onRunEnd(summary);
 			return { status: "finished", summary };
 		};
+		// Settles the run and gives the fixed text; the raw error goes no further than `onFault`.
+		const onError = (error: unknown): string => {
+			onFault(error);
+			return guarded.onError(error);
+		};
 		const fail = async (error: unknown): Promise<AgentRunSummary> => {
-			// `onError` settles the run and gives the fixed text; the raw error is dropped.
-			send({ type: "error", errorText: guarded.onError(error) });
+			send({ type: "error", errorText: onError(error) });
 			return guarded.done;
 		};
 		try {
@@ -301,9 +339,7 @@ function runSegment(run: RunSettings, segment: Segment): SafetyRunHandle {
 				messages: [...segment.messages],
 				abortSignal: guarded.abortSignal,
 			});
-			source = createSanitizingUIStream(
-				result.toUIMessageStream({ onError: guarded.onError }),
-			).getReader();
+			source = createSanitizingUIStream(result.toUIMessageStream({ onError })).getReader();
 			// Read here rather than on demand: the run ends even if nobody reads the stream.
 			for (let next = await source.read(); !next.done; next = await source.read()) {
 				send(next.value);
@@ -375,19 +411,30 @@ export function startSafetyRun(params: StartSafetyRunParams): SafetyRunHandle {
 	});
 }
 
+/** An answer that matches no request that can still be answered. */
+interface Mismatch {
+	readonly approvalId: string;
+	readonly reason: LedgerFailureReason | "already-decided";
+}
+
 /**
- * Matches the answers to the waiting requests and spends the approvals: all of them, or, when this
- * throws, none.
+ * Matches the answers to the waiting requests and spends the approvals: all of them, or, when one
+ * answer does not match, none.
  */
 function spendApprovals(
 	gate: ApprovalGate,
 	pending: PendingRun,
 	decisions: readonly ApprovalAnswer[],
-): readonly PendingApproval[] {
-	const answered = decisions.reduce(
-		(run, { approvalId, approved }) => recordDecision(run, approvalId, approved),
-		pending,
-	);
+): { readonly approvals: readonly PendingApproval[] } | { readonly mismatch: Mismatch } {
+	let answered = pending;
+	for (const { approvalId, approved } of decisions) {
+		const asked = answered.approvals.find((each) => each.approvalId === approvalId);
+		if (asked === undefined) return { mismatch: { approvalId, reason: "unknown" } };
+		if (asked.decision !== undefined) {
+			return { mismatch: { approvalId, reason: "already-decided" } };
+		}
+		answered = recordDecision(answered, approvalId, approved);
+	}
 	if (!allDecided(answered)) {
 		throw new PlatformError("invalid-request", "Not every approval of this run has a decision.", {
 			reason: "undecided",
@@ -402,13 +449,70 @@ function spendApprovals(
 		})),
 	);
 	if (!verdict.ok) {
-		throw new PlatformError(
-			"invalid-request",
-			"The answer does not match an approval request that can still be answered.",
-			{ reason: verdict.reason },
-		);
+		return { mismatch: { approvalId: verdict.approvalId, reason: verdict.reason } };
 	}
-	return answered.approvals;
+	return { approvals: answered.approvals };
+}
+
+/** Writes an answer that runs nothing to the audit log. */
+function recordRefusedAnswer(
+	gate: ApprovalGate,
+	pending: PendingRun,
+	approvalId: string,
+	reason: string,
+): void {
+	const asked = pending.approvals.find((each) => each.approvalId === approvalId);
+	try {
+		gate.record({
+			runId: pending.runId,
+			approvalId,
+			// An ID the run never issued belongs to no tool.
+			toolName: asked?.toolName ?? "",
+			input: asked?.input ?? null,
+			decision: reason === "expired" ? "expired" : "rejected",
+			reason,
+		});
+	} catch {
+		// Nothing runs either way, and the gate remembers that its log is failing.
+	}
+}
+
+/** An HMAC-SHA-256 in base64url without padding, which is how the SDK signs a request. */
+const SIGNATURE_SHAPE = /^[\w-]{43}$/u;
+
+/**
+ * Empties each request signature that has not even the shape of one. The SDK would fail to decode
+ * it with an error that names no approval; an empty one it refuses as a wrong signature.
+ */
+function withReadableSignatures(messages: readonly ModelMessage[]): ModelMessage[] {
+	return messages.map((message) => {
+		if (message.role !== "assistant" || !Array.isArray(message.content)) return message;
+		const content = message.content.map((part) =>
+			part?.type === "tool-approval-request" &&
+			part.signature !== undefined &&
+			!(typeof part.signature === "string" && SIGNATURE_SHAPE.test(part.signature))
+				? { ...part, signature: "" }
+				: part,
+		);
+		return { ...message, content };
+	});
+}
+
+/**
+ * Names the SDK's refusal to act on an answer because the kept messages no longer hold what was
+ * approved. The SDK checks every approved call before it runs the first one.
+ */
+function approvalFaultOf(error: unknown) {
+	if (InvalidToolApprovalSignatureError.isInstance(error)) {
+		return { approvalId: error.approvalId, reason: "signature-mismatch" };
+	}
+	if (
+		InvalidToolApprovalError.isInstance(error) ||
+		ToolCallNotFoundForApprovalError.isInstance(error)
+	) {
+		return { approvalId: error.approvalId, reason: "request-not-found" };
+	}
+	return undefined;
 }
 
 /**
@@ -447,22 +551,39 @@ function recordAnswer(gate: ApprovalGate, runId: string, approval: PendingApprov
  * runs with the input it was asked for, a denied one is reported to the model as denied, and the
  * agent goes on. The run is tainted from the start if it was when it stopped.
  *
- * Throws a `PlatformError` with `details.reason`, and runs and spends nothing, when a request is
- * left unanswered or an answer does not match a request that can still be answered. A
- * configuration error is thrown as at the start, but by then the approvals are spent.
+ * An answer that does not match a request that can still be answered is recorded and returned as
+ * `rejected` or `expired`. When the kept messages no longer hold the request or the call of an
+ * approval, or its signature does not match, the server's own state cannot be trusted: the resumed
+ * run then ends as an error without running any call, and the audit log says so. The SDK checks the
+ * signatures of approved calls only, and a run stopped before that check ends as aborted.
+ *
+ * Throws a `PlatformError` when a request is left unanswered; nothing is spent. A configuration
+ * error is thrown as at the start, but by then the approvals are spent.
  */
-export function resumeSafetyRun(params: ResumeSafetyRunParams): SafetyRunHandle {
+export function resumeSafetyRun(params: ResumeSafetyRunParams): ResumeSafetyRunResult {
 	const { pending, decisions, ...settings } = params;
 	const run = { ...settings, runId: pending.runId };
-	const approvals = spendApprovals(run.gate, pending, decisions);
+	const spent = spendApprovals(run.gate, pending, decisions);
+	if ("mismatch" in spent) {
+		const { approvalId, reason } = spent.mismatch;
+		recordRefusedAnswer(run.gate, pending, approvalId, reason);
+		return reason === "expired"
+			? { status: "expired", approvalId }
+			: { status: "rejected", approvalId, reason };
+	}
 	const answers: ModelMessage = {
 		role: "tool",
-		content: approvals.map((approval) => recordAnswer(run.gate, run.runId, approval)),
+		content: spent.approvals.map((approval) => recordAnswer(run.gate, run.runId, approval)),
 	};
-	return runSegment(run, {
-		messages: [...pending.messages, answers],
+	const segment: Segment = {
+		messages: [...withReadableSignatures(pending.messages), answers],
 		readOnly: pending.readOnly,
 		tainted: pending.taint,
 		used: pending,
+	};
+	const handle = runSegment(run, segment, (error) => {
+		const fault = approvalFaultOf(error);
+		if (fault) recordRefusedAnswer(run.gate, pending, fault.approvalId, fault.reason);
 	});
+	return { status: "resumed", run: handle };
 }

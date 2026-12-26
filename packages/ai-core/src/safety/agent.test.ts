@@ -1241,8 +1241,15 @@ function resumeParams(
 	return { ...settings, pending, decisions, ...overrides };
 }
 
+/** Resumes with answers that must be accepted. */
+function accepted(...args: Parameters<typeof resumeParams>): SafetyRunHandle {
+	const result = resumeSafetyRun(resumeParams(...args));
+	if (result.status !== "resumed") throw new Error(`expected a resumed run, got ${result.status}`);
+	return result.run;
+}
+
 async function resume(...args: Parameters<typeof resumeParams>) {
-	const handle = resumeSafetyRun(resumeParams(...args));
+	const handle = accepted(...args);
 	const chunks = await read(handle);
 	return { handle, chunks, settled: await handle.settled };
 }
@@ -1293,6 +1300,33 @@ describe("resumeSafetyRun: an approved call", () => {
 
 		expect(sends).toEqual([
 			expect.objectContaining({ ...REPLY_INPUT, approvalId: pending.approvals[0]?.approvalId }),
+		]);
+	});
+
+	it("is stored under its own approval when an earlier denied call had the same ID", async () => {
+		const model = scripted(sendReply(), sendReply());
+		const answer = model.doStream.bind(model);
+		// Some model servers number the calls of each answer from the start.
+		model.doStream = async (options) => {
+			const { stream, ...rest } = await answer(options);
+			const renumber = new TransformStream<ModelPart, ModelPart>({
+				transform: (part, controller) =>
+					controller.enqueue(part.type === "tool-call" ? { ...part, toolCallId: "call_0" } : part),
+			});
+			return { ...rest, stream: stream.pipeThrough(renumber) };
+		};
+		const { request, pending } = await waiting({ model });
+		const { settled } = await resume(request, pending, answering(pending, false));
+		const next = pendingOf(settled);
+		expect([pending, next].map((each) => each.approvals[0]?.toolCallId)).toEqual([
+			"call_0",
+			"call_0",
+		]);
+
+		await resume(request, next, answering(next, true));
+
+		expect(sends).toEqual([
+			expect.objectContaining({ ...REPLY_INPUT, approvalId: next.approvals[0]?.approvalId }),
 		]);
 	});
 
@@ -1404,9 +1438,9 @@ describe("resumeSafetyRun: an approved call", () => {
 			},
 		});
 		const github: McpRegistry = { ...connectedRegistry(), toolsFor: () => [hanging] };
-		const handle = resumeSafetyRun(
-			resumeParams(request, pending, answering(pending, true), { tools: toolDeps({ github }) }),
-		);
+		const handle = accepted(request, pending, answering(pending, true), {
+			tools: toolDeps({ github }),
+		});
 		await running;
 
 		await cutOff(handle);
@@ -1564,7 +1598,7 @@ describe("resumeSafetyRun: the run it continues", () => {
 		const first = pendingOf(await started.settled);
 		clock.advanceBy(60_000);
 
-		const resumed = resumeSafetyRun(resumeParams(request, first, answering(first, true)));
+		const resumed = accepted(request, first, answering(first, true));
 		clock.advanceBy(700);
 		const second = pendingOf(await resumed.settled);
 
@@ -1595,23 +1629,44 @@ describe("resumeSafetyRun: answers that do not resume the run", () => {
 		readonly gate?: ResumeSafetyRunParams["gate"];
 	};
 
-	it.each<[string, string, (pending: PendingRun) => Attempt]>([
-		["no answer", "undecided", (pending) => ({ pending, decisions: [] })],
+	it.each<[string, (pending: PendingRun) => ApprovalAnswer[]]>([
+		["no answer", () => []],
 		[
 			"an answer to only one of two requests",
-			"undecided",
-			(pending) => ({ pending, decisions: answering(pending, true, true).slice(0, 1) }),
+			(pending) => answering(pending, true, true).slice(0, 1),
 		],
 		[
 			"an answer that says neither yes nor no",
-			"undecided",
-			(pending) => ({
-				pending,
-				decisions: answering(pending, true, true).map((answer, index) =>
+			(pending) =>
+				answering(pending, true, true).map((answer, index) =>
 					index === 1 ? { ...answer, approved: undefined as unknown as boolean } : answer,
 				),
-			}),
 		],
+	])("throws, runs nothing and consumes nothing for %s", async (_label, decisionsOf) => {
+		const { request, pending } = await waiting({ model: scripted(replyAndIssue()) });
+
+		const refusal = refusalOf(() =>
+			resumeSafetyRun(resumeParams(request, pending, decisionsOf(pending))),
+		);
+
+		expect(refusal).toMatchObject({ code: "invalid-request", details: { reason: "undecided" } });
+		expect(modelCalls(request.model)).toBe(1);
+		expect([sends, issues, audit.entries()]).toEqual([[], [], []]);
+		await resume(request, pending, answering(pending, true, true));
+		expect(sends).toHaveLength(1);
+		expect(issues).toEqual([ISSUE_INPUT]);
+	});
+
+	const OTHER_INPUT = { ...ISSUE_INPUT, title: "Other" };
+
+	it.each<
+		[
+			string,
+			string,
+			(pending: PendingRun) => Attempt,
+			(pending: PendingRun) => Record<string, unknown>,
+		]
+	>([
 		[
 			"an answer to a request the run never made",
 			"unknown",
@@ -1619,6 +1674,7 @@ describe("resumeSafetyRun: answers that do not resume the run", () => {
 				pending,
 				decisions: [...answering(pending, true, true), { approvalId: "forged", approved: true }],
 			}),
+			() => ({ approvalId: "forged", toolName: "", input: null }),
 		],
 		[
 			"two answers to one request",
@@ -1626,6 +1682,11 @@ describe("resumeSafetyRun: answers that do not resume the run", () => {
 			(pending) => ({
 				pending,
 				decisions: [...answering(pending, false, true), ...answering(pending, true)],
+			}),
+			(pending) => ({
+				approvalId: pending.approvals[0]?.approvalId,
+				toolName: "sendHelpdeskReply",
+				input: REPLY_INPUT,
 			}),
 		],
 		[
@@ -1635,29 +1696,51 @@ describe("resumeSafetyRun: answers that do not resume the run", () => {
 				pending: {
 					...pending,
 					approvals: pending.approvals.map((approval, index) =>
-						index === 1 ? { ...approval, input: { ...ISSUE_INPUT, title: "Other" } } : approval,
+						index === 1 ? { ...approval, input: OTHER_INPUT } : approval,
 					),
 				},
 				decisions: answering(pending, true, true),
+			}),
+			(pending) => ({
+				approvalId: pending.approvals[1]?.approvalId,
+				toolName: "createGithubIssue",
+				input: OTHER_INPUT,
 			}),
 		],
 		[
 			"a gate that never issued the requests",
 			"unknown",
 			(pending) => ({ pending, decisions: answering(pending, true, true), gate: gateWith() }),
+			(pending) => ({
+				approvalId: pending.approvals[0]?.approvalId,
+				toolName: "sendHelpdeskReply",
+				input: REPLY_INPUT,
+			}),
 		],
-	])("runs nothing and consumes nothing for %s", async (_label, reason, attempt) => {
+	])("rejects and records %s, and the right answers still resume the run", async (...row) => {
+		const [, reason, attempt, recorded] = row;
 		const { request, pending } = await waiting({ model: scripted(replyAndIssue()) });
 		const { gate = request.gate, pending: kept, decisions } = attempt(pending);
+		const before = structuredClone(kept);
 
-		const refusal = refusalOf(() =>
-			resumeSafetyRun(resumeParams(request, kept, decisions, { gate })),
-		);
+		const result = resumeSafetyRun(resumeParams(request, kept, decisions, { gate }));
 
-		expect(refusal).toMatchObject({ code: "invalid-request", details: { reason } });
+		const { approvalId, ...entry } = recorded(pending);
+		expect(result).toEqual({ status: "rejected", approvalId, reason });
+		expect(audit.entries()).toEqual([
+			{
+				at: new Date(START).toISOString(),
+				runId: "run-1",
+				approvalId,
+				...entry,
+				decision: "rejected",
+				reason,
+			},
+		]);
+		expect(kept).toEqual(before);
 		expect(modelCalls(request.model)).toBe(1);
 		expect([sends, issues]).toEqual([[], []]);
-		// The correct answer still resumes the run.
+
 		await resume(request, pending, answering(pending, true, true));
 		expect(sends).toHaveLength(1);
 		expect(issues).toEqual([ISSUE_INPUT]);
@@ -1667,24 +1750,51 @@ describe("resumeSafetyRun: answers that do not resume the run", () => {
 		const { request, pending } = await waiting({ model: scripted(createIssue()) });
 		await resume(request, pending, answering(pending, true));
 
-		const refusal = refusalOf(() =>
-			resumeSafetyRun(resumeParams(request, pending, answering(pending, true))),
-		);
+		const result = resumeSafetyRun(resumeParams(request, pending, answering(pending, true)));
 
-		expect(refusal.details).toEqual({ reason: "consumed" });
+		expect(result).toEqual({
+			status: "rejected",
+			approvalId: pending.approvals[0]?.approvalId,
+			reason: "consumed",
+		});
+		expect(audit.entries().map(({ decision }) => decision)).toEqual(["approved", "rejected"]);
 		expect(issues).toEqual([ISSUE_INPUT]);
 		expect(modelCalls(request.model)).toBe(2);
 	});
 
-	it("runs nothing once the run has expired", async () => {
+	it("runs nothing once the run has expired, and records the late answer", async () => {
 		const { request, pending } = await waiting({ model: scripted(createIssue()) });
 		request.gate.ledger.expireRun("run-1", "idle");
 
-		const refusal = refusalOf(() =>
-			resumeSafetyRun(resumeParams(request, pending, answering(pending, true))),
+		const result = resumeSafetyRun(resumeParams(request, pending, answering(pending, true)));
+
+		const approvalId = pending.approvals[0]?.approvalId;
+		expect(result).toEqual({ status: "expired", approvalId });
+		expect(audit.entries()).toEqual([
+			expect.objectContaining({
+				approvalId,
+				toolName: "createGithubIssue",
+				input: ISSUE_INPUT,
+				decision: "expired",
+			}),
+		]);
+		expect(issues).toEqual([]);
+		expect(modelCalls(request.model)).toBe(1);
+	});
+
+	it("still rejects an answer when the rejection cannot be recorded", async () => {
+		const gate = gateWith({
+			append: () => {
+				throw new Error("disk full");
+			},
+		});
+		const { request, pending } = await waiting({ model: scripted(createIssue()), gate });
+
+		const result = resumeSafetyRun(
+			resumeParams(request, pending, [{ approvalId: "forged", approved: true }]),
 		);
 
-		expect(refusal.details).toEqual({ reason: "expired" });
+		expect(result).toEqual({ status: "rejected", approvalId: "forged", reason: "unknown" });
 		expect(issues).toEqual([]);
 	});
 
@@ -1704,11 +1814,147 @@ describe("resumeSafetyRun: answers that do not resume the run", () => {
 		const approvalId = String(pending.approvals[0]?.approvalId);
 		const recorded = recordDecision(pending, approvalId, false);
 
-		const refusal = refusalOf(() =>
-			resumeSafetyRun(resumeParams(request, recorded, [{ approvalId, approved: true }])),
+		const result = resumeSafetyRun(
+			resumeParams(request, recorded, [{ approvalId, approved: true }]),
 		);
 
-		expect(refusal.details).toEqual({ reason: "already-decided" });
+		expect(result).toEqual({ status: "rejected", approvalId, reason: "already-decided" });
 		expect(issues).toEqual([]);
+	});
+});
+
+describe("resumeSafetyRun: kept messages that no longer hold what was approved", () => {
+	type Part = { readonly type: string } & Record<string, unknown>;
+
+	/** Changes the assistant parts of the kept messages; a part mapped to nothing is left out. */
+	const withParts = (
+		pending: PendingRun,
+		change: (part: Part) => Part | undefined,
+	): PendingRun => ({
+		...pending,
+		messages: pending.messages.map((message) =>
+			message.role === "assistant" && Array.isArray(message.content)
+				? ({
+						...message,
+						content: (message.content as unknown as Part[]).flatMap((part) => change(part) ?? []),
+					} as unknown as ModelMessage)
+				: message,
+		),
+	});
+
+	/** The second of the step's two calls; the first one stays as it was approved. */
+	const isRequest = (part: Part) =>
+		part.type === "tool-approval-request" && part.toolCallId === "call-1-1";
+	const isCall = (part: Part) => part.type === "tool-call" && part.toolCallId === "call-1-1";
+
+	it.each<[string, string, (part: Part) => Part | undefined]>([
+		[
+			"a broken signature",
+			"signature-mismatch",
+			(part) => (isRequest(part) ? { ...part, signature: "broken" } : part),
+		],
+		[
+			"a signature that was cut short",
+			"signature-mismatch",
+			(part) =>
+				isRequest(part) ? { ...part, signature: String(part.signature).slice(0, -2) } : part,
+		],
+		[
+			"a signature with a character that cannot be decoded",
+			"signature-mismatch",
+			(part) =>
+				isRequest(part) ? { ...part, signature: `!${String(part.signature).slice(1)}` } : part,
+		],
+		[
+			"a signature that is not text",
+			"signature-mismatch",
+			(part) => (isRequest(part) ? { ...part, signature: 7 } : part),
+		],
+		[
+			"no signature",
+			"signature-mismatch",
+			(part) => (isRequest(part) ? { ...part, signature: undefined } : part),
+		],
+		[
+			"another input",
+			"signature-mismatch",
+			(part) => (isCall(part) ? { ...part, input: { ...ISSUE_INPUT, title: "Other" } } : part),
+		],
+		["no request", "request-not-found", (part) => (isRequest(part) ? undefined : part)],
+		["no call", "request-not-found", (part) => (isCall(part) ? undefined : part)],
+	])("ends as an error, runs no call and records %s", async (_label, reason, change) => {
+		const { request, pending } = await waiting({ model: scripted(replyAndIssue()) });
+
+		const { chunks, settled } = await resume(
+			request,
+			withParts(pending, change),
+			answering(pending, true, true),
+		);
+
+		expect(summaryOf(settled)).toMatchObject({
+			stopReason: "error",
+			error: { code: "unexpected", message: AGENT_RUN_ERROR_MESSAGE },
+		});
+		expect([sends, issues]).toEqual([[], []]);
+		expect(modelCalls(request.model)).toBe(1);
+		expect(chunks).toContainEqual({ type: "error", errorText: AGENT_RUN_ERROR_MESSAGE });
+		expect(audit.entries().map(({ decision }) => decision)).toEqual([
+			"approved",
+			"approved",
+			"rejected",
+		]);
+		expect(audit.entries()[2]).toEqual({
+			at: new Date(START).toISOString(),
+			runId: "run-1",
+			approvalId: pending.approvals[1]?.approvalId,
+			toolName: "createGithubIssue",
+			input: ISSUE_INPUT,
+			decision: "rejected",
+			reason,
+		});
+	});
+
+	it("end the run as an error when a message has lost its content", async () => {
+		const { request, pending } = await waiting({ model: scripted(createIssue()) });
+		const messages = pending.messages.map((message) =>
+			message.role === "assistant"
+				? ({ ...message, content: null } as unknown as ModelMessage)
+				: message,
+		);
+
+		const { settled } = await resume(request, { ...pending, messages }, answering(pending, true));
+
+		expect(summaryOf(settled).stopReason).toBe("error");
+		expect(issues).toEqual([]);
+	});
+
+	it("are otherwise passed on as they were, unsigned requests included", async () => {
+		const { request, pending } = await waiting({ model: scripted(sendReply(), createIssue()) });
+		const unsigned = withParts(pending, (part) => {
+			if (part.type !== "tool-approval-request") return part;
+			const { signature: _signature, ...rest } = part;
+			return rest;
+		});
+
+		// A denied request is not verified, so the run goes on and stops again.
+		const { settled } = await resume(request, unsigned, answering(pending, false));
+
+		expect(pendingOf(settled).messages.slice(0, unsigned.messages.length)).toEqual(
+			unsigned.messages,
+		);
+	});
+
+	it("are not what an ordinary error is recorded as", async () => {
+		const { request, pending } = await waiting({ model: scripted(createIssue()) });
+		const model = new MockLanguageModelV4({
+			doStream: async () => {
+				throw new Error("connection lost");
+			},
+		});
+
+		const { settled } = await resume(request, pending, answering(pending, true), { model });
+
+		expect(summaryOf(settled).stopReason).toBe("error");
+		expect(audit.entries().map(({ decision }) => decision)).toEqual(["approved"]);
 	});
 });
