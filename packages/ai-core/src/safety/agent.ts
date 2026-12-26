@@ -15,6 +15,7 @@ import type { StopReason } from "../agents/stop-reason";
 import { FEATURE_REQUIREMENTS } from "../config/feature-requirements";
 import type { CompactionSummarizer } from "../context/compaction";
 import { createAgentMemory, type MemoryKind } from "../context/memory/agent-memory";
+import { PlatformError } from "../errors";
 import { type CreateFileToolsOptions, createFileTools } from "../files/tools";
 import type { Mailbox } from "../helpdesk/mailbox";
 import { createReadTicketTool, createSendHelpdeskReplyTool } from "../helpdesk/reply-tool";
@@ -28,7 +29,7 @@ import type { RagDatabase } from "../rag/db";
 import type { ApprovalBinding, ApprovalGate, ApprovalRequestedPart } from "./approval-gate";
 import { createRunSafety, type InjectionWarning } from "./external-content";
 import { createGithubIssueTool, GITHUB_ISSUE_TOOL_NAME } from "./github-issue";
-import type { PendingRun } from "./pending-run";
+import { allDecided, type PendingApproval, type PendingRun, recordDecision } from "./pending-run";
 import { SAFETY_SYSTEM_PROMPT } from "./prompt";
 import { createSanitizingUIStream } from "./sanitize";
 
@@ -67,6 +68,21 @@ export interface StartSafetyRunParams {
 	readonly onWarning?: ((warning: InjectionWarning) => void) | undefined;
 }
 
+/** The learner's answer to one approval request of a stopped run. */
+export interface ApprovalAnswer {
+	readonly approvalId: string;
+	readonly approved: boolean;
+}
+
+/** The run's ID and read-only mode come from `pending`, not from the caller. */
+export interface ResumeSafetyRunParams
+	extends Omit<StartSafetyRunParams, "runId" | "prompt" | "readOnly"> {
+	/** What `settled` handed back when the run stopped, with any answer recorded on it since. */
+	readonly pending: PendingRun;
+	/** The answers not yet recorded on `pending`; together they must answer every request. */
+	readonly decisions: readonly ApprovalAnswer[];
+}
+
 export type SafetyRunSettled =
 	| { readonly status: "finished"; readonly summary: AgentRunSummary }
 	| { readonly status: "awaiting-approval"; readonly pending: PendingRun };
@@ -103,10 +119,18 @@ const CUT_OFF: ReadonlySet<StopReason> = new Set(["aborted", "timeout", "error"]
  */
 const CALLS_RAN: ReadonlySet<FinishReason> = new Set<FinishReason>(["stop", "tool-calls"]);
 
+// Fixed sentences: a denial reason goes back to the model.
+const DENIED_REASON = "The learner denied this action, so it was not run.";
+const UNRECORDED_REASON = "The approval could not be recorded, so the action was not run.";
+
 /** What differs between the parts of one run that stops for approval. */
 interface Segment {
 	readonly messages: readonly ModelMessage[];
 	readonly readOnly: boolean;
+	/** True when an earlier part read content from outside. */
+	readonly tainted: boolean;
+	/** What the earlier parts used. */
+	readonly used: Pick<PendingRun, "usedSteps" | "usedTokens" | "usedMs">;
 }
 
 type RunSettings = Omit<StartSafetyRunParams, "prompt" | "readOnly">;
@@ -198,6 +222,7 @@ function runSegment(run: RunSettings, segment: Segment): SafetyRunHandle {
 	const safety = createRunSafety({
 		log: createExternalContentLog(),
 		onWarning: run.onWarning,
+		initiallyTainted: segment.tainted,
 	});
 	const memory = createAgentMemory(
 		{ scope: `safety:${runId}`, kinds: MEMORY },
@@ -309,10 +334,11 @@ function runSegment(run: RunSettings, segment: Segment): SafetyRunHandle {
 					messages,
 					approvals,
 					taint: safety.tainted(),
-					usedSteps: summary.steps,
+					usedSteps: segment.used.usedSteps + summary.steps,
 					// What the token budget counts.
-					usedTokens: summary.totalTokens.input + summary.totalTokens.output,
-					usedMs: summary.elapsedMs,
+					usedTokens:
+						segment.used.usedTokens + summary.totalTokens.input + summary.totalTokens.output,
+					usedMs: segment.used.usedMs + summary.elapsedMs,
 					readOnly: segment.readOnly,
 					traceParent,
 				},
@@ -341,5 +367,102 @@ function runSegment(run: RunSettings, segment: Segment): SafetyRunHandle {
  */
 export function startSafetyRun(params: StartSafetyRunParams): SafetyRunHandle {
 	const { prompt, readOnly, ...run } = params;
-	return runSegment(run, { messages: [{ role: "user", content: prompt }], readOnly });
+	return runSegment(run, {
+		messages: [{ role: "user", content: prompt }],
+		readOnly,
+		tainted: false,
+		used: { usedSteps: 0, usedTokens: 0, usedMs: 0 },
+	});
+}
+
+/**
+ * Matches the answers to the waiting requests and spends the approvals: all of them, or, when this
+ * throws, none.
+ */
+function spendApprovals(
+	gate: ApprovalGate,
+	pending: PendingRun,
+	decisions: readonly ApprovalAnswer[],
+): readonly PendingApproval[] {
+	const answered = decisions.reduce(
+		(run, { approvalId, approved }) => recordDecision(run, approvalId, approved),
+		pending,
+	);
+	if (!allDecided(answered)) {
+		throw new PlatformError("invalid-request", "Not every approval of this run has a decision.", {
+			reason: "undecided",
+		});
+	}
+	const verdict = gate.ledger.consumeAll(
+		answered.approvals.map(({ approvalId, toolCallId, input }) => ({
+			runId: answered.runId,
+			approvalId,
+			toolCallId,
+			input,
+		})),
+	);
+	if (!verdict.ok) {
+		throw new PlatformError(
+			"invalid-request",
+			"The answer does not match an approval request that can still be answered.",
+			{ reason: verdict.reason },
+		);
+	}
+	return answered.approvals;
+}
+
+/**
+ * Writes one answer to the audit log and turns it into the response the SDK acts on. Only `true`
+ * approves. An approval that cannot be recorded is answered as a denial, so no approved action runs
+ * without a record of it.
+ */
+function recordAnswer(gate: ApprovalGate, runId: string, approval: PendingApproval) {
+	const { approvalId, toolName, input } = approval;
+	const entry = { runId, approvalId, toolName, input };
+	let approved = approval.decision === true;
+	let reason = DENIED_REASON;
+	try {
+		gate.record({ ...entry, decision: approved ? "approved" : "denied" });
+	} catch {
+		if (approved) {
+			approved = false;
+			reason = UNRECORDED_REASON;
+			try {
+				gate.record({ ...entry, decision: "denied", reason });
+			} catch {
+				// The call does not run either way, and the gate remembers that its log is failing.
+			}
+		}
+	}
+	return {
+		type: "tool-approval-response" as const,
+		approvalId,
+		approved,
+		...(approved ? {} : { reason }),
+	};
+}
+
+/**
+ * Continues a run that stopped for approval, once every request has an answer: an approved call
+ * runs with the input it was asked for, a denied one is reported to the model as denied, and the
+ * agent goes on. The run is tainted from the start if it was when it stopped.
+ *
+ * Throws a `PlatformError` with `details.reason`, and runs and spends nothing, when a request is
+ * left unanswered or an answer does not match a request that can still be answered. A
+ * configuration error is thrown as at the start, but by then the approvals are spent.
+ */
+export function resumeSafetyRun(params: ResumeSafetyRunParams): SafetyRunHandle {
+	const { pending, decisions, ...settings } = params;
+	const run = { ...settings, runId: pending.runId };
+	const approvals = spendApprovals(run.gate, pending, decisions);
+	const answers: ModelMessage = {
+		role: "tool",
+		content: approvals.map((approval) => recordAnswer(run.gate, run.runId, approval)),
+	};
+	return runSegment(run, {
+		messages: [...pending.messages, answers],
+		readOnly: pending.readOnly,
+		tainted: pending.taint,
+		used: pending,
+	});
 }
