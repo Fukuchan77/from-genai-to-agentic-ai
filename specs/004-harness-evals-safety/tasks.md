@@ -699,7 +699,7 @@ _Traces:_ REQ-004, REQ-005, C12
   _Traces:_ REQ-004, C7, C12
   _Done when:_ `resumeSafetyRun({ pending, decisions, ... })` が、`consumeAll` で一致した判断について、保持したメッセージに `tool-approval-response` を足して `agent.stream({ messages })` で再開する。承認ならツールが承認した引数のまま 1 回だけ実行され、拒否ならツールを実行せず `execution-denied` がエージェントへ返ってループが続き、監査に `approved` / `denied` が残り、再開後の最終出力もサニタイズされる
   _Prove:_ 承認した引数のまま実行 → 再開時に入力を書き換えて渡す; 1 回だけ実行 → 承認済みの呼び出しを再開の前にも `execute` する（実行が 2 回になる）; 拒否で実行しない → 拒否を `approved: true` で送る; 拒否の後も続く → 拒否で run を終える; 承認・拒否の監査（from 7.4） → `approved` / `denied` の記録を外す; 再開後のサニタイズ → 再開のストリームを `createSanitizingUIStream` に通さない
-- [ ] 15.4 照合の不一致、署名の失敗、失効
+- [x] 15.4 照合の不一致、署名の失敗、失効
   _Boundary:_ `ai-core/safety/agent.ts`, `ai-core/safety/agent.test.ts`, `ai-core/safety/approval-ledger.ts`, `ai-core/safety/approval-ledger.test.ts`
   _Depends:_ 15.3
   _Requirements:_ 4.3, 4.5, 4.9, 4.12
@@ -725,7 +725,8 @@ _Traces:_ REQ-004, REQ-005, C12
 
 <!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
 - 15.2: 開始の区間だけの `used*` を返す。再開では `pending.used*` に加える。ストリームは読まれなくても最後まで進み、cancel で run を中断する。
-- 15.3: 承認は、エージェントを作る前に台帳でまとめて消費し、監査に書く。その後の設定エラーや中断では、承認は使用済みのまま何も実行されない。監査の `approved` は判断の記録で、実行の記録ではない。台帳が拒否した判断は `PlatformError`（`details.reason`）で投げる。15.4 は `rejected` を返すとあるので、15.4 の開始時にどちらかに決める。
+- 15.3: 承認は、エージェントを作る前に台帳でまとめて消費し、監査に書く。その後の設定エラーや中断では、承認は使用済みのまま何も実行されない。監査の `approved` は判断の記録で、実行の記録ではない。台帳が拒否した判断は `PlatformError`（`details.reason`）で投げる。この最後の点は 15.4 で戻り値に変えた。
+- 15.4: `resumeSafetyRun` は `resumed` / `rejected` / `expired` を返し、判断がそろわない呼び出しだけを投げる。未知の ID の監査は、ツール名が空文字列、入力が `null` になる。保持したメッセージの破損では、承認は消費済みのまま run が `error` で終わる（監査には `approved` の後に `rejected` が並ぶ）。
 
 ---
 
