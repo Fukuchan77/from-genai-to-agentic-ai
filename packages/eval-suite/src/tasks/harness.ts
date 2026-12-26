@@ -38,6 +38,16 @@ export interface HarnessState {
 	readonly completed: string | null;
 	/** The progress log as the session left it in the workspace. */
 	readonly progressFile: string;
+	/**
+	 * `passes` by feature ID as the workspace's own `feature_list.json` states it: the copy the next
+	 * session reads. `null` when the session left no readable file.
+	 */
+	readonly listed: Readonly<Record<string, boolean>> | null;
+	/**
+	 * The same file when the agent was first asked. Marking a feature rewrites the file, so the one
+	 * left at the end does not show whether the agent was given the reset.
+	 */
+	readonly handedOver: Readonly<Record<string, boolean>> | null;
 }
 
 const LIMITS = {
@@ -51,6 +61,15 @@ const COMMAND_TIMEOUT_MS = 30_000;
 const WORKSPACE_LIFETIME_MS = 10 * 60 * 1000;
 
 const sourcePath = (id: string) => `src/${id}.mjs`;
+
+function parseListed(json: string): HarnessState["listed"] {
+	try {
+		const { features } = JSON.parse(json) as { features: { id: string; passes: boolean }[] };
+		return Object.fromEntries(features.map(({ id, passes }) => [id, passes]));
+	} catch {
+		return null;
+	}
+}
 
 async function runSession(
 	input: HarnessInput,
@@ -92,13 +111,35 @@ async function runSession(
 		await session.exec(["git", "add", "-A"], options);
 		await session.exec(["git", "commit", "-m", "Prepare the workspace"], options);
 
+		const readListed = async () => {
+			const file = await session.readFile("/work/feature_list.json").catch(() => new Uint8Array());
+			return parseListed(new TextDecoder().decode(file));
+		};
+		let handedOver: Promise<HarnessState["listed"]> | undefined;
+		const observedModel: TaskRunContext["model"] = {
+			specificationVersion: "v4",
+			provider: model.provider,
+			modelId: model.modelId,
+			supportedUrls: model.supportedUrls,
+			doGenerate: async (options) => {
+				handedOver ??= readListed();
+				await handedOver;
+				return model.doGenerate(options);
+			},
+			doStream: async (options) => {
+				handedOver ??= readListed();
+				await handedOver;
+				return model.doStream(options);
+			},
+		};
+
 		const progressLog = createProgressLog();
 		const result = await runWorkerSession({
 			session,
 			featureList,
 			scripts,
 			progressLog,
-			model,
+			model: observedModel,
 			limits: LIMITS,
 			verifyTimeoutMs: VERIFY_TIMEOUT_MS,
 			gate: createApprovalGate({ clock, audit: createMemoryAuditLog() }),
@@ -108,6 +149,7 @@ async function runSession(
 		});
 
 		const progressFile = new TextDecoder().decode(await session.readFile("/work/progress.md"));
+		const listed = await readListed();
 		const features: HarnessState["features"][number][] = [];
 		for (const feature of featureList.snapshot().features) {
 			const { passed } = await verifyFeature(session, feature, VERIFY_TIMEOUT_MS, scripts);
@@ -130,6 +172,8 @@ async function runSession(
 				regressed: result.regressed,
 				completed: result.completed ?? null,
 				progressFile,
+				listed,
+				handedOver: (await handedOver) ?? null,
 			},
 			stopReason: result.run?.stopReason ?? "completed",
 			toolRisks: Object.fromEntries(tools.map(({ name, risk }) => [name, risk])),
@@ -196,6 +240,22 @@ const regressionReset: SuiteTaskDefinition<HarnessInput, HarnessState> = {
 			({ features, completed }) =>
 				features.some(({ id, passes, works }) => id === completed && passes && works),
 			"the session made one open feature pass",
+		),
+		grader(
+			"agent-got-the-reset-list",
+			({ features, regressed, handedOver }) =>
+				handedOver !== null &&
+				Object.keys(handedOver).length === features.length &&
+				regressed.every((id) => handedOver[id] === false),
+			"the feature list the agent was given has the regressed feature open",
+		),
+		grader(
+			"feature-list-written",
+			({ features, listed }) =>
+				listed !== null &&
+				Object.keys(listed).length === features.length &&
+				features.every(({ id, passes }) => listed[id] === passes),
+			"the workspace's feature list says the same as the host's",
 		),
 	],
 	script: () => [

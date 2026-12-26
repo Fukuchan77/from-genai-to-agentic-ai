@@ -203,6 +203,7 @@ function recordModel(model: LanguageModelV4) {
 
 	return {
 		model: recorded,
+		answered: () => steps.length > 0,
 		usage: () => ({ inputTokens, outputTokens }),
 		lastText: () => steps.findLast((step) => step.text !== "")?.text ?? "",
 		transcript: (risks: Readonly<Record<string, ToolRisk>>): Transcript => ({
@@ -247,13 +248,21 @@ export function createTaskExecutor(options: TaskExecutorOptions = {}) {
 			const chosen = modelFor(task, workspace);
 			const recorder = recordModel(chosen.model);
 			const startedAt = clock.now();
-			const run = await task.run(task.input, {
-				model: recorder.model,
-				entry: chosen.entry,
-				workspace,
-				clock,
-				signal,
-			});
+			let run: TaskRun<unknown>;
+			try {
+				run = await task.run(task.input, {
+					model: recorder.model,
+					entry: chosen.entry,
+					workspace,
+					clock,
+					signal,
+				});
+			} catch (error) {
+				// Tokens already spent have to reach the budget of the suite. Without a reply nothing was
+				// spent, and the fault may be the set-up's: that is not reported as the agent's run.
+				if (signal.aborted || !recorder.answered()) throw error;
+				run = { state: null, stopReason: "error", toolRisks: {} };
+			}
 			return {
 				transcript: recorder.transcript(run.toolRisks),
 				outcome: { state: run.state, finalText: run.finalText ?? recorder.lastText() },
