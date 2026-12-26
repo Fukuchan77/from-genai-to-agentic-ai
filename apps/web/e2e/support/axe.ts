@@ -5,8 +5,15 @@ export const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"] as const;
 
 export type ColorScheme = "light" | "dark";
 
-/** The theme is class-based (`@custom-variant dark`), so the scheme is set on `<html>`. */
+/**
+ * The theme is class-based (`@custom-variant dark`), so the scheme is set on `<html>`. Transitions
+ * are switched off first: the buttons fade to their new colors, and a color measured on the way
+ * fails the contrast check at random.
+ */
 export async function applyColorScheme(page: Page, scheme: ColorScheme): Promise<void> {
+	await page.addStyleTag({
+		content: "*, *::before, *::after { transition: none !important; }",
+	});
 	await page.evaluate((value) => {
 		document.documentElement.classList.toggle("dark", value === "dark");
 	}, scheme);

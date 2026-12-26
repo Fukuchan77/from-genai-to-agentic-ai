@@ -35,6 +35,17 @@ for (const path of PATHS) {
 	}
 }
 
+test("a color that is still changing to the new theme is not measured", async ({ page }) => {
+	await page.goto("/research");
+	// Holds every color change at its midpoint, where the text has too little contrast.
+	await page.addStyleTag({
+		content: "* { transition-duration: 1000s; transition-delay: -500s; }",
+	});
+	await applyColorScheme(page, "dark");
+
+	expect(await accessibilityViolations(page)).toEqual([]);
+});
+
 async function sendMessage(page: Page, text: string): Promise<void> {
 	await fillUntilEnabled(
 		page.getByLabel("メッセージ"),
