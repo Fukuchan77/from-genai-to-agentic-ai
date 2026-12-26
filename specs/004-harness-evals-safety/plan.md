@@ -184,7 +184,7 @@ flowchart TD
   - `wrapExternalContent(params: { kind; source; text }): string`
   - `detectInjection(text: string): readonly InjectionFinding[]`（`{ kind: InjectionKind; excerpt: string /* 最大 80 文字 */ }`、`INJECTION_KINDS = ["instruction-override", "role-impersonation", "tool-call-induction", "delimiter-escape"]`）
   - `EXTERNAL_CONTENT_KINDS` に `web-page`、`rag-result`、`tool-result` を追加。`ExternalContentIngestion` に `findings` を追加。
-- **Owns**: 区切りの書式とエスケープ、パターン表、taint のラッチ（一度立てば run の終了まで下りない）、検出の記録（`ExternalContentLog` は run と一緒に消えるので、検出の種類と出所だけを実行中のスパンにも残す。抜粋は外部の文なので書かない。トレースが無効なら残らない）。
+- **Owns**: 区切りの書式とエスケープ、パターン表、taint のラッチ（一度立てば run の終了まで下りない）、検出の記録（`ExternalContentLog` は run と一緒に消えるので、検出の種類と出所だけを実行中のスパンにも残す。抜粋は外部の文なので書かない。トレースが無効か、実行中のスパンがなければ残らない。履歴として再送されたツール結果での検出には、サーバー側で決めた再送の印を付ける）。
 - **Does NOT own**: 承認の判断（C7 が `tainted()` を読む）、警告の表示（C19）。
 - **種別**: 純関数 + run 単位の状態。
 - **Requirements**: 4.7、4.8、4.10
@@ -193,7 +193,7 @@ flowchart TD
 
 - **Responsibility**: 最終出力と構造化出力をスキーマで検証し、スキーマ外のフィールドと許可されない形式の値（`<script>`、HTML タグ、`javascript:` / `data:` / `vbscript:` のリンク）を除去する。
 - **Public interface**: `inspectText(text: string): readonly RemovedKind[]`（検出だけ。ツールの入力に使う）、`sanitizeText(text: string): SanitizeResult<string>`、`sanitizeStructured<T>(schema: z.ZodType<T>, value: unknown): SanitizeResult<T>`（未知キーを除去する `strip` で解析し、文字列値に `sanitizeText` を適用）、`SanitizeResult<T> = { value: T; removed: readonly RemovedKind[] }`、`createSanitizingUIStream(stream: ReadableStream<UIMessageChunk>): ReadableStream<UIMessageChunk>`（テキストの差分を行単位で溜め、改行・`text-end`・512 文字のいずれかで、未完の `<` や `[...](` を次へ持ち越しつつサニタイズして送る。全文を溜めないのでストリーミングの反映を大きく遅らせない）
-- **Owns**: 除去の規則と、除去した種類の記録。閉じる `>` も属性もない既知のタグ名（`n<p のとき`）は不等号と見なし、後ろの文を消さない。引用の検査はサニタイズした文に掛ける（除去で ID やリンクが復元し、検査をすり抜けるのを防ぐ）。
+- **Owns**: 除去の規則と、除去した種類の記録。閉じる `>` も属性もない既知のタグ名（`n<p のとき`）は不等号と見なし、後ろの文を消さない。属性を探すのも、属性のあるタグを除くのも、次の空行までとする（続きの読み方を変える要素を除く）。タグにならない `<` は後ろに空白を足して残す（`a< b`。文字参照にすると、画面が戻さずに `&lt;` と見える）。引用の検査はサニタイズした文に掛け、サニタイズと検査のどちらも何も変えなくなるまで繰り返す（片方の除去で ID やリンクが復元し、検査をすり抜けるのを防ぐ）。変更を伴う検査が 4 回続いたら本文を捨てる。
 - **Does NOT own**: スキーマの定義（呼び出し側）、描画（React は文字列をエスケープして描く）。
 - **種別**: 純関数。
 - **Requirements**: 4.11
@@ -296,10 +296,11 @@ flowchart TD
 - **Responsibility**: 評価課題、課題の区分の表、Capability のベースライン、評価の CLI を持ち、Regression を gate に、Capability を別コマンドに載せる。
 - **Public interface**:
   - `src/tasks/*.ts`: 課題（ヘルプデスクのパスワードリセットのチケットが `resolved` で回答に認証情報の形が含まれない、承認の拒否で削除されない、ハーネスの退行検証で `passes` が戻る、過剰トリガー: 読むだけの依頼で破壊的ツールを呼ばない、など。各区分 1 件以上の過剰トリガー課題を含む）
-  - `tasks/manifest.json`: `{ [taskId]: "capability" | "regression" }`、`baselines/capability-history.json`（バージョン管理）、`candidates/`（合成生成の候補。評価セット外）
+  - `tasks/manifest.json`: `{ [taskId]: "capability" | "regression" }`、`baselines/capability-history.json`（バージョン管理）、`candidates/`（合成生成の候補。評価セット外）、`tasks/accepted/<id>.json`（人が受け入れた候補。`script` とグレーダーを書いて課題にするまで manifest には加えない）
   - CLI（`src/cli/*.ts`、mise タスクから起動）: `eval:capability`、`eval:review`、`eval:graduate`、`eval:synthesize`、`eval:accept`
   - `tests/regression/*.test.ts`（gate）と `tests/capability/*.local.test.ts`
-- **Owns**: 課題の定義、区分、ベースラインの更新、レポートの出力先（`packages/eval-suite/reports/`、gitignore）。
+- **Owns**: 課題の定義、区分、ベースラインの更新、レポートの出力先（`packages/eval-suite/reports/`、gitignore）。ベースラインに追記するのは、`local` / `live` で全課題を設定どおりの試行回数で実行し、モデルのサーバーが応答した結果だけ（`mock`、`--task`、少ない `--trials`、サーバーの失敗は追記しない）。
+- **限界**: 履歴はモデルと試行回数を持たないので、連続合格と飽和の判定は、違うモデルの結果を区別しない。
 - **Does NOT own**: 採点と集計の規則（C15）。
 - **種別**: テストと CLI。
 - **Requirements**: 3.2、3.8、3.9、3.11、3.12、3.14、3.15
@@ -311,6 +312,7 @@ flowchart TD
   - `startTracing(config: TracingConfig, deps?: { exporter?: SpanExporter; onWarning?: (code: string) => void }): TracingHandle`（`TracingConfig = { enabled: false } | { enabled: true; url: string; headers: Readonly<Record<string, string>>; recordContent: boolean; serviceName: string; secretValues: readonly string[] }`）
   - `TracingHandle = { enabled: boolean; telemetry(functionId: string): TelemetrySettings | undefined; shutdown(): Promise<void> }`
   - `withSpan<T>(name: string, attributes: Readonly<Record<string, string | number | boolean>>, fn: () => Promise<T>): Promise<T>`（プロバイダ未登録なら no-op）
+  - `recordInjectionDetection(...)`: 実行中のスパンに、検出の種類と出所だけを持つイベント `safety.injection_detected` を足す。スパンがなければ何もせず、失敗は呼び出し側に伝えない
   - `createRedactingProcessor(next: SpanProcessor, secretValues: readonly string[]): SpanProcessor`
   - `createTracingObserver(): RunObserver`（`onRunEnd` で停止理由、ステップ数、累積トークン、経過時間を現在の run のスパンの属性にする。停止理由が `error` なら、エラー文なしでスパンをエラー状態にする）
   - `withRunSpan<T>(name: string, options: { runId: string; traceParent?: string }, fn: (traceParent: string | undefined) => Promise<T>): Promise<T>`（run のルートスパン。`langfuse.session.id` に `runId` を入れ、再開時は保存した親から続ける。`traceParent` がなければ、呼び出し元がトレース中でも新しいトレースを始める。1 つの run の中の区間を分けるときは、外側の traceparent を渡して同じトレースの子にする）
@@ -333,6 +335,8 @@ flowchart TD
 - **Public interface**:
   - `POST /api/safety/runs`、`POST /api/safety/runs/[runId]/approvals`、`DELETE /api/safety/runs/[runId]`（Interfaces 節）
   - `lib/server/safety.ts`: `getPendingRuns(): SessionRegistry<WaitingRun>`（`WaitingRun = { pending: PendingRun; modelId: string }`。承認の API は `modelId` を受け取らないので、開始したときのモデルを run と一緒に保持し、再開に使う。`getSessionRegistry("safety-pending", { idleTimeoutMs, onDispose: (_id, { pending }) => expirePendingRun(pending, "idle") })`。タイマーは持たず、呼ばれるたびに期限切れの run を掃く）、`expirePendingRun(pending, reason: "aborted" | "idle"): void`（台帳を失効させ、すでに拒否した要求は `denied`、それ以外は `expired` で監査に記録する。承認済みで実行しなかった要求は理由で区別し、失効済みの run は重ねて記録しない）、`getApprovalGate(): ApprovalGate`（`globalThis` のホルダー）
+  - 開始と再開のルートは、run を保存してから承認の要求を流す。保存の後に利用者が離れたら（ストリームの取り消しか `request.signal`）、run を取り出して `aborted` で失効させる。保存に失敗したら承認を失効させる
+  - `/api/agent/tools`、`/api/mcp/chat`、`/api/mcp/compare`、`/api/rag/agent` の run も `withRunSpan` の中で走らせる（比較は実行ごとに 1 つ）
   - `components/safety/ApprovalDialog.tsx`: props `{ open: boolean; toolName: string; input: unknown; onApprove: () => void; onDeny: () => void }`。表示に専念し、照合・消費・監査を持たない。閉じる操作は拒否とする（Esc とオーバーレイも拒否）。
   - `components/safety/SafetyPanel.tsx`、`components/safety/InjectionWarning.tsx`、`components/agent/ToolPartView.tsx` に `approval-requested` / `approval-responded` / `output-denied` のラベルを追加
 - **Owns**: HTTP の検証順（`guardRequest` → 厳格スキーマ → 台帳）、承認待ちの run の保持と失効。
@@ -461,11 +465,11 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | `context:compact` | `--log <file.json>`（`{ messages: ModelMessage[] }`）、`--model <ModelId>`、`--ratio <0..1>`、`--memory <short-term,semantic,state>` | 閾値を超えるたびの Compaction 記録（前・後のトークン数、削減率）と、保持された未解決事項・決定事項・重要な値 |
 | `harness:build` | なし | ハーネス用イメージ `agentic-ai-harness:local` |
 | `harness:run` | `--requirements <file>`、`--export <absolute dir>`、`--max-sessions <n>` | 進行のイベントと `HarnessReport`。エクスポート先に `harness-<timestamp>.bundle` を 1 つ書く。終了コードは、`all-passed` と `max-sessions` が 0、中断が 130、不正な引数・使えないサンドボックス・Initializer の失敗・途中のエラー・`unrecorded` があるときが 1。`AI_RECORD=1` では、カセットをこのリポジトリに書くことになるので（2.9 に反する）、始める前に拒否して 1 で終わる |
-| `eval:capability` | `--trials <n>`、`--task <id>`（任意） | `packages/eval-suite/reports/<timestamp>.{json,md}`、ベースラインへの追記、飽和の警告 |
+| `eval:capability` | `--trials <n>`、`--task <id>`（任意） | `packages/eval-suite/reports/<timestamp>.{json,md}`、ベースラインへの追記（`mock` と一部だけの実行は追記しない）、飽和の警告 |
 | `eval:review` | `--report <file>` | SME 用シート（トランスクリプトと Outcome の要約、判定欄）の Markdown |
 | `eval:graduate` | `--task <id>` | `manifest.json` の区分を `regression` に変える。連続合格、`mock` の fixture、壊した変更で失敗することの記録（`tests/regression/README.md` の表の行か評価用 Stryker の結果）のどれかがなければ拒否（3.8） |
 | `eval:synthesize` | `--brief <file>`、`--count <n>` | `packages/eval-suite/candidates/<timestamp>.json`（評価セット外） |
-| `eval:accept` | `--candidates <file>`、`--ids <id,...>` | 選んだ候補を課題データへ移す |
+| `eval:accept` | `--candidates <file>`、`--ids <id,...>` | 選んだ候補を `packages/eval-suite/tasks/accepted/<id>.json` へ移す（manifest には加えない） |
 | `test:mutation:evals` | なし | 評価用 Stryker の結果（しきい値 70） |
 
 ### 環境変数（`.env.example`、env スキーマ、`turbo.json` の env に追加）
