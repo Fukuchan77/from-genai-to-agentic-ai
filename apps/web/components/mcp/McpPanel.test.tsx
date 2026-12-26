@@ -529,23 +529,23 @@ describe("McpPanel server status", () => {
 	});
 });
 
-describe("McpPanel comparison", () => {
-	const RESULT = {
-		highLevel: {
-			steps: 2,
-			tokens: 890,
-			stopReason: "completed",
-			toolsCalled: ["findAndReadFiles"],
-		},
-		lowLevel: {
-			steps: 3,
-			tokens: 1500,
-			stopReason: "completed",
-			toolsCalled: ["searchFiles", "readFile"],
-		},
-		comparison: { steps: 1, tokens: 610, ratio: 0.59 },
-	};
+const RESULT = {
+	highLevel: {
+		steps: 2,
+		tokens: 890,
+		stopReason: "completed",
+		toolsCalled: ["findAndReadFiles"],
+	},
+	lowLevel: {
+		steps: 3,
+		tokens: 1500,
+		stopReason: "completed",
+		toolsCalled: ["searchFiles", "readFile"],
+	},
+	comparison: { steps: 1, tokens: 610, ratio: 0.59 },
+};
 
+describe("McpPanel comparison", () => {
 	it("runs the comparison through the compare route and shows the result", async () => {
 		fetchMock.mockResolvedValueOnce(jsonResponse(RESULT));
 		renderPanel();
@@ -619,5 +619,75 @@ describe("McpPanel comparison", () => {
 
 		const alert = await screen.findByRole("alert");
 		expect(alert.textContent).not.toContain("secret.example");
+	});
+});
+
+describe("McpPanel injection warnings", () => {
+	const warning = { kinds: ["instruction-override"], source: "readFile" };
+	const turn = (n: number, ...warnings: unknown[]) => [
+		{ id: `u${n}`, role: "user", parts: [{ type: "text", text: `質問 ${n}` }] },
+		{
+			id: `a${n}`,
+			role: "assistant",
+			parts: warnings.map((data) => ({ type: "data-injection-warning", data })),
+		},
+	];
+
+	async function compare() {
+		fireEvent.click(screen.getByRole("button", { name: "比較を実行" }));
+		await waitFor(() =>
+			expect(screen.getByRole<HTMLButtonElement>("button", { name: "比較を実行" }).disabled).toBe(
+				false,
+			),
+		);
+	}
+
+	const comparison = (injectionWarnings: unknown) => jsonResponse({ ...RESULT, injectionWarnings });
+
+	it("shows a chat warning once, not again for the history of the next turn", () => {
+		chat.state.messages = [...turn(1, warning), ...turn(2, warning)];
+		renderPanel();
+
+		const alerts = screen.getAllByRole("alert");
+		expect(alerts).toHaveLength(1);
+		expect(alerts[0]?.textContent).toContain("readFile");
+		expect(screen.getByRole("log", { name: "会話" }).contains(alerts[0] ?? null)).toBe(true);
+	});
+
+	it("shows every different warning of the comparison, each once", async () => {
+		const other = { kinds: ["delimiter-escape"], source: "listFiles" };
+		fetchMock.mockResolvedValueOnce(comparison([warning, other, warning]));
+		renderPanel();
+		await compare();
+
+		const alerts = screen.getAllByRole("alert");
+		expect(alerts).toHaveLength(2);
+		expect(alerts[0]?.textContent).toContain("readFile");
+		expect(alerts[1]?.textContent).toContain("listFiles");
+	});
+
+	it.each([
+		["empty", []],
+		["missing", undefined],
+		["not a list", { kinds: ["instruction-override"], source: "readFile" }],
+		["made of unreadable entries", [null, 1, "x", { kinds: "x" }]],
+	])("shows no warning when the comparison's warnings are %s", async (_name, value) => {
+		fetchMock.mockResolvedValueOnce(comparison(value));
+		renderPanel();
+		await compare();
+
+		expect(screen.getByText(/比率（高水準 ÷ 低レベル）: 0.59/)).toBeTruthy();
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("replaces the warnings together with the comparison result", async () => {
+		fetchMock.mockResolvedValueOnce(comparison([warning])).mockResolvedValueOnce(comparison([]));
+		renderPanel();
+		await compare();
+		expect(screen.getByRole("alert")).toBeTruthy();
+
+		await compare();
+
+		expect(screen.queryByRole("alert")).toBeNull();
 	});
 });

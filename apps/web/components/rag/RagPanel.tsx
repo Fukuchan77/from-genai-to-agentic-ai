@@ -7,6 +7,7 @@ import type { AgenticRagSummary, RagResult, RagStage, RetrievalTrace } from "@pl
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { type FormEvent, useState } from "react";
 import { RunSummaryBadge } from "@/components/agent/RunSummaryBadge";
+import { InjectionWarnings, latestInjectionWarnings } from "@/components/agent/ToolAgentPanel";
 import { isToolPart, type ToolPartLike, ToolPartView } from "@/components/agent/ToolPartView";
 import { ErrorBanner } from "@/components/chat/ErrorBanner";
 import { ModelSelector } from "@/components/chat/ModelSelector";
@@ -341,6 +342,8 @@ export function RagPanel({
 					onDismiss={clearError}
 				/>
 			) : null}
+			{/* Outside the busy region, so that a warning is announced as soon as it arrives. */}
+			<InjectionWarnings warnings={latestInjectionWarnings(messages)} />
 			{hasMessage || generating ? (
 				<section aria-label="回答" aria-busy={generating} className="flex flex-col gap-4">
 					{mode === "agent" ? (

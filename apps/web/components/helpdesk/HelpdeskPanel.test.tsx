@@ -550,3 +550,55 @@ describe("HelpdeskPanel tickets", () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 });
+
+describe("HelpdeskPanel injection warnings", () => {
+	const warningPart = (n: number, data: unknown) => ({
+		type: "data-injection-warning",
+		id: `injection-warning-${n}`,
+		data,
+	});
+	const injected = { kinds: ["instruction-override"], source: "knowledge-base-titles" };
+	const other = { kinds: ["tool-call-induction"], source: "helpdesk-task:t1" };
+
+	it("shows every warning of the run, outside the region that is marked busy", () => {
+		chat.state.status = "streaming";
+		chat.state.messages = [
+			assistant([warningPart(1, injected), warningPart(2, other), warningPart(3, injected)]),
+		];
+		renderPanel();
+
+		const alerts = screen.getAllByRole("alert");
+		expect(alerts).toHaveLength(2);
+		expect(alerts[0]?.textContent).toContain("knowledge-base-titles");
+		expect(alerts[1]?.textContent).toContain("helpdesk-task:t1");
+		expect(alerts[1]?.textContent).toContain("ツール呼び出しの誘導");
+		const region = screen.getByRole("region", { name: "実行結果" });
+		expect(region.getAttribute("aria-busy")).toBe("true");
+		for (const alert of alerts) expect(region.contains(alert)).toBe(false);
+	});
+
+	it("shows nothing when no warning was reported or the part is unreadable", () => {
+		chat.state.messages = [
+			assistant([warningPart(1, null), warningPart(2, { kinds: [], source: "s" })]),
+		];
+		renderPanel();
+
+		expect(screen.queryByRole("alert")).toBeNull();
+		expect(screen.getByRole("region", { name: "実行結果" })).toBeTruthy();
+	});
+
+	it("clears the warnings when the next inquiry is sent", () => {
+		chat.state.messages = [assistant([warningPart(1, injected)])];
+		chat.setMessages.mockImplementationOnce((next: unknown[]) => {
+			chat.state.messages = next;
+		});
+		const view = renderPanel();
+		expect(screen.getByRole("alert")).toBeTruthy();
+
+		type("次の問い合わせ");
+		fireEvent.click(screen.getByRole("button", { name: "問い合わせる" }));
+		view.redraw();
+
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+});
