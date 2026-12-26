@@ -167,14 +167,14 @@ function assembledReport(theme: string, results: readonly SubagentResult[]): str
 	return [`# リサーチレポート: ${oneLine(theme)}`, "", ...sections].join("\n");
 }
 
-/** How many times a report is checked before one that still changes is dropped. */
+/** How many checks may change a report; one that the next check still changes is dropped. */
 const MAX_CITATION_CHECKS = 4;
 
 /**
  * Checks the citations of the text the reader will see. Markup inside an ID or address hides it from
  * the check, and removing the markup later would bring it back, so the report is sanitized first.
- * A removal by the check can itself join text into markup, so both repeat until neither changes
- * anything; only text nested on purpose needs many rounds, and it is dropped. The paper titles are
+ * A removal by the check can itself join text into markup or into another ID, so both repeat until
+ * neither changes anything; only text nested on purpose needs many rounds, and it is dropped. The paper titles are
  * sanitized too, or a title holding markup would no longer be found in the report.
  */
 function checkSanitizedCitations(report: string, papers: readonly ArxivPaper[]) {
@@ -185,9 +185,26 @@ function checkSanitizedCitations(report: string, papers: readonly ArxivPaper[]) 
 		const checked = checkCitations(text, known);
 		warnings = [...warnings, ...checked.warnings.filter((warning) => !warnings.includes(warning))];
 		const sanitized = sanitizeText(checked.report).value;
-		if (sanitized === checked.report) return { report: checked.report, warnings };
-		text = checks < MAX_CITATION_CHECKS ? sanitized : "";
+		if (checked.report === text && sanitized === text) return { report: text, warnings };
+		text = checks <= MAX_CITATION_CHECKS ? sanitized : "";
 	}
+}
+
+const MARKUP_CHARACTER = /[<>=[\]()]/g;
+
+/**
+ * Attaches the warnings as a section. A warning quotes a line of the report, and a quoted `>` or
+ * attribute can complete a tag or link the body leaves open: sanitizing the report on its way out
+ * would then remove everything between them. In that case the section shows the characters that make
+ * markup in their full-width form (U+FF01 to U+FF5E mirror ASCII).
+ */
+function withWarningSection(report: string, warnings: readonly string[]): string {
+	const attached = attachCitationWarnings(report, warnings);
+	if (sanitizeText(attached).value === attached) return attached;
+	const plain = warnings.map((warning) =>
+		warning.replace(MARKUP_CHARACTER, (char) => String.fromCharCode(char.charCodeAt(0) + 0xfee0)),
+	);
+	return attachCitationWarnings(report, plain);
 }
 
 /**
@@ -309,7 +326,7 @@ export async function runResearch(params: RunResearchParams): Promise<ResearchRe
 	if (missing.length > 0) report = `${report}\n\n${missingSection(missing)}`;
 
 	const checked = checkSanitizedCitations(report, papers.all());
-	const finalReport = attachCitationWarnings(checked.report, checked.warnings);
+	const finalReport = withWarningSection(checked.report, checked.warnings);
 	emit({
 		agent: "supervisor",
 		kind: "summary",

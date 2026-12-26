@@ -7,6 +7,7 @@ import { PlatformError } from "../errors";
 import { defineScenario, type ScenarioTurn } from "../mock/scenario";
 import { createScenarioModel } from "../mock/scenario-model";
 import { createFakeClock } from "../ports/clock";
+import { sanitizeText } from "../safety/sanitize";
 import type { ArxivClient } from "./arxiv/client";
 import type { ArxivPaper } from "./arxiv/types";
 import type { ResearchEvent } from "./subagents";
@@ -338,6 +339,32 @@ describe("runResearch", () => {
 			expect(bodyOf(result.report)).not.toContain("<b>");
 			expect(result.warnings.join("\n")).toContain("「2412.11111」");
 			expect(result.warnings.join("\n")).toContain("「2412.99999」");
+		});
+
+		it("checks again when a removal alone joins the text around it into another ID", async () => {
+			const result = await research(`${KEPT}\n2401.01234 は 2412.(2412.11111)99999 とは違う。`);
+			expect(bodyOf(result.report)).not.toContain("99999");
+			expect(result.warnings.join("\n")).toContain("「2412.11111」");
+			expect(result.warnings.join("\n")).toContain("「2412.99999」");
+		});
+
+		it("keeps the rest of the report when a line starts with an unknown ID and a bracket", async () => {
+			const result = await research(
+				`${KEPT}\n\n2412.99999) と 2401.01234 を比較した。\n\n結論は三つある。`,
+			);
+			expect(bodyOf(result.report)).toContain("と 2401.01234 を比較した。\n\n結論は三つある。");
+			expect(bodyOf(result.report)).not.toContain("2412.99999");
+			expect(result.warnings.join("\n")).toContain("「2412.99999」");
+		});
+
+		it("does not let a line quoted in the warnings complete a tag left open in the body", async () => {
+			const result = await research(
+				`${KEPT}\nFoo et al. onfocus=1 >99999 です\n\n見よ 2412.<x-foo bar`,
+			);
+			expect(result.warnings.join("\n")).toContain("onfocus=1 >99999");
+			expect(result.report).toContain("## 引用の確認");
+			// Sanitizing the whole report on its way out must not take anything away.
+			expect(sanitizeText(result.report)).toEqual({ value: result.report, removed: [] });
 		});
 
 		it("warns once about a line that both checks of one report flag", async () => {

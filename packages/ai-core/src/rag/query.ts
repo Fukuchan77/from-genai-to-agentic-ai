@@ -159,14 +159,14 @@ function addChatUsage(
 	};
 }
 
-/** How many times an answer is checked before one that still changes is dropped. */
+/** How many checks may change an answer; one that the next check still changes is dropped. */
 const MAX_CITATION_CHECKS = 4;
 
 /**
  * Resolves the footnotes of the text the reader will see. Markup inside a footnote hides it from the
  * check, and removing the markup later would bring the footnote back, so the text is sanitized
- * first. Taking a footnote out can itself join text into markup, so both repeat until neither
- * changes anything; only text nested on purpose needs many rounds, and it is dropped.
+ * first. Taking a footnote out can itself join text into markup or into another footnote, so both
+ * repeat until neither changes anything; only text nested on purpose needs many rounds, and it is dropped.
  */
 export function resolveSanitizedCitations(
 	answerText: string,
@@ -178,8 +178,10 @@ export function resolveSanitizedCitations(
 		const resolved = resolveCitations(text, chunks);
 		for (const ordinal of resolved.removedCitations) removed.add(ordinal);
 		const sanitized = sanitizeText(resolved.answer).value;
-		if (sanitized === resolved.answer) return { ...resolved, removedCitations: [...removed] };
-		text = checks < MAX_CITATION_CHECKS ? sanitized : "";
+		if (resolved.answer === text && sanitized === text) {
+			return { ...resolved, removedCitations: [...removed] };
+		}
+		text = checks <= MAX_CITATION_CHECKS ? sanitized : "";
 	}
 }
 

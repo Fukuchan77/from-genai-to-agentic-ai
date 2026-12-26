@@ -187,6 +187,8 @@ function sentenceAround(line: string, mention: Mention): readonly [number, numbe
 
 /** The mention and the bracket that closes right around it, if there is one. */
 function withBrackets(line: string, mention: Mention): readonly [number, number] {
+	// Outside the line `charAt` gives "", which `indexOf` finds at 0, as if it were a bracket.
+	if (mention.start === 0 || mention.end === line.length) return [mention.start, mention.end];
 	const before = OPENING.indexOf(line.charAt(mention.start - 1));
 	const after = CLOSING.indexOf(line.charAt(mention.end));
 	if (before !== -1 && before === after) return [mention.start - 1, mention.end + 1];

@@ -205,6 +205,12 @@ describe("streamRagQuery", () => {
 		expect(result.removedCitations).toEqual([9]);
 	});
 
+	it("checks again when a removal alone joins the text around it into another footnote", async () => {
+		const result = await answerOf("正しい [1]。嘘の [[7]9]。");
+		expect(result.answer).toBe("正しい [1]。嘘の。");
+		expect(result.removedCitations).toEqual([7, 9]);
+	});
+
 	it("marks a chunk as cited when markup was hiding its footnote", async () => {
 		const result = await answerOf("根拠は [<b></b>2] です。");
 		expect(result.answer).toBe("根拠は [2] です。");
