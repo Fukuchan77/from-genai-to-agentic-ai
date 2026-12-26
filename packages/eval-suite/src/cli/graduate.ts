@@ -38,17 +38,23 @@ function withoutComments(text: string): string {
 	return kept + text.slice(from);
 }
 
-const NOT_YET = /^(?:todo|tbd|n\/a|未|未確認|未実施|なし)$/iu;
+/** The section of the README that holds the records; tables elsewhere are about something else. */
+const RECORD_HEADING = "壊した変更と失敗の確認";
+
+/** A cell that is, or starts with, a note that the failure was not seen (`TODO: …`, `未確認（…）`). */
+const NOT_YET = /^(?:未$|(?:todo|tbd|n\/a|未確認|未実施|なし)(?![\p{L}\p{N}]))/iu;
 
 const isFilled = (cell: string) => /[\p{L}\p{N}]/u.test(cell) && !NOT_YET.test(cell);
 
 /**
  * Whether the README has a table row for the task with every other cell filled in: the change that
- * broke it and how the failure showed. Rows in comments and code blocks are samples, not records.
+ * broke it and how the failure showed. Only rows of the record section count, and rows in comments
+ * and code blocks (fenced or indented) are samples, not records.
  */
 function hasBrokenChangeRecord(markdown: string, taskId: string): boolean {
 	let fence: string | undefined;
-	for (const raw of withoutComments(markdown).split("\n")) {
+	let inRecords = false;
+	for (const raw of withoutComments(markdown).split(/\r?\n/u)) {
 		const line = raw.trim();
 		const marker = /^(?:`{3,}|~{3,})/u.exec(line)?.[0];
 		if (fence !== undefined) {
@@ -59,7 +65,9 @@ function hasBrokenChangeRecord(markdown: string, taskId: string): boolean {
 			fence = marker;
 			continue;
 		}
-		if (!line.startsWith("|")) continue;
+		const heading = /^#{1,2}\s+(.*)$/u.exec(raw)?.[1];
+		if (heading !== undefined) inRecords = heading.trim() === RECORD_HEADING;
+		if (!inRecords || !line.startsWith("|") || /^(?: {4}|\t)/u.test(raw)) continue;
 		const inner = line.slice(1, line.endsWith("|") ? -1 : undefined);
 		const [first = "", ...others] = inner.split(/(?<!\\)\|/u).map((cell) => cell.trim());
 		if (first.replaceAll("`", "") !== taskId) continue;

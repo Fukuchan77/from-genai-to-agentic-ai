@@ -46,8 +46,12 @@ const historyOf = (...verdicts: ("pass" | "fail")[]) =>
 
 const PASSED = historyOf("pass", "pass", "pass");
 
+const HEADING = "## 壊した変更と失敗の確認\n\n";
+
 const RECORD = [
 	"# Regression",
+	"",
+	"## 壊した変更と失敗の確認",
 	"",
 	"| Task | Broken change | Observed failure |",
 	"| --- | --- | --- |",
@@ -166,12 +170,45 @@ describe("eval:graduate", () => {
 		["a row in a code block", "```md\n| alpha | removed the update | failed |\n```\n"],
 		["a row in a comment", "<!--\n| alpha | removed the update | failed |\n-->\n"],
 		["a row after an unclosed comment", "<!--\n| alpha | removed the update | failed |\n"],
-	])("refuses a task with %s as its record of a broken change", async (_name, readme) => {
+	])("refuses a task with %s as its record of a broken change", async (_name, text) => {
+		const readme = text === null ? null : `${HEADING}${text}`;
+
 		await expectRefused(await packageRoot({ readme }), ["record"]);
+	});
+
+	it.each([
+		["starts with a placeholder", "| `alpha` | TODO: break the state update | left-ok fails |"],
+		["says it was not confirmed", "| `alpha` | the state update is removed | 未確認（後で） |"],
+		["is indented as code", "    | `alpha` | the state update is removed | left-ok fails |"],
+	])("refuses a row that %s", async (_name, row) => {
+		const readme = `${HEADING}${row}\n`;
+
+		await expectRefused(await packageRoot({ readme }), ["record"]);
+	});
+
+	it.each([
+		["before", "## Owners\n\n| `alpha` | team | weekly |\n\n## 壊した変更と失敗の確認\n"],
+		["after", "## 壊した変更と失敗の確認\n\n## Owners\n\n| `alpha` | team | weekly |\n"],
+	])("ignores a row of another section %s the record's", async (_name, readme) => {
+		await expectRefused(await packageRoot({ readme }), ["record"]);
+	});
+
+	it("accepts a failure described with a word that only begins like a placeholder", async () => {
+		const row = "| `alpha` | the check is removed | 未確認の引用が残る |";
+		const readme = `${HEADING}### 2026\n\n${row}\n`;
+
+		expect((await run(await packageRoot({ readme }))).code).toBe(0);
+	});
+
+	it("reads a README with CRLF line ends", async () => {
+		const readme = RECORD.replaceAll("\n", "\r\n");
+
+		expect((await run(await packageRoot({ readme }))).code).toBe(0);
 	});
 
 	it("reads a record that follows a code block and a comment", async () => {
 		const readme = [
+			HEADING,
 			"````md",
 			"```",
 			"| alpha | sample | sample |",
