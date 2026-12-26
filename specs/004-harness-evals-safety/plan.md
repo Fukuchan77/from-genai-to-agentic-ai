@@ -228,7 +228,7 @@ flowchart TD
 - **Responsibility**: 4-4 のハンズオンのエージェント（ファイル操作、ヘルプデスクの回答送信、GitHub の issue 作成）を組み立て、承認で止まる run の開始と再開を提供する。
 - **Public interface**:
   - `startSafetyRun(params: { runId: string; prompt: string; model: LanguageModel; entry: ModelEntry; readOnly: boolean; tools: SafetyToolDeps; gate: ApprovalGate; limits: LoopLimits; clock: Clock; signal: AbortSignal; telemetry?: TelemetrySettings; onWarning?: (w: InjectionWarning) => void }): SafetyRunHandle`
-  - `resumeSafetyRun(params: { pending: PendingRun; decisions: readonly { approvalId: string; approved: boolean }[]; ... }): SafetyRunHandle`（保持した `messages` に `tool-approval-response` を足して `agent.stream({ messages })` を呼び、`toUIMessageStream()` を `createSanitizingUIStream`（C9、4.11）に通して返す。開始も同じく `agent.stream` を使い、`createAgentUIStream` の `uiMessages` には変換しない）
+  - `resumeSafetyRun(params: { pending: PendingRun; decisions: readonly { approvalId: string; approved: boolean }[]; ... }): ResumeSafetyRunResult`（`{ status: "resumed"; run: SafetyRunHandle } | { status: "rejected"; approvalId: string; reason: "unknown" | "already-decided" | "consumed" | "input-mismatch" } | { status: "expired"; approvalId: string }`。`rejected` と `expired` は監査に記録し、何も実行・消費せず、`pending` を変えない。判断がそろっていない呼び出しは、応答の誤りではなく呼び出し側の誤りなので `PlatformError` を投げる。再開するときは、保持した `messages` に `tool-approval-response` を足して `agent.stream({ messages })` を呼び、`toUIMessageStream()` を `createSanitizingUIStream`（C9、4.11）に通して返す。開始も同じく `agent.stream` を使い、`createAgentUIStream` の `uiMessages` には変換しない）
   - `SafetyRunHandle = { stream: ReadableStream<UIMessageChunk>; settled: Promise<SafetyRunSettled> }`、`SafetyRunSettled = { status: "finished"; summary: AgentRunSummary } | { status: "awaiting-approval"; pending: PendingRun }`
   - `PendingRun = { runId; messages: readonly ModelMessage[]; approvals: readonly PendingApproval[]; taint: boolean; usedSteps: number; usedTokens: number; usedMs: number /* 承認待ちの時間は含めない */; readOnly: boolean; traceParent: string | undefined /* run のルートスパンの W3C traceparent */ }`
   - `SAFETY_SYSTEM_PROMPT: SystemPromptTemplate`
@@ -579,7 +579,8 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | `ai-core/workflows/demos.ts` | Modify | デモの作業エージェントの指示をテンプレートにする |
 | `eval-suite/tests/regression/tool-agent-run.test.ts`、`mcp-fatal-stop.test.ts`、`eval-suite/tests/capability/mcp-compare.local.test.ts`、`research-quality.local.test.ts`、`council-agreement.local.test.ts`、`ai-core/patterns/role-based-cooperation.test.ts` | Modify | `instructions` の型の変更に追従する |
 | `ai-core/helpdesk/run.ts` | Modify | タスク実行エージェントの指示をテンプレートにし、`RunSafety` を配線して警告をヘルプデスクのイベントに流す |
-| `ai-core/helpdesk/helpdesk.ts` | Modify | `HelpdeskEvent` に `injection-warning` を追加し、最終回答を `sanitizeText` に通す（計装の `withSpan` もこのファイル） |
+| `ai-core/helpdesk/helpdesk.ts` | Modify | `HelpdeskEvent` に `injection-warning` を追加し、計画の文言と最終回答を `sanitizeText` に通す（計装の `withSpan` もこのファイル） |
+| `ai-core/helpdesk/planner.ts`、`helpdesk/replanner.ts` | Modify | 文書の題名とタスクの要約を、出所付きの区切りでプロンプトに入れる |
 | `ai-core/research/subagents.ts` の `ResearchEventKind` | Modify | `injection-warning` を追加（上の `research/subagents.ts` の行と同じファイル） |
 | `ai-core/marketing/council.ts` | Modify | 役割の指示の型の変更に追従する |
 
