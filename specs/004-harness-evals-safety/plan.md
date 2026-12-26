@@ -237,7 +237,7 @@ flowchart TD
 - **種別**: エージェント（ループは `createGuardedAgent`）+ 開始・再開の組み立て。
 - **Requirements**: 4.2、4.3、4.4、4.5、4.6、4.8、4.15
 
-### C13 WorkspaceSandbox — `ports/workspace-sandbox.ts`、`sandbox/docker/workspace.ts`、`sandbox/docker/engine.ts`、`sandbox/docker/tar.ts`、`sandbox/fake-workspace.ts`、`sandbox/select-workspace.ts`
+### C13 WorkspaceSandbox — `ports/workspace-sandbox.ts`、`sandbox/docker/workspace.ts`、`sandbox/docker/local.ts`、`sandbox/docker/engine.ts`、`sandbox/docker/tar.ts`、`sandbox/fake-workspace.ts`、`sandbox/select-workspace.ts`
 
 - **Responsibility**: ハーネスの作業ディレクトリを持つ長寿命の隔離環境を、コマンド実行とファイル入出力のポートで提供する。
 - **Public interface**:
@@ -453,7 +453,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 |---|---|---|
 | `context:compact` | `--log <file.json>`（`{ messages: ModelMessage[] }`）、`--model <ModelId>`、`--ratio <0..1>`、`--memory <short-term,semantic,state>` | 閾値を超えるたびの Compaction 記録（前・後のトークン数、削減率）と、保持された未解決事項・決定事項・重要な値 |
 | `harness:build` | なし | ハーネス用イメージ `agentic-ai-harness:local` |
-| `harness:run` | `--requirements <file>`、`--export <absolute dir>`、`--max-sessions <n>` | 進行のイベントと `HarnessReport`。エクスポート先に `harness-<timestamp>.bundle` を 1 つ書く |
+| `harness:run` | `--requirements <file>`、`--export <absolute dir>`、`--max-sessions <n>` | 進行のイベントと `HarnessReport`。エクスポート先に `harness-<timestamp>.bundle` を 1 つ書く。終了コードは、`all-passed` と `max-sessions` が 0、中断が 130、不正な引数・使えないサンドボックス・Initializer の失敗・途中のエラー・`unrecorded` があるときが 1。`AI_RECORD=1` では、カセットをこのリポジトリに書くことになるので（2.9 に反する）、始める前に拒否して 1 で終わる |
 | `eval:capability` | `--trials <n>`、`--task <id>`（任意） | `packages/eval-suite/reports/<timestamp>.{json,md}`、ベースラインへの追記、飽和の警告 |
 | `eval:review` | `--report <file>` | SME 用シート（トランスクリプトと Outcome の要約、判定欄）の Markdown |
 | `eval:graduate` | `--task <id>` | `manifest.json` の区分を `regression` に変える。連続合格、`mock` の fixture、壊した変更で失敗することの記録（`tests/regression/README.md` の表の行か評価用 Stryker の結果）のどれかがなければ拒否（3.8） |
@@ -592,6 +592,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | `ai-core/sandbox/docker/engine.ts`、`engine.test.ts` | Modify | `execCreate` / `execStart` / `execInspect` / `getArchive` |
 | `ai-core/sandbox/docker/tar.ts`、`tar.test.ts` | Modify | 単一ファイルの tar の読み出し。書き込みの所有者の指定（ワークスペースの `writeFile` はコマンドの実行ユーザーの所有にする。既定は root で、1 回限りのサンドボックスは変えない） |
 | `ai-core/sandbox/docker/workspace.ts`、`workspace.test.ts`、`workspace.container.test.ts` | Create | 長寿命コンテナの作業環境（仕様、実行、入出力、破棄） |
+| `ai-core/sandbox/docker/local.ts`、`local.test.ts` | Modify | 手元の Docker に繋いだ作業環境の組み立て（`createLocalDockerWorkspaceProvider`。`scripts/` はソケットに触れないため） |
 | `ai-core/sandbox/fake-workspace.ts`、`fake-workspace.test.ts` | Create | コードを実行しない疑似作業環境 |
 | `ai-core/sandbox/select-workspace.ts`、`select-workspace.test.ts` | Create | 実行環境の可否と案内 |
 | `ai-core/sandbox/index.ts` | Modify | 公開 API の追加 |
@@ -764,6 +765,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 - 送信先に接続できない → エージェントは続行。OTel の診断を 1 行の警告（コードだけ）にする（5.5）
 - トレースが無効 → プロバイダ・エクスポーターを作らず、AI SDK に計測の設定を渡さない（5.6）
 - スパンの属性に API キーの値や認証情報の形 → 処理器が除去してからエクスポートする（5.4）
+- ヘルプデスクの最終回答がサニタイズで空になる → 空の回答を送らず、理由を付けて人へのエスカレーションにする（4.11）
 
 ## Constitution Compliance
 

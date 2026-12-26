@@ -52,6 +52,8 @@
   17.10 の各セッションは `withSpan` でなく、外側の traceparent を渡した `withRunSpan` で包む（plan の C14 と C17 に追記）。
   Initializer の各 run も同じ形で個別に包み、トレースのセッション ID は `runHarness` が作る 1 つを全区間で使う。run の繰り返しは `runInitializer` の中にあり、外からは区切れないので、
   17.10 の境界に `ai-core/harness/initializer.ts` と `initializer.test.ts` を加えた。
+- 実装中に学習者が承認した変更（2026-12-26、第 14 波）: 22.2 の境界に `ai-core/sandbox/docker/local.ts` と `local.test.ts` を加えた
+  （ワークスペースの実装を手元の Docker に繋ぐ関数がなく、`scripts/` からはソケットに触れないため。plan の C13 に追記）。
 - `zod` を依存に持つのは `packages/ai-core` だけ。`apps/web`、`packages/eval-suite`、`scripts/` が検証に使うスキーマは `ai-core` に置き、公開 API から使う。
 - 8.2 以降に書くテストは、`externalContent` を宣言したツールを含む集合を `buildToolSet` で組み立てるとき、20.13 より前でも `createRunSafety` を
   `runtime.safety` に渡す（20.13 で必須になる。渡さないテストを残すと、20.13 の境界の外のテストが落ちる）。
@@ -687,7 +689,7 @@ _Traces:_ REQ-004, REQ-005, C12
   _Traces:_ REQ-004, REQ-005, C12
   _Done when:_ `SAFETY_SYSTEM_PROMPT` が 3 区分のテンプレートで定義され、`startSafetyRun` がファイル操作・ヘルプデスクの回答送信とチケット読み取り・GitHub の issue 作成・メモリ（`short-term` と `state`）のツール（合計 20 以下）を承認ゲートに結合したガード付きエージェントで `agent.stream` を走らせ、`toUIMessageStream()` を `createSanitizingUIStream` に通したストリームを返す。`mock` で、破壊的ツールの呼び出しで `settled` が `{ status: "awaiting-approval", pending }`（保持したメッセージ、発行した承認、taint、使用済みの予算、`traceParent`）になり、台帳に発行が記録され、ストリームに `approval-requested` の部品（`toolName` と `input`）が出る。`readOnly: true` では write / destructive のツールがモデルに渡らない。外部コンテンツ（チケット、ファイル）を読んだ後の `writeFile` が承認要求になる。最終出力の `<script>` と `javascript:` のリンクが除去される。トークンのない GitHub の issue 作成は `disabled` で他のツールは動く。`withRunSpan` で run のルートスパンを作る
   _Prove:_ ツール数 20 以下 → ツール数の上限の検査を外す（21 件目を足したテストが `ConfigError` を受け取らない）; 承認待ちで止まる → `approval` を渡さない（破壊的ツールが実行される）; 保持する内容 → `pending.taint` を常に `false` にする; 発行の記録 → `onRequested` を呼ばない; 承認要求の部品 → ストリームから `approval-requested` を落とす; 読み取り専用 → `mode` を渡さない; taint 後の書き込みは承認 → `bind` に渡す `RunSafety` を `buildToolSet` に渡すものと別のインスタンスにする（taint が方針に届かない）; 最終出力のサニタイズ → `createSanitizingUIStream` を通さない; トークンなしで続行 → issue 作成ツールの欠落で例外を投げる; ルートスパン → `withRunSpan` を外す（`traceParent` が `undefined` になる）
-- [ ] 15.3 (P) run の再開（承認と拒否）
+- [x] 15.3 (P) run の再開（承認と拒否）
   _Boundary:_ `ai-core/safety/agent.ts`, `ai-core/safety/agent.test.ts`
   _Depends:_ 15.2
   _Requirements:_ 4.3, 4.4, 4.9, 4.11
@@ -720,6 +722,7 @@ _Traces:_ REQ-004, REQ-005, C12
 
 <!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
 - 15.2: 開始の区間だけの `used*` を返す。再開では `pending.used*` に加える。ストリームは読まれなくても最後まで進み、cancel で run を中断する。
+- 15.3: 承認は、エージェントを作る前に台帳でまとめて消費し、監査に書く。その後の設定エラーや中断では、承認は使用済みのまま何も実行されない。監査の `approved` は判断の記録で、実行の記録ではない。台帳が拒否した判断は `PlatformError`（`details.reason`）で投げる。15.4 は `rejected` を返すとあるので、15.4 の開始時にどちらかに決める。
 
 ---
 
@@ -982,7 +985,7 @@ _Traces:_ REQ-004, C8, C9, C19
   _Traces:_ REQ-004, C8, C19
   _Done when:_ arXiv の要旨を取り込むツールが `RunSafety` を持つ runtime の `buildToolSet` を通り、要旨が `arxiv-abstract` の区切りで包まれて検査され、`ResearchEventKind` に `injection-warning` が加わり、インジェクションのパターンを含む要旨の fixture（`mock`）で `injection-warning` のイベント（種類と出所）が出て、既存の `ExternalContentLog` の記録（`research/tools.ts` の `record`）が二重にならない
   _Prove:_ 区切りで包む → 要旨のツールの `externalContent` の宣言を外す（要旨が区切りなしでモデルに届く）; 警告のイベント → 検出時にイベントを出さない; 記録が二重にならない → 既存の手書きの記録を残したまま `ingest` も記録する
-- [ ] 19.2 (P) ヘルプデスクへの `RunSafety` の配線、警告イベント、最終回答のサニタイズ
+- [x] 19.2 (P) ヘルプデスクへの `RunSafety` の配線、警告イベント、最終回答のサニタイズ
   _Boundary:_ `ai-core/helpdesk/run.ts`, `ai-core/helpdesk/helpdesk.ts`, `ai-core/helpdesk/helpdesk.test.ts`
   _Depends:_ 3.3, 5.1, 8.3, 14.5
   _Requirements:_ 4.7, 4.8, 4.10, 4.11
@@ -993,6 +996,7 @@ _Traces:_ REQ-004, C8, C9, C19
 ### Implementation Notes
 
 - 19.1: `ingest` の出所はツール名なので、要旨の記録は論文ごとではなく呼び出しごとになる。手書きの記録は外した（二重になるため）。新しいイベントの種類は Web の `AgentInspector.tsx` のラベル表にも要る。
+- 19.2: サニタイズで空になった最終回答は、送らずにエスカレーションにする。計画の文言（タスクの説明と ID）はサニタイズしていない。`injection-warning` は、20.9 が写すまで Web のストリームでは黙って落ちる。
 
 ---
 
@@ -1169,7 +1173,7 @@ _Traces:_ REQ-002, REQ-003, C16
 
 ## 22. CLI と mise タスク
 
-_Boundary:_ `scripts/context/compact-log.ts`, `scripts/context/compact-log.test.ts`, `scripts/harness/run.ts`, `scripts/harness/run.test.ts`, `mise.toml`, `ai-core/context/compaction.ts`, `ai-core/context/compaction.test.ts`
+_Boundary:_ `scripts/context/compact-log.ts`, `scripts/context/compact-log.test.ts`, `scripts/harness/run.ts`, `scripts/harness/run.test.ts`, `mise.toml`, `ai-core/context/compaction.ts`, `ai-core/context/compaction.test.ts`, `ai-core/sandbox/docker/local.ts`, `ai-core/sandbox/docker/local.test.ts`
 _Depends:_ 11.6, 14.4, 17.10, 21.7
 _Requirements:_ 1.3, 2.9, 2.12, 2.13, 3.9, 3.14, 3.15
 _Traces:_ REQ-001, REQ-002, REQ-003, C20
@@ -1181,8 +1185,8 @@ _Traces:_ REQ-001, REQ-002, REQ-003, C20
   _Traces:_ REQ-001, C20
   _Done when:_ `--log <file.json>`（`{ messages: ModelMessage[] }`）、`--model <ModelId>`、`--ratio`（0 < x < 1）、`--memory <short-term,semantic,state>` を `node:util` の `parseArgs` で読み、11.6 の `compactLogArgsSchema` で引数を、`conversationLogSchema` で `--log` の中身を検証し（`ai-core` のソースは `scripts/seed-samples.ts` と同じく解決フックの登録後に相対パスで import する。`scripts/` から `zod` や `ai` を直接 import しない）、不正な引数か会話ログでは理由を出して終了コード 1 で終わり、`semantic` か `state` を選んだときの DB は `scripts/seed-samples.ts` と同じく `mock` では PGlite、`local` / `live` では Compose の Postgres に接続し（届かなければ起動方法を案内して終了コード 1）、会話管理エンジンで閾値を超えるたびの Compaction の記録（前・後のトークン数、削減率）と、保持された未解決事項・決定事項・重要な値を表で出し、起動時に `startTracing` を呼ぶ。`mock` の会話ログで実行した出力を 22.3 の作業記録に残す
   _Prove:_ 引数の検証 → `compactLogArgsSchema` を通さずに `parseArgs` の値を使う（範囲外の `--ratio` で走り出す）; 会話ログの検証 → `conversationLogSchema` を通さない; 不正なら終了コード 1 → 0 で終わる; 理由の表示 → 理由を出さずに終わる; メモリ種別の受け渡し → `--memory` を無視する; DB の接続 → `state` を選んでも DB を渡さない（`ConfigError` になる）; 記録の表 → 削減率の列を落とす; 保持した値の表示 → 重要な値を出さない; トレースの起動 → `startTracing` を呼ばない
-- [ ] 22.2 (P) `harness:run` の CLI
-  _Boundary:_ `scripts/harness/run.ts`, `scripts/harness/run.test.ts`
+- [x] 22.2 (P) `harness:run` の CLI
+  _Boundary:_ `scripts/harness/run.ts`, `scripts/harness/run.test.ts`, `ai-core/sandbox/docker/local.ts`, `ai-core/sandbox/docker/local.test.ts`
   _Depends:_ 17.10, 14.4
   _Requirements:_ 2.9, 2.12, 2.13
   _Traces:_ REQ-002, C20
@@ -1193,7 +1197,7 @@ _Traces:_ REQ-001, REQ-002, REQ-003, C20
   _Depends:_ 22.1, 22.2, 21.7, 16.4
   _Requirements:_ 1.3, 2.12, 3.9, 3.14, 3.15
   _Traces:_ REQ-001, REQ-002, REQ-003, C20
-  _Done when:_ `mise.toml` に `context:compact`、`harness:run`、`eval:capability`、`eval:review`、`eval:graduate`、`eval:synthesize`、`eval:accept` があり、各タスクが引数を CLI へ渡し（`mise run eval:capability -- --trials 1` などが動く）、`check:client-bundle` の検査対象に `LANGFUSE_SECRET_KEY` の sentinel が加わり、`mise run gate` と `mise run check:client-bundle` が緑である。各タスクの手元での実行結果（`mock` / Docker なしの案内を含む）を作業記録に残す
+  _Done when:_ `mise.toml` に `context:compact`、`harness:run`、`eval:capability`、`eval:review`、`eval:graduate`、`eval:synthesize`、`eval:accept` があり、各タスクが引数を CLI へ渡し（`mise run eval:capability -- --trials 1` などが動く）、`check:client-bundle` の検査対象に `LANGFUSE_SECRET_KEY` の sentinel が加わり、`check:cli-start` が `harness:run` も実プロセスとして起動して不正な引数で理由の表示と終了コード 1 を確かめ（Docker は使わない）、`mise run gate` と `mise run check:client-bundle` が緑である。各タスクの手元での実行結果（`mock` / Docker なしの案内を含む）を作業記録に残す
   _Prove:_ sentinel の検査 → sentinel の追加を外す（`LANGFUSE_SECRET_KEY` の値をクライアントのコードに一時的に埋めても検査が通ってしまう）; 引数の受け渡し → `eval:capability` の `--` 以降を CLI へ渡さない（手元の `mise run eval:capability -- --trials 1` が既定の試行回数で走る）
 
 ### Implementation Notes
@@ -1201,6 +1205,7 @@ _Traces:_ REQ-001, REQ-002, REQ-003, C20
 <!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
 - 22.1: 出荷の審査の指摘 2 件を直すため、境界を `compaction.ts` と `mise.toml` に広げた（学習者の承認、2026-12-24）。要約器のコンテキスト長は `createModelSummarizer` が送る。CLI の起動は `gate` の段 `check:cli-start` で検査する。
 - 22.1: メモリの scope は会話ログごとに分ける（学習者の判断、2026-12-24）。会話の内容の SHA-256 から作るので、ファイル名や整形が違っても同じ会話なら前回のメモを読む。会話が 1 文字でも変われば別の scope になる。
+- 22.2: 起動は `node --env-file-if-exists=.env.local scripts/harness/run.ts`。`mock` にはハーネスのシナリオがない。`AI_RECORD=1` では始める前に拒否する。実 Docker、実モデル、`mise run` 越しの Ctrl-C は確かめていないので、22.3 で確かめる。
 
 ---
 
