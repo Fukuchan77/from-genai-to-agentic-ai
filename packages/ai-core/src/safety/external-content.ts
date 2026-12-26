@@ -4,6 +4,7 @@ import {
 	type ExternalContentLog,
 	MAX_EXTERNAL_SOURCE_CHARACTERS,
 } from "../agents/observer";
+import { recordInjectionDetection } from "../observability/span";
 import { detectInjection, type InjectionFinding } from "./injection-patterns";
 
 /** The longest `source` a warning carries; the log's own limit, so a warning stays short too. */
@@ -24,9 +25,10 @@ export interface RunSafety {
 	/**
 	 * Takes external content into the run: marks the run tainted, checks the text for known
 	 * injection phrasing, records the origin and the findings, warns when there are findings, and
-	 * returns the text wrapped in a block that names its origin. If the log or the warning callback
-	 * throws, the run is already tainted and the error is rethrown after both were tried, so the
-	 * content is never handed on unwrapped.
+	 * returns the text wrapped in a block that names its origin. When a traced span is recording,
+	 * findings also leave their kinds and the origin on it, which outlives the log; a failure there
+	 * is ignored. If the log or the warning callback throws, the run is already tainted and the
+	 * error is rethrown after both were tried, so the content is never handed on unwrapped.
 	 */
 	ingest(params: { kind: ExternalContentKind; source: string; text: string }): string;
 }
@@ -187,6 +189,8 @@ export function createRunSafety(options: RunSafetyOptions): RunSafety {
 			const findings = Object.freeze(
 				detectInjection(text).map((finding) => Object.freeze({ ...finding })),
 			);
+			// Before the log, so that a failing log does not lose it; it never throws.
+			recordInjectionDetection({ kind, source, findings });
 			let failure: { readonly error: unknown } | undefined;
 			try {
 				log.record({ kind, source, findings });

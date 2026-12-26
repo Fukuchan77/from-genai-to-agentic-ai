@@ -8,6 +8,7 @@ describe("observability public API", () => {
 		"withSpan",
 		"withRunSpan",
 		"createTracingObserver",
+		"recordInjectionDetection",
 		"createRedactingProcessor",
 	] as const)("exports the function %s", (name) => {
 		const api: Readonly<Record<string, unknown>> = observability;

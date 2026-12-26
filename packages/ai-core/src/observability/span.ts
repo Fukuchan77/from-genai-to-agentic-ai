@@ -11,11 +11,20 @@ import {
 	trace,
 } from "@opentelemetry/api";
 import type { RunObserver } from "../agents/guarded-agent";
+// Types only: the safety modules import this one, so nothing of theirs is loaded from here.
+import type { ExternalContentKind } from "../agents/observer";
+import type { InjectionFinding } from "../safety/injection-patterns";
 
 const TRACER_NAME = "@platform/ai-core";
 const TRACE_PARENT = "traceparent";
 /** Groups the traces of one run in Langfuse; any other collector sees a plain attribute. */
 const SESSION_ID = "langfuse.session.id";
+const INJECTION_EVENT = "safety.injection_detected";
+/** The longest origin name a detection writes on a span, in UTF-16 code units. */
+export const MAX_SPAN_SOURCE_LENGTH = 128;
+// An over-long origin is left out, not cut: secrets are removed by exact match at export, so a cut
+// through one would send its head.
+const SOURCE_OMITTED = "[omitted: too long]";
 // Set by `withRunSpan`, because the active span inside a run is usually one of its steps.
 const RUN_SPAN = createContextKey("@platform/ai-core run span");
 
@@ -93,6 +102,32 @@ export function createTracingObserver(): RunObserver {
 			if (stopReason === "error") span?.setStatus({ code: SpanStatusCode.ERROR });
 		},
 	};
+}
+
+/**
+ * Leaves on the running span that injection phrasing was found in content a run took in: the kinds
+ * found, and the kind and origin of the content. The excerpts are the outside text's own words, so
+ * they are not written. The record exists only where a span is recording at the time of the call;
+ * otherwise, and with no findings, nothing happens. It never throws.
+ */
+export function recordInjectionDetection(detection: {
+	readonly kind: ExternalContentKind;
+	readonly source: string;
+	readonly findings: readonly InjectionFinding[];
+}): void {
+	const { kind, source, findings } = detection;
+	if (findings.length === 0) return;
+	try {
+		const span = trace.getActiveSpan();
+		if (span?.isRecording() !== true) return;
+		span.addEvent(INJECTION_EVENT, {
+			"safety.injection.kinds": findings.map((finding) => finding.kind),
+			"safety.content.kind": kind,
+			"safety.content.source": source.length > MAX_SPAN_SOURCE_LENGTH ? SOURCE_OMITTED : source,
+		});
+	} catch {
+		// A side record: losing it must not stop the content being taken in or the learner's warning.
+	}
 }
 
 function runSpanOf(from: Context): Span | undefined {
