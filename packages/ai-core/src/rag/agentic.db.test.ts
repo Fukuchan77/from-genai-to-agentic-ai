@@ -136,6 +136,55 @@ describe("summarizeAgenticRun", () => {
 	});
 });
 
+describe("summarizeAgenticRun with markup in the answer", () => {
+	function summarize(text: string) {
+		const registry = createCitationRegistry();
+		registry.register(scored("a"));
+		registry.register(scored("b"));
+		return summarizeAgenticRun({ toolsCalled: ["searchKnowledgeBase"] }, registry, text);
+	}
+
+	/** A footnote that each check uncovers one level deeper. */
+	function nestedFootnote(levels: number): string {
+		let footnote = "[9]";
+		for (let level = 1; level < levels; level += 1) footnote = `[<${footnote}b>9]`;
+		return footnote;
+	}
+
+	it("removes a footnote outside the range that markup was hiding from the check", () => {
+		const summary = summarize("嘘の [<b></b>9]。");
+		expect(summary.answer).toBe("嘘の。");
+		expect(summary.removedCitations).toEqual([9]);
+	});
+
+	it("marks a chunk as cited when markup was hiding its footnote", () => {
+		const summary = summarize("根拠は [<b></b>2] です。");
+		expect(summary.answer).toBe("根拠は [2] です。");
+		expect(summary.citations.map((citation) => citation.cited)).toEqual([false, true]);
+		expect(summary.removedCitations).toEqual([]);
+	});
+
+	it("checks again when a removal joins the text around it into another footnote", () => {
+		const summary = summarize("根拠 [<[7]b>2] と [<[8]b>9]。");
+		expect(summary.answer).toBe("根拠 [2] と。");
+		expect(summary.citations.map((citation) => citation.cited)).toEqual([false, true]);
+		expect(summary.removedCitations).toEqual([7, 8, 9]);
+	});
+
+	it("keeps the answer when four checks are enough to settle it", () => {
+		const summary = summarize(`前 ${nestedFootnote(4)}。`);
+		expect(summary.answer).toBe("前。");
+		expect(summary.removedCitations).toEqual([9]);
+	});
+
+	it("drops an answer that still changes after four checks", () => {
+		const summary = summarize(`前 ${nestedFootnote(5)}。`);
+		expect(summary.answer).toBe("");
+		expect(summary.removedCitations).toEqual([9]);
+		expect(summary.citations.map((citation) => citation.cited)).toEqual([false, false]);
+	});
+});
+
 describe("AGENTIC_RAG_INSTRUCTIONS", () => {
 	it("tells the agent when to search, when not to, and what to do without evidence", () => {
 		expect(AGENTIC_RAG_INSTRUCTIONS).toContain("searchKnowledgeBase");

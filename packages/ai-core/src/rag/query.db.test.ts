@@ -194,6 +194,31 @@ describe("streamRagQuery", () => {
 		expect(result.removedCitations).toEqual([7]);
 	});
 
+	async function answerOf(text: string) {
+		await seedChunks(3);
+		return resultOf(await collect(streamRagQuery(deps(createTextStreamModel(text)), REQUEST)));
+	}
+
+	it("removes a footnote outside the range that markup was hiding from the check", async () => {
+		const result = await answerOf("正しい [1]。嘘の [<b></b>9]。");
+		expect(result.answer).toBe("正しい [1]。嘘の。");
+		expect(result.removedCitations).toEqual([9]);
+	});
+
+	it("marks a chunk as cited when markup was hiding its footnote", async () => {
+		const result = await answerOf("根拠は [<b></b>2] です。");
+		expect(result.answer).toBe("根拠は [2] です。");
+		expect(result.citations.map((citation) => citation.cited)).toEqual([false, true]);
+		expect(result.removedCitations).toEqual([]);
+	});
+
+	it("returns an empty answer when nothing is left after sanitizing", async () => {
+		const result = await answerOf("<script>alert(1)</script>");
+		expect(result.answer).toBe("");
+		expect(result.noEvidence).toBe(false);
+		expect(result.removedCitations).toEqual([]);
+	});
+
 	it("does not call the language model when there is no evidence", async () => {
 		await seedChunks(2);
 		const chat = new MockLanguageModelV4();

@@ -13,7 +13,9 @@ import { DEFAULT_RESEARCH } from "../config/defaults";
 import { defineSystemPrompt, type RenderedSystemPrompt } from "../context/system-prompt";
 import { PlatformError } from "../errors";
 import type { Clock } from "../ports/clock";
+import { sanitizeText } from "../safety/sanitize";
 import type { ArxivClient } from "./arxiv/client";
+import type { ArxivPaper } from "./arxiv/types";
 import { createBudget } from "./budget";
 import { attachCitationWarnings, checkCitations } from "./citations";
 import {
@@ -73,7 +75,7 @@ export interface ResearchMissing {
 }
 
 export interface ResearchResult {
-	/** Markdown, after the citation check. */
+	/** Markdown, sanitized and after the citation check. */
 	readonly report: string;
 	readonly warnings: readonly string[];
 	readonly missing: readonly ResearchMissing[];
@@ -163,6 +165,29 @@ function assembledReport(theme: string, results: readonly SubagentResult[]): str
 		result.status === "ok" ? [`## ${AGENT_LABELS[result.agent]}\n\n${result.summary}\n`] : [],
 	);
 	return [`# リサーチレポート: ${oneLine(theme)}`, "", ...sections].join("\n");
+}
+
+/** How many times a report is checked before one that still changes is dropped. */
+const MAX_CITATION_CHECKS = 4;
+
+/**
+ * Checks the citations of the text the reader will see. Markup inside an ID or address hides it from
+ * the check, and removing the markup later would bring it back, so the report is sanitized first.
+ * A removal by the check can itself join text into markup, so both repeat until neither changes
+ * anything; only text nested on purpose needs many rounds, and it is dropped. The paper titles are
+ * sanitized too, or a title holding markup would no longer be found in the report.
+ */
+function checkSanitizedCitations(report: string, papers: readonly ArxivPaper[]) {
+	const known = papers.map((paper) => ({ ...paper, title: sanitizeText(paper.title).value }));
+	let warnings: string[] = [];
+	let text = sanitizeText(report).value;
+	for (let checks = 1; ; checks += 1) {
+		const checked = checkCitations(text, known);
+		warnings = [...warnings, ...checked.warnings.filter((warning) => !warnings.includes(warning))];
+		const sanitized = sanitizeText(checked.report).value;
+		if (sanitized === checked.report) return { report: checked.report, warnings };
+		text = checks < MAX_CITATION_CHECKS ? sanitized : "";
+	}
 }
 
 /**
@@ -283,7 +308,7 @@ export async function runResearch(params: RunResearchParams): Promise<ResearchRe
 	else report = text.trim();
 	if (missing.length > 0) report = `${report}\n\n${missingSection(missing)}`;
 
-	const checked = checkCitations(report, papers.all());
+	const checked = checkSanitizedCitations(report, papers.all());
 	const finalReport = attachCitationWarnings(checked.report, checked.warnings);
 	emit({
 		agent: "supervisor",
