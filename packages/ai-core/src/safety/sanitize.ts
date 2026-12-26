@@ -23,8 +23,9 @@ export interface SanitizeResult<T> {
 }
 
 /**
- * One removal rule. `apply` returns the text with every match removed and calls `report` once per
- * removal. A rule must run in time linear in the text length, because the text is model output.
+ * One removal rule. `apply` returns the text with every match removed (or, for a sign that only
+ * looks like the start of a tag, turned into a character reference) and calls `report` once per
+ * change. A rule must run in time linear in the text length, because the text is model output.
  */
 export interface SanitizeRule {
 	readonly id: string;
@@ -49,7 +50,8 @@ export class SanitizeValidationError extends PlatformError {
 // Shared helpers
 // ---------------------------------------------------------------------------------------------
 
-type Cut = readonly [start: number, end: number];
+/** A range to take out of a text. A range with a `replacement` must not overlap any other. */
+type Cut = readonly [start: number, end: number, replacement?: string];
 
 /** Removes the (possibly unordered) ranges from `text`; overlapping ranges are merged. */
 function applyCuts(text: string, cuts: readonly Cut[]): string {
@@ -57,8 +59,9 @@ function applyCuts(text: string, cuts: readonly Cut[]): string {
 	const ordered = [...cuts].sort((a, b) => a[0] - b[0]);
 	let out = "";
 	let position = 0;
-	for (const [start, end] of ordered) {
+	for (const [start, end, replacement = ""] of ordered) {
 		if (start > position) out += text.slice(position, start);
+		out += replacement;
 		if (end > position) position = end;
 	}
 	return out + text.slice(position);
@@ -147,13 +150,22 @@ const SAFE_AUTOLINK = /^<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*>$/;
 const STRICT_HANDLER = /[\s/"'`]on[a-z]+=/gi;
 const SPACED_HANDLER = /[\s/"'`]on[a-z]+\s+=/gi;
 const VALID_TAG_NAME = /^[A-Za-z][A-Za-z0-9:._-]*$/;
+/**
+ * Something written as an attribute with a value: a name after whitespace, a slash or a quote,
+ * then `=`. It is what tells a tag that was cut off from a less-than sign in a sentence. A
+ * comparison (`c == 1`) is not one.
+ */
+const ATTRIBUTE_WITH_VALUE = /(?<=[\t\n\f\r /"'`])[A-Za-z_:@#][A-Za-z0-9_.:-]*[\t\n\f\r ]*=(?!=)/g;
+/** What a tag holds when its attributes have no values: ASCII names, whitespace and slashes. */
+const BARE_ATTRIBUTE_CHAR = /[\t\n\f\r /A-Za-z0-9_.:-]/;
+const LESS_THAN_REFERENCE = "&lt;";
 
 /**
- * Where the handler attributes of a text start and end, found in one pass and read through a
+ * Where the attributes that `pattern` finds start and end, found in one pass and read through a
  * cursor: tags are visited in increasing order, so a lookup never rescans text, however many
  * candidate tags share one far closing bracket.
  */
-class HandlerIndex {
+class AttributeIndex {
 	private readonly starts: number[] = [];
 	private readonly ends: number[] = [];
 	private cursor = 0;
@@ -169,7 +181,7 @@ class HandlerIndex {
 		return this.starts.length === 0;
 	}
 
-	/** Whether a handler starts after `open` and its `=` lies before `limit`. */
+	/** Whether a match starts after `open` and its `=` lies before `limit`. */
 	within(open: number, limit: number): boolean {
 		while (this.starts[this.cursor] !== undefined && (this.starts[this.cursor] as number) <= open) {
 			this.cursor++;
@@ -249,8 +261,31 @@ function tagNameEnd(text: string, nameStart: number): number {
 }
 
 /**
- * Whether an opening tag with this name goes whatever its attributes: a known element, unless it is
- * a bare type-like name (`<Map<K, V>>`, `<A>`) that does not change how the rest is parsed.
+ * Finds the first character from a position on that a list of attributes without values cannot
+ * hold. Positions are asked for in increasing order, so each stretch of text is read once.
+ */
+class BareAttributeScan {
+	private stop = -1;
+	private readonly text: string;
+
+	constructor(text: string) {
+		this.text = text;
+	}
+
+	/** Whether nothing but such attributes lies between `from` and `to`. */
+	covers(from: number, to: number): boolean {
+		if (this.stop < from) {
+			this.stop = from;
+			while (BARE_ATTRIBUTE_CHAR.test(this.text[this.stop] ?? "")) this.stop++;
+		}
+		return this.stop >= to;
+	}
+}
+
+/**
+ * Whether an opening tag with this name is a tag whether or not it has an event handler: a known
+ * element, unless it is a bare type-like name (`<Map<K, V>>`, `<A>`) that does not change how the
+ * rest is parsed. Such a tag ends at the first `>`.
  */
 function isCertainElement(rawName: string, terminator: string | undefined): boolean {
 	const name = rawName.toLowerCase();
@@ -294,23 +329,31 @@ function removeScriptElements(text: string, report: (kind: RemovedKind) => void)
  * Removes tags, comments, doctypes and processing instructions; keeps the text between them.
  *
  * What counts as a tag is a deliberate trade between safety and keeping code readable:
- * - declarations (`<!…>`, `<?…>`) and closing tags (`</name>`) always go;
+ * - declarations (`<!…>`, `<?…>`) and closing tags of unknown names (`</name>`) always go;
  * - an opening tag of a known HTML element goes, with or without attributes, unless it is a bare
  *   type-like name (`<Map<K, V>>`, `<A>`, `Array<Object>`): capitalized, nothing but `>` or `<`
  *   after the name, and not an element that changes how the rest of the text is parsed;
+ * - a known element name is also how a comparison reads (`n<p`, `a<b and more`). Unless the
+ *   element changes how the rest is parsed, its tag goes only when it has an attribute with a
+ *   value, or is closed by a `>` with nothing but bare attribute names before it (for a closing
+ *   tag, closed at all). Otherwise only the `<` is turned into `&lt;`: the text after it stays,
+ *   and without a `<` there is no tag left, whatever follows;
  * - a tag of any other name goes only when it carries an event-handler attribute, wherever in the
  *   tag it sits, also behind a quoted value that holds a `>`; with whitespace before `=` the name
  *   must also look like an element name.
  * So `Array<string>`, `Promise<Map<K, V>>` and `<T extends X = Y>` survive, while `<b>`, `<img …>`
- * and `<x-widget onfocus=1>` do not. The price: `a<b>c` loses `<b>`, and so does JSX.
+ * and `<x-widget onfocus=1>` do not. The price: `a<b>c` loses `<b>`, so does JSX, and `a<b and c>d`
+ * reads as a `<b>` with two attributes.
  */
 function removeHtmlTags(text: string, report: (kind: RemovedKind) => void): string {
 	const cuts: Cut[] = [];
 	// `>` is looked up through a cursor so a run of candidates that are kept scans each stretch of
 	// text once: a cached position is still the nearest one while it lies ahead.
 	let gt = 0;
-	let strictHandlers: HandlerIndex | undefined;
-	let spacedHandlers: HandlerIndex | undefined;
+	let strictHandlers: AttributeIndex | undefined;
+	let spacedHandlers: AttributeIndex | undefined;
+	let attributes: AttributeIndex | undefined;
+	const bare = new BareAttributeScan(text);
 	let tagEnds: Int32Array | undefined;
 	let open = text.indexOf("<");
 	while (open !== -1) {
@@ -335,9 +378,21 @@ function removeHtmlTags(text: string, report: (kind: RemovedKind) => void): stri
 		if (gt !== -1 && gt <= open) gt = text.indexOf(">", open + 1);
 		let close = gt;
 		let remove = certain;
+		if (certain && KNOWN_ELEMENTS.has(name) && !ALWAYS_REMOVED_ELEMENTS.has(name)) {
+			attributes ??= new AttributeIndex(ATTRIBUTE_WITH_VALUE, text);
+			const isTag =
+				attributes.within(open, close === -1 ? text.length : close) ||
+				(close !== -1 && (closing || bare.covers(nameEnd, close)));
+			if (!isTag) {
+				cuts.push([open, open + 1, LESS_THAN_REFERENCE]);
+				report(kind);
+				open = text.indexOf("<", open + 1);
+				continue;
+			}
+		}
 		if (!remove) {
-			strictHandlers ??= new HandlerIndex(STRICT_HANDLER, text);
-			spacedHandlers ??= new HandlerIndex(SPACED_HANDLER, text);
+			strictHandlers ??= new AttributeIndex(STRICT_HANDLER, text);
+			spacedHandlers ??= new AttributeIndex(SPACED_HANDLER, text);
 			if (!strictHandlers.empty || !spacedHandlers.empty) {
 				const plausibleName = VALID_TAG_NAME.test(rawName);
 				// Only a plausible tag is read past its first bracket: in code such as
@@ -748,7 +803,8 @@ function orderedKinds(found: ReadonlySet<RemovedKind>): readonly RemovedKind[] {
 
 /**
  * Removes scripts, HTML tags and executable links (`javascript:`, `data:`, `vbscript:`) from model
- * text. Ordinary Markdown links (`https:`, relative, anchors, `mailto:`) stay. The result is a
+ * text. Ordinary Markdown links (`https:`, relative, anchors, `mailto:`) stay, and a `<` that only
+ * looks like the start of a tag (`n<p`) becomes `&lt;`. The result is a
  * fixed point: sanitizing it again changes nothing and removes nothing.
  */
 export function sanitizeText(text: string): SanitizeResult<string> {
@@ -810,9 +866,10 @@ function unresolvedStart(text: string): number {
 }
 
 /**
- * The first `<` that may start a tag but whose end is not in the text yet. A tag the rules remove
- * whatever its attributes ends at the first `>`; any other tag ends at the first `>` outside
- * quotes, because the handler that makes it removable can sit behind a quoted `>`.
+ * The first `<` that may start a tag but whose end is not in the text yet. A tag the rules judge by
+ * its name ends at the first `>`; any other tag ends at the first `>` outside quotes, because the
+ * handler that makes it removable can sit behind a quoted `>`. A known name with no `>` yet is
+ * held even while it reads as a comparison: an attribute can still arrive.
  */
 function unresolvedTag(text: string, limit: number): number {
 	const lastGt = text.lastIndexOf(">");
@@ -990,7 +1047,7 @@ function replaceHalfPair(text: string): string {
 }
 
 const NEUTRAL_ENTITY: Readonly<Record<string, string>> = {
-	"<": "&lt;",
+	"<": LESS_THAN_REFERENCE,
 	"[": "&#91;",
 	"]": "&#93;",
 };

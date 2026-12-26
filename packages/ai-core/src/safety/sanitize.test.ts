@@ -68,7 +68,8 @@ describe("inspectText", () => {
 
 	it("lets a single application of the tag rule clear a run of unclosed tags", () => {
 		const tagRule = SANITIZE_RULES.find((rule) => rule.id === "html-tag");
-		expect(tagRule?.apply("x<a<a<a", () => {})).toBe("x");
+		expect(tagRule?.apply("x<a<a<a", () => {})).toBe("x&lt;a&lt;a&lt;a");
+		expect(tagRule?.apply("x<a x=1<a x=1", () => {})).toBe("x");
 	});
 });
 
@@ -263,7 +264,7 @@ describe("sanitizeText: HTML", () => {
 	it("reads whitespace before the equals sign only inside a tag with a plausible element name", () => {
 		// A deliberate trade-off: this is removed although it is code.
 		expect(value("x<y once = 3>z")).toBe("xz");
-		// `b` is a known element, so this goes up to the first `>` whatever it contains.
+		// `b` is a known element and `once = 3` reads as its attribute: removed up to the first `>`.
 		expect(value("if (a<b && once = 3 > c) {}")).toBe("if (a c) {}");
 		// A name with punctuation is not an element name, so code around it survives.
 		const code = "if (a<b_) { once = 3 } c > d; x<y; online = 1; z>w";
@@ -330,6 +331,163 @@ describe("sanitizeText: HTML", () => {
 		const text = "<https://example.com/online=1>";
 		expect(sanitizeText(text)).toEqual({ value: text, removed: [] });
 	});
+});
+
+describe("sanitizeText: a less-than sign before a known element name", () => {
+	it("keeps the text after it and only turns the sign into a character reference", () => {
+		const cases: [input: string, output: string][] = [
+			["n<p のとき、続き。", "n&lt;p のとき、続き。"],
+			["a<b かつ c", "a&lt;b かつ c"],
+			["a<b かつ c>d", "a&lt;b かつ c>d"],
+			["i<s かつ j<u のとき>終わり", "i&lt;s かつ j&lt;u のとき>終わり"],
+			["x<a\n次の行\nも残る", "x&lt;a\n次の行\nも残る"],
+			["a<B かつ c", "a&lt;B かつ c"],
+			["if (a<b && c == 1) { return d; }", "if (a&lt;b && c == 1) { return d; }"],
+			["a<b かつ c >= d", "a&lt;b かつ c >= d"],
+			['a<q "引用" の後', 'a&lt;q "引用" の後'],
+			["a </p のとき、続き。", "a &lt;/p のとき、続き。"],
+			["a </b かつ c>d", "a </b かつ c>d".replace("</b かつ c>", "")],
+			["before <img", "before &lt;img"],
+			["a<b", "a&lt;b"],
+		];
+		for (const [input, output] of cases) {
+			expect(value(input), JSON.stringify(input)).toBe(output);
+		}
+		expect(sanitizeText("n<p のとき").removed).toEqual(["html-tag"]);
+		expect(inspectText("a<b かつ c>d")).toEqual(["html-tag"]);
+	});
+
+	it("handles nested and repeated less-than signs", () => {
+		expect(value("a<<b かつ c")).toBe("a<&lt;b かつ c");
+		expect(value("a<<<<p のとき")).toBe("a<<<&lt;p のとき");
+		expect(value("a<b<i<u かつ")).toBe("a&lt;b&lt;i&lt;u かつ");
+		expect(value("<<b>p のとき")).toBe("&lt;p のとき");
+		expect(value("a<b かつ <i>斜体</i> の後")).toBe("a&lt;b かつ 斜体 の後");
+	});
+
+	it("keeps the text in every string of a structured value", () => {
+		const schema = z.object({ note: z.string(), list: z.array(z.string()) });
+		expect(
+			sanitizeStructured(schema, { note: "n<p のとき、続き。", list: ["a<b かつ c>d"] }),
+		).toEqual({
+			value: { note: "n&lt;p のとき、続き。", list: ["a&lt;b かつ c>d"] },
+			removed: ["html-tag"],
+		});
+	});
+
+	it("still removes an unfinished tag that has an attribute, however it is separated", () => {
+		const tags = [
+			"<img src=x onerror=alert(1)",
+			"<img/src=x",
+			"<img//onerror=alert(1)",
+			"<img\nsrc=x",
+			"<img\tonerror\t=\talert(1)",
+			"<img\r\nonerror\r\n=\r\nalert(1)",
+			"<img\fsrc\f=x",
+			'<img alt="x"onerror=alert(1)',
+			"<img alt='x'onerror=alert(1)",
+			"<img alt=`x`onerror=alert(1)",
+			// The only attribute with a value here follows a quote with nothing between.
+			'<img "x"onerror=alert(1)',
+			"<img かつ'x'onerror=alert(1)",
+			"<img `x`onerror=alert(1)",
+			"<a href =x",
+			"<p onclick= x",
+			"<b かつ onclick=alert(1)",
+			"<a xlink:href=x",
+			"<a data-on.x:y_z=1",
+		];
+		for (const tag of tags) {
+			expect(sanitizeText(`ok ${tag}`), JSON.stringify(tag)).toEqual({
+				value: "ok ",
+				removed: ["html-tag"],
+			});
+		}
+	});
+
+	it("still removes a closed tag, with or without attributes", () => {
+		const tags = [
+			"<b>",
+			"<b >",
+			"<br/>",
+			"<br />",
+			"<hr\n/>",
+			"<input disabled>",
+			"<details\nopen>",
+			"<video autoplay muted playsinline>",
+			"<p data-x>",
+			'<a title="かつ">',
+			"<a title=かつ>",
+			"</b >",
+			"</p かつ x=1>",
+		];
+		for (const tag of tags) {
+			expect(sanitizeText(`x${tag}y`), JSON.stringify(tag)).toEqual({
+				value: "xy",
+				removed: ["html-tag"],
+			});
+		}
+		// The price of reading boolean attributes: English words between the signs look like them.
+		expect(value("a<b and c>d")).toBe("ad");
+	});
+
+	it("leaves the rule for elements that change how the rest is parsed as strict as before", () => {
+		expect(value("before <script かつ")).toBe("before ");
+		expect(value("before <iframe かつ")).toBe("before ");
+		expect(value("before <plaintext")).toBe("before ");
+		expect(value("a<style かつ c>d")).toBe("ad");
+		expect(value("a<svg かつ c>d")).toBe("ad");
+	});
+
+	it("still cleans what follows the neutralized sign", () => {
+		expect(value("a<b かつ [x](javascript:alert(1))")).toBe("a&lt;b かつ x");
+		expect(value("a<b かつ <script>alert(1)</script>後")).toBe("a&lt;b かつ 後");
+		expect(value("a<b かつ\n[r]: javascript:alert(1)")).toBe("a&lt;b かつ\n");
+		expect(value("a<b かつ <foo onclick=alert(1)")).toBe("a");
+		expect(value("a<p かつ <x-w onfocus=1>後")).toBe("a後");
+	});
+
+	it("does not turn a link destination that held the sign into one that runs", () => {
+		for (const text of [
+			"[x](<a javascript:alert(1)>)",
+			"[x](<s javascript:alert(1)>)",
+			"[x](<a/javascript:alert(1)>)",
+			"[x](<data\t:text/html,x>)",
+			'[x](<data\t"t">)',
+			"[r]: <data\t:text/html,x>",
+			"[x](java<b かつ>script:alert(1))",
+		]) {
+			const once = value(text);
+			expect(once, text).not.toMatch(/(?:\]\(|\]:\s*)<(?:a|s|b|data)\b/);
+			expect(sanitizeText(once), text).toEqual({ value: once, removed: [] });
+		}
+	});
+
+	it("stays linear for long runs of signs and attribute-like text", () => {
+		const SIZE = 300_000;
+		const fill = (unit: string) => unit.repeat(Math.ceil(SIZE / unit.length));
+		const inputs = [
+			fill("<a かつ "),
+			`${fill("<a かつ ")}x=1`,
+			`${fill("<a かつ ")}>`,
+			fill("<a x "),
+			`${fill("<b c>d")}`,
+			fill("<b == "),
+			`<b ${fill("c ")}>`,
+			`<b ${fill("c ")}かつ>`,
+			`<b ${fill("c")}`,
+			`<b x${fill(" ")}y`,
+			`<b x${fill("\n")}y>`,
+			`<b ${fill("/")}x`,
+			`<b ${fill('"')}x`,
+			fill("<<<<b "),
+			fill("</b かつ "),
+		];
+		for (const text of inputs) {
+			const once = sanitizeText(text);
+			expect(sanitizeText(once.value).removed, text.slice(0, 20)).toEqual([]);
+		}
+	}, 15_000);
 });
 
 describe("sanitizeText: links", () => {
@@ -672,8 +830,15 @@ describe("sanitizeText: hostile input sizes", () => {
 		expect(sanitizeText(partial)).toEqual({ value: partial, removed: [] });
 	});
 
-	it("drops a long run of unterminated known tags in one removal", () => {
-		expect(sanitizeText("<a ".repeat(SIZE / 3))).toEqual({ value: "", removed: ["html-tag"] });
+	it("handles a long run of unterminated known tags in one pass", () => {
+		expect(sanitizeText("<a ".repeat(SIZE / 3))).toEqual({
+			value: "&lt;a ".repeat(Math.floor(SIZE / 3)),
+			removed: ["html-tag"],
+		});
+		expect(sanitizeText("<a x=1 ".repeat(SIZE / 7))).toEqual({
+			value: "",
+			removed: ["html-tag"],
+		});
 		expect(sanitizeText("<script ".repeat(SIZE / 8))).toEqual({ value: "", removed: ["script"] });
 	});
 
@@ -1540,7 +1705,7 @@ describe("createSanitizingUIStream", () => {
 				{ type: "text-delta", id: "t", delta: "two" },
 				{ type: "text-end", id: "t" },
 			]);
-			expect(textOf(output)).toBe("one two");
+			expect(textOf(output)).toBe("one &lt;btwo");
 		});
 	});
 
@@ -1988,5 +2153,123 @@ describe("createSanitizingUIStream", () => {
 				expect(await time([text]), name).toBeLessThan(8000);
 			}
 		}, 120_000);
+	});
+	describe("comparisons and unfinished tags in a stream", () => {
+		const COMPARISONS = [
+			"n<p のとき、続き。",
+			"a<b かつ c",
+			"a<b かつ c>d",
+			"i<s かつ j<u のとき>終わり",
+			"x<a\n次の行\nも残る",
+			"a<<b かつ c",
+			"a<b<i<u かつ",
+			"if (a<b && c == 1) {\n  return d;\n}",
+			"a </p のとき、続き。",
+			"before <img",
+			"a<b かつ <i>斜体</i> の後",
+		];
+		const TAGS = [
+			"ok <img src=x onerror=alert(1)",
+			"ok <img/onerror=alert(1)",
+			"ok <img\nsrc=x\nonerror\n=\nalert(1)",
+			'ok <img alt="x"onerror=alert(1)',
+			"ok <img\tonerror \t= alert(1)>後",
+			"a<b かつ onclick=alert(1)>後",
+			"a<b かつ <img src=x onerror=alert(1)>後",
+			"a<b かつ c <script>alert(1)</script>後",
+			"a<b かつ [x](javascript:alert(1))後",
+			"<<b <<img src=x onerror=alert(1)>>",
+			"a<video autoplay muted>後",
+			"[x](<a javascript:alert(1)>)",
+			"[x](<data\t:text/html,x>)",
+		];
+
+		it("is safe at every split position, and keeps the text of comparisons", async () => {
+			for (const text of [...COMPARISONS, ...TAGS]) {
+				expectNothingLeftToRemove(value(text), JSON.stringify(text));
+				for (const deltas of twoWayCuts(text)) {
+					for (const ping of [true, false]) {
+						const output = textOf(await run(part(deltas, { ping })));
+						expectNothingLeftToRemove(output, JSON.stringify(deltas));
+						if (COMPARISONS.includes(text)) {
+							expect(output, JSON.stringify(deltas)).toBe(value(text));
+						}
+					}
+				}
+				const output = textOf(await run(part(text.split(""), { ping: true })));
+				expectNothingLeftToRemove(output, JSON.stringify(text));
+				if (COMPARISONS.includes(text)) expect(output, text).toBe(value(text));
+			}
+		}, 60_000);
+
+		it("is safe at every step boundary, and keeps the text of comparisons", async () => {
+			for (const text of [...COMPARISONS, ...TAGS]) {
+				for (const [head, tail] of twoWayCuts(text) as [string, string][]) {
+					const output = textOf(
+						await run([
+							{ type: "text-start", id: "t" },
+							{ type: "text-delta", id: "t", delta: head },
+							{ type: "finish-step" },
+							{ type: "text-delta", id: "t", delta: tail },
+							{ type: "text-end", id: "t" },
+						]),
+					);
+					const context = JSON.stringify([head, tail]);
+					expectNothingLeftToRemove(output, context);
+					// A boundary turns every unfinished `<` into its reference; nothing else is lost. A
+					// real tag cut by the boundary stays as inert text, so that case is left out here.
+					if (COMPARISONS.includes(text) && !text.includes("<i>")) {
+						expect(output.replaceAll("&lt;", "<"), context).toBe(text);
+					}
+				}
+			}
+		}, 60_000);
+
+		it("keeps the text after a sign that stays unfinished past the 512-character limit", async () => {
+			const text = `n<p のとき、${"続き。".repeat(300)}終わり`;
+			const output = textOf(await run(part(text.split(""))));
+			expect(output).toBe(text.replace("<", "&lt;"));
+		});
+
+		it("removes an unfinished tag whose attributes arrive later in the stream", async () => {
+			for (const deltas of [
+				["ok <img", " ", "src=x", " onerror", "=", "alert(1)"],
+				["ok <img\n", "src=x\n", "onerror\n", "=alert(1)\n"],
+				["ok <img かつ\n", "続き\n", "onerror=alert(1)"],
+			]) {
+				for (const ping of [true, false]) {
+					const output = textOf(await run(part(deltas, { ping })));
+					expect(output, JSON.stringify(deltas)).toBe("ok ");
+				}
+			}
+		});
+
+		it("leaves attributes that arrive after the limit or a boundary as inert text", async () => {
+			const late = " src=x onerror=alert(1)>後";
+			const past = textOf(await run(part(["ok <img ", "あ".repeat(600), late])));
+			expect(past).toBe(`ok &lt;img ${"あ".repeat(600)}${late}`);
+			const across = textOf(
+				await run([
+					{ type: "text-start", id: "t" },
+					{ type: "text-delta", id: "t", delta: "ok <img " },
+					{ type: "finish-step" },
+					{ type: "text-delta", id: "t", delta: late },
+					{ type: "text-end", id: "t" },
+				]),
+			);
+			expect(across).toBe(`ok &lt;img ${late}`);
+		});
+
+		it("takes time proportional to the text for runs of signs before element names", async () => {
+			for (const unit of ["<a かつ ", "<b c>d ", "<b\n", "<a x ", "<<<<b ", "a<b == 1\n"]) {
+				const text = unit.repeat(Math.ceil(60_000 / unit.length));
+				const started = performance.now();
+				const whole = await run(part([text]));
+				const split = await run(part(text.split("")));
+				expect(performance.now() - started, unit).toBeLessThan(8000);
+				expectNothingLeftToRemove(textOf(whole), unit);
+				expectNothingLeftToRemove(textOf(split), unit);
+			}
+		}, 60_000);
 	});
 });
