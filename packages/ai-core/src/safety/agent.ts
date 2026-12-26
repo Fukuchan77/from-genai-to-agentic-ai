@@ -39,7 +39,16 @@ import type { ApprovalBinding, ApprovalGate, ApprovalRequestedPart } from "./app
 import type { LedgerFailureReason } from "./approval-ledger";
 import { createRunSafety, type InjectionWarning } from "./external-content";
 import { createGithubIssueTool, GITHUB_ISSUE_TOOL_NAME } from "./github-issue";
-import { allDecided, type PendingApproval, type PendingRun, recordDecision } from "./pending-run";
+import {
+	allDecided,
+	exhaustedStopReason,
+	mergeSegment,
+	type PendingApproval,
+	type PendingRun,
+	type RunUsage,
+	recordDecision,
+	remainingBudget,
+} from "./pending-run";
 import { SAFETY_SYSTEM_PROMPT } from "./prompt";
 import { createSanitizingUIStream } from "./sanitize";
 
@@ -84,7 +93,10 @@ export interface ApprovalAnswer {
 	readonly approved: boolean;
 }
 
-/** The run's ID and read-only mode come from `pending`, not from the caller. */
+/**
+ * The run's ID and read-only mode come from `pending`, not from the caller. `limits` are those of
+ * the whole run, as at the start: what the earlier segments used is taken off them here.
+ */
 export interface ResumeSafetyRunParams
 	extends Omit<StartSafetyRunParams, "runId" | "prompt" | "readOnly"> {
 	/** What `settled` handed back when the run stopped, with any answer recorded on it since. */
@@ -94,6 +106,7 @@ export interface ResumeSafetyRunParams
 }
 
 export type SafetyRunSettled =
+	/** `summary` covers the whole run, the parts before each wait for approval included. */
 	| { readonly status: "finished"; readonly summary: AgentRunSummary }
 	| { readonly status: "awaiting-approval"; readonly pending: PendingRun };
 
@@ -109,14 +122,15 @@ export interface SafetyRunHandle {
 	 * approvals is up to the caller.
 	 */
 	readonly settled: Promise<SafetyRunSettled>;
-	/** The tools this run was not given, and why. */
+	/** The tools this run was not given, and why; empty when it ended without building an agent. */
 	readonly disabled: readonly DisabledTool[];
 }
 
 /**
  * What became of the answers. Unless the run was resumed, nothing ran, no approval was spent and
  * `pending` is unchanged, and the answer named by `approvalId` is in the audit log if that can be
- * written.
+ * written. `resumed` says the answers were taken: the run may end at once, when a limit has
+ * nothing left.
  */
 export type ResumeSafetyRunResult =
 	| { readonly status: "resumed"; readonly run: SafetyRunHandle }
@@ -151,6 +165,15 @@ const CALLS_RAN: ReadonlySet<FinishReason> = new Set<FinishReason>(["stop", "too
 // Fixed sentences: a denial reason goes back to the model.
 const DENIED_REASON = "The learner denied this action, so it was not run.";
 const UNRECORDED_REASON = "The approval could not be recorded, so the action was not run.";
+const overReason = (stopReason: StopReason) =>
+	`The learner approved this action, but the run had already ended (${stopReason}), so it was not run.`;
+
+const NOTHING_USED: RunUsage = {
+	usedSteps: 0,
+	usedTokens: { input: 0, output: 0, cacheRead: 0, reasoning: 0 },
+	usedMs: 0,
+	toolsCalled: [],
+};
 
 /** What differs between the parts of one run that stops for approval. */
 interface Segment {
@@ -159,7 +182,9 @@ interface Segment {
 	/** True when an earlier part read content from outside. */
 	readonly tainted: boolean;
 	/** What the earlier parts used. */
-	readonly used: Pick<PendingRun, "usedSteps" | "usedTokens" | "usedMs">;
+	readonly used: RunUsage;
+	/** The run's root span, when an earlier part had one. */
+	readonly traceParent: string | undefined;
 }
 
 type RunSettings = Omit<StartSafetyRunParams, "prompt" | "readOnly">;
@@ -242,8 +267,8 @@ function recordRefusals(
 
 /**
  * Runs the agent from `segment.messages` until it ends or stops for approval. The agent is built
- * before anything runs, so a configuration error is thrown to the caller. `onFault` is given every
- * raw error of the run, which goes nowhere else.
+ * before anything runs, so a configuration error is thrown to the caller. `run.limits` are those of
+ * this segment alone. `onFault` is given every raw error of the run, which goes nowhere else.
  */
 function runSegment(
 	run: RunSettings,
@@ -321,7 +346,9 @@ function runSegment(
 	/** Stays pending until the run has ended, which keeps the run's span open for all of it. */
 	async function drive(traceParent: string | undefined): Promise<SafetyRunSettled> {
 		const tracing = createTracingObserver();
-		const finished = (summary: AgentRunSummary): SafetyRunSettled => {
+		// Observers hear of the run once, where it ends, and then of all of it.
+		const finished = (segmentSummary: AgentRunSummary): SafetyRunSettled => {
+			const summary = mergeSegment(segment.used, segmentSummary);
 			tracing.onRunEnd(summary);
 			return { status: "finished", summary };
 		};
@@ -363,6 +390,7 @@ function runSegment(
 				send({ type: "error", errorText: AGENT_RUN_ERROR_MESSAGE });
 				return finished(failed(summary));
 			}
+			const soFar = mergeSegment(segment.used, summary);
 			return {
 				status: "awaiting-approval",
 				pending: {
@@ -370,13 +398,13 @@ function runSegment(
 					messages,
 					approvals,
 					taint: safety.tainted(),
-					usedSteps: segment.used.usedSteps + summary.steps,
-					// What the token budget counts.
-					usedTokens:
-						segment.used.usedTokens + summary.totalTokens.input + summary.totalTokens.output,
-					usedMs: segment.used.usedMs + summary.elapsedMs,
+					usedSteps: soFar.steps,
+					usedTokens: soFar.totalTokens,
+					usedMs: soFar.elapsedMs,
+					toolsCalled: soFar.toolsCalled,
 					readOnly: segment.readOnly,
-					traceParent,
+					// Later segments hang under the first one's span, not under each other.
+					traceParent: segment.traceParent ?? traceParent,
 				},
 			};
 		} catch (error) {
@@ -390,7 +418,7 @@ function runSegment(
 
 	return {
 		stream,
-		settled: withRunSpan(RUN_SPAN_NAME, { runId }, drive),
+		settled: withRunSpan(RUN_SPAN_NAME, { runId, traceParent: segment.traceParent }, drive),
 		disabled: [...built.disabled, ...unavailable],
 	};
 }
@@ -407,7 +435,8 @@ export function startSafetyRun(params: StartSafetyRunParams): SafetyRunHandle {
 		messages: [{ role: "user", content: prompt }],
 		readOnly,
 		tainted: false,
-		used: { usedSteps: 0, usedTokens: 0, usedMs: 0 },
+		used: NOTHING_USED,
+		traceParent: undefined,
 	});
 }
 
@@ -547,9 +576,68 @@ function recordAnswer(gate: ApprovalGate, runId: string, approval: PendingApprov
 }
 
 /**
+ * Takes the answers of a run that has a limit with nothing left: the run ends with `stopReason`
+ * and no agent is built. The approvals are spent already. An approved one is recorded as
+ * `expired`, never as `approved`, so the log does not read as if its action had run.
+ */
+function endWithoutRunning(
+	gate: ApprovalGate,
+	pending: PendingRun,
+	approvals: readonly PendingApproval[],
+	stopReason: StopReason,
+): SafetyRunHandle {
+	const { runId } = pending;
+	for (const { approvalId, toolName, input, decision } of approvals) {
+		const answer =
+			decision === true
+				? ({ decision: "expired", reason: overReason(stopReason) } as const)
+				: ({ decision: "denied" } as const);
+		try {
+			gate.record({ runId, approvalId, toolName, input, ...answer });
+		} catch {
+			// Nothing runs either way, and the gate remembers that its log is failing.
+		}
+	}
+	const stream = new ReadableStream<UIMessageChunk>({
+		start(controller) {
+			controller.enqueue({ type: "start" });
+			// Closes the parts that still wait on the screen.
+			for (const { toolCallId } of approvals) {
+				controller.enqueue({ type: "tool-output-denied", toolCallId });
+			}
+			controller.enqueue({ type: "finish" });
+			controller.close();
+		},
+	});
+	const settle = async (): Promise<SafetyRunSettled> => {
+		const summary = mergeSegment(pending, {
+			stopReason,
+			steps: 0,
+			totalTokens: NOTHING_USED.usedTokens,
+			elapsedMs: 0,
+			toolsCalled: [],
+			error: undefined,
+		});
+		createTracingObserver().onRunEnd(summary);
+		return { status: "finished", summary };
+	};
+	return {
+		stream,
+		settled: withRunSpan(RUN_SPAN_NAME, { runId, traceParent: pending.traceParent }, settle),
+		disabled: [],
+	};
+}
+
+/**
  * Continues a run that stopped for approval, once every request has an answer: an approved call
  * runs with the input it was asked for, a denied one is reported to the model as denied, and the
  * agent goes on. The run is tainted from the start if it was when it stopped.
+ *
+ * The limits cover the whole run. The resumed part gets what the earlier ones left of the steps,
+ * tokens and run time (the time limit of one tool call is not a total and stays whole); the wait
+ * for the learner counts as neither. When one of the three has nothing left, the answers are taken
+ * but no agent is built and nothing runs: the run ends with that limit's stop reason, or as
+ * aborted when the caller's signal already was.
  *
  * An answer that does not match a request that can still be answered is recorded and returned as
  * `rejected` or `expired`. When the kept messages no longer hold the request or the call of an
@@ -571,6 +659,15 @@ export function resumeSafetyRun(params: ResumeSafetyRunParams): ResumeSafetyRunR
 			? { status: "expired", approvalId }
 			: { status: "rejected", approvalId, reason };
 	}
+	const remaining = remainingBudget(pending, run.limits);
+	const exhausted = exhaustedStopReason(remaining);
+	if (exhausted !== undefined) {
+		const stopReason = run.signal.aborted ? "aborted" : exhausted;
+		return {
+			status: "resumed",
+			run: endWithoutRunning(run.gate, pending, spent.approvals, stopReason),
+		};
+	}
 	const answers: ModelMessage = {
 		role: "tool",
 		content: spent.approvals.map((approval) => recordAnswer(run.gate, run.runId, approval)),
@@ -580,8 +677,15 @@ export function resumeSafetyRun(params: ResumeSafetyRunParams): ResumeSafetyRunR
 		readOnly: pending.readOnly,
 		tainted: pending.taint,
 		used: pending,
+		traceParent: pending.traceParent,
 	};
-	const handle = runSegment(run, segment, (error) => {
+	const limits: LoopLimits = {
+		...run.limits,
+		maxSteps: remaining.steps,
+		maxTotalTokens: remaining.tokens,
+		maxDurationMs: remaining.ms,
+	};
+	const handle = runSegment({ ...run, limits }, segment, (error) => {
 		const fault = approvalFaultOf(error);
 		if (fault) recordRefusedAnswer(run.gate, pending, fault.approvalId, fault.reason);
 	});
