@@ -410,5 +410,15 @@ describe("ApprovalLedger", () => {
 			ledger.consumeAll([respond()]);
 			expect(ledger.approvalIdOf("run-1", "call-1")).toBe("appr-1");
 		});
+
+		it("returns the newest consumed approval when a tool call ID repeats", () => {
+			const ledger = createApprovalLedger();
+			ledger.issue(ISSUE);
+			ledger.consume(respond());
+			ledger.issue({ ...ISSUE, approvalId: "appr-2" });
+			expect(ledger.approvalIdOf("run-1", "call-1")).toBe("appr-1");
+			ledger.consume(respond({ approvalId: "appr-2" }));
+			expect(ledger.approvalIdOf("run-1", "call-1")).toBe("appr-2");
+		});
 	});
 });

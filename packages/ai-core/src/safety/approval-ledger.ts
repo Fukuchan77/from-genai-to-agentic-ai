@@ -42,7 +42,11 @@ export interface ApprovalLedger {
 	consumeAll(responses: readonly LedgerResponse[]): ConsumeAllVerdict;
 	/** Ends one run: expires its still-issued entries, returns how many, and refuses new ones. */
 	expireRun(runId: string, reason: "aborted" | "idle"): number;
-	/** The approval ID of a consumed entry; issued and expired entries yield nothing. */
+	/**
+	 * The approval ID of a consumed entry; issued and expired entries yield nothing. A model server
+	 * may use a tool call ID again within a run: the newest consumed entry then counts, because the
+	 * call that is running belongs to the latest stop.
+	 */
 	approvalIdOf(runId: string, toolCallId: string): string | undefined;
 }
 
@@ -205,16 +209,17 @@ export function createApprovalLedger(): ApprovalLedger {
 		},
 
 		approvalIdOf(runId, toolCallId) {
+			let newest: string | undefined;
 			for (const entry of entries.values()) {
 				if (
 					entry.runId === runId &&
 					entry.toolCallId === toolCallId &&
 					entry.state === "consumed"
 				) {
-					return entry.approvalId;
+					newest = entry.approvalId;
 				}
 			}
-			return undefined;
+			return newest;
 		},
 	};
 }
