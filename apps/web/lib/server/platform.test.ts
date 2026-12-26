@@ -4,6 +4,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { gzipSync } from "node:zlib";
 import { DEFAULT_SANDBOX } from "@platform/ai-core/config";
+import { createMailbox, createTicketStore } from "@platform/ai-core/helpdesk";
 import { createCatalogRepo, seedMarketing } from "@platform/ai-core/marketing";
 import type { McpRegistry, McpServerConfig } from "@platform/ai-core/mcp";
 import { defaultRerankModel, ModelSelectionError } from "@platform/ai-core/models";
@@ -20,29 +21,37 @@ import {
 	KnowledgeBaseUnavailableError,
 	type RagDatabaseHandle,
 } from "@platform/ai-core/rag";
+import { createGithubIssueTool } from "@platform/ai-core/safety";
 import { createMockSandboxProvider } from "@platform/ai-core/sandbox";
 import { ARTICLE_FETCH_LIMITS, SourceFetchError } from "@platform/ai-core/summarize";
+import { createObjectModel } from "@platform/ai-core/testing";
 import { describe, expect, it, vi } from "vitest";
 import {
 	createArxivClientFor,
+	createGithubWriteRegistry,
 	createGuardedFetch,
 	createKnowledgeBase,
 	createMcpRegistry,
 	createPlatform,
 	getArxivClient,
 	getCatalogRepo,
+	getGithubWriteRegistry,
 	getHelpdeskStore,
 	getKnowledgeBase,
 	getMcpRegistry,
 	getPlatform,
+	getSafetyToolDeps,
 	getSandboxSelection,
+	githubWriteMcpConfigs,
 	type HttpRequestFunction,
 	invalidateSandboxSelection,
 	type KnowledgeBaseFactories,
 	mcpServerConfigs,
 	resolveKnowledgeEmbedding,
+	resolveRepositoryPath,
 	type SandboxDeps,
 	setArxivClientForTesting,
+	setGithubWriteRegistryForTesting,
 	setKnowledgeBaseForTesting,
 	setMcpRegistryForTesting,
 	setPlatformForTesting,
@@ -1580,6 +1589,247 @@ describe("createArxivClientFor and getArxivClient", () => {
 			vi.unstubAllEnvs();
 			setArxivClientForTesting(undefined);
 			setPlatformForTesting(undefined);
+		}
+	});
+});
+
+describe("resolveRepositoryPath", () => {
+	const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "..");
+
+	it("resolves a relative path against the repository root and keeps an absolute one", () => {
+		expect(resolveRepositoryPath("var/audit/a.jsonl")).toBe(
+			path.join(REPO_ROOT, "var", "audit", "a.jsonl"),
+		);
+		expect(resolveRepositoryPath("/srv/audit/a.jsonl")).toBe("/srv/audit/a.jsonl");
+	});
+});
+
+describe("GitHub write connection", () => {
+	const TOKEN = "ghp_test-token-for-write";
+
+	function fakeRegistry(): McpRegistry {
+		return { status: () => [], toolsFor: () => [], close: async () => undefined };
+	}
+
+	async function withPlatform(env: Record<string, string>) {
+		const platform = await createPlatform({ env });
+		setPlatformForTesting(platform);
+		setGithubWriteRegistryForTesting(undefined);
+		return platform;
+	}
+
+	function reset() {
+		setGithubWriteRegistryForTesting(undefined);
+		setMcpRegistryForTesting(undefined);
+		setPlatformForTesting(undefined);
+	}
+
+	it("configures nothing in mock mode, even when a token is set", async () => {
+		const platform = await createPlatform({ env: { ...MOCK_ENV, GITHUB_TOKEN: TOKEN } });
+
+		expect(githubWriteMcpConfigs(platform)).toEqual([]);
+	});
+
+	it("configures nothing without a token", async () => {
+		const platform = await createPlatform({ env: LOCAL_ENV });
+
+		expect(githubWriteMcpConfigs(platform)).toEqual([]);
+	});
+
+	it("configures the writable GitHub server, limited to the issue tool, with a token", async () => {
+		const platform = await createPlatform({ env: { ...LOCAL_ENV, GITHUB_TOKEN: TOKEN } });
+
+		const [github, ...others] = githubWriteMcpConfigs(platform);
+
+		expect(others).toEqual([]);
+		expect(github?.id).toBe("github");
+		expect(github?.allow).toEqual(["issue_write"]);
+		if (github?.transport.kind !== "http") throw new Error("expected http");
+		expect(github.transport.headers).toEqual({ Authorization: `Bearer ${TOKEN}` });
+	});
+
+	// The real connector: the hermetic network guard fails this test if anything is dialled.
+	it("leaves the issue tool disabled without a token, and tries no connection", async () => {
+		await withPlatform(LOCAL_ENV);
+		try {
+			const registry = await getGithubWriteRegistry();
+
+			expect(registry.status()).toEqual([]);
+			expect(createGithubIssueTool(registry)).toMatchObject({
+				status: "disabled",
+				reason: "token-missing",
+			});
+		} finally {
+			reset();
+		}
+	});
+
+	it("connects once with the write configuration, apart from the read-only registry", async () => {
+		const platform = await withPlatform({ ...LOCAL_ENV, GITHUB_TOKEN: TOKEN });
+		const write = fakeRegistry();
+		const read = fakeRegistry();
+		const connect = vi.fn(async () => write);
+		setMcpRegistryForTesting(read);
+		try {
+			const [first, second] = await Promise.all([
+				getGithubWriteRegistry({ connect }),
+				getGithubWriteRegistry({ connect }),
+			]);
+
+			expect(first).toBe(write);
+			expect(second).toBe(write);
+			expect(await getMcpRegistry()).toBe(read);
+			expect(connect).toHaveBeenCalledTimes(1);
+			expect(connect).toHaveBeenCalledWith(githubWriteMcpConfigs(platform), {
+				clock: platform.clock,
+			});
+		} finally {
+			reset();
+		}
+	});
+
+	it("reports a failure to prepare the connection without its detail", async () => {
+		const platform = await createPlatform({ env: { ...LOCAL_ENV, GITHUB_TOKEN: TOKEN } });
+		const connect = vi.fn(async () => {
+			throw new Error(`header Bearer ${TOKEN}`);
+		});
+
+		const failure = await createGithubWriteRegistry(platform, { connect }).catch(
+			(error: unknown) => error,
+		);
+
+		expect(failure).toMatchObject({ code: "provider-unavailable" });
+		expect(String((failure as Error).message)).not.toContain(TOKEN);
+		expect((failure as Error).cause).toBeUndefined();
+	});
+
+	it("does not keep a failed connection, so the next request tries again", async () => {
+		await withPlatform({ ...LOCAL_ENV, GITHUB_TOKEN: TOKEN });
+		const registry = fakeRegistry();
+		const connect = vi
+			.fn<() => Promise<McpRegistry>>()
+			.mockRejectedValueOnce(new Error("first attempt fails"))
+			.mockResolvedValue(registry);
+		try {
+			await expect(getGithubWriteRegistry({ connect })).rejects.toMatchObject({
+				code: "provider-unavailable",
+			});
+
+			expect(await getGithubWriteRegistry({ connect })).toBe(registry);
+		} finally {
+			reset();
+		}
+	});
+});
+
+describe("getSafetyToolDeps", () => {
+	const NOW = Date.parse("2026-10-18T00:00:00.000Z");
+	const registry: McpRegistry = {
+		status: () => [],
+		toolsFor: () => [],
+		close: async () => undefined,
+	};
+
+	async function withPlatform(env: Record<string, string>) {
+		const platform = await createPlatform({ env, clock: createFakeClock(NOW) });
+		setPlatformForTesting(platform);
+		setKnowledgeBaseForTesting(undefined);
+		setGithubWriteRegistryForTesting(registry);
+		return platform;
+	}
+
+	function reset() {
+		setGithubWriteRegistryForTesting(undefined);
+		setKnowledgeBaseForTesting(undefined);
+		setPlatformForTesting(undefined);
+	}
+
+	it("gives the file root, the shared database's tickets and mailbox, and the GitHub connection", async () => {
+		const platform = await withPlatform({ ...MOCK_ENV, MCP_FS_ROOT: "notes/area" });
+		try {
+			const deps = await getSafetyToolDeps();
+			const handle = await getKnowledgeBase();
+
+			expect(deps.files).toEqual({ root: resolveRepositoryPath("notes/area") });
+			expect(deps.db).toBe(handle.db);
+			expect(deps.github).toBe(registry);
+			expect(deps.extra).toBeUndefined();
+
+			const tickets = createTicketStore(handle.db, { clock: platform.clock });
+			const ticket = await tickets.create({ inquiry: "VPN に接続できません" });
+			expect(await deps.tickets.get(ticket.id)).toEqual(ticket);
+
+			await deps.mailbox.send({ ticketId: ticket.id, body: "返信です", approvalId: "a-1" });
+			expect(await createMailbox(handle.db).list(ticket.id)).toMatchObject([
+				{ body: "返信です", approvalId: "a-1", sentAt: new Date(NOW) },
+			]);
+			await handle.close();
+		} finally {
+			reset();
+		}
+		// Starting PGlite takes seconds when the gate runs every workspace at once.
+	}, 30_000);
+
+	it("summarizes with the structured-output model, resolved only when a summary is needed", async () => {
+		const platform = await createPlatform({ env: MOCK_ENV });
+		const { entry } = await platform.gateway.resolve({ purpose: "structured" });
+		const summary = { openIssues: [], decisions: ["残す"], keyValues: [], summary: "要約" };
+		const resolve = vi.fn(async () => ({
+			model: createObjectModel(summary),
+			entry,
+			mode: platform.mode,
+		}));
+		setPlatformForTesting({ ...platform, gateway: { ...platform.gateway, resolve } });
+		setKnowledgeBaseForTesting({ kind: "pglite", db: {} } as unknown as RagDatabaseHandle);
+		setGithubWriteRegistryForTesting(registry);
+		try {
+			const deps = await getSafetyToolDeps();
+			expect(resolve).not.toHaveBeenCalled();
+
+			const result = await deps.summarizer({
+				messages: [{ role: "user", content: "長い会話" }],
+			});
+
+			expect(result).toEqual(summary);
+			expect(resolve).toHaveBeenCalledExactlyOnceWith({
+				purpose: "structured",
+				require: ["structuredOutput"],
+			});
+		} finally {
+			reset();
+		}
+	});
+
+	it("connects GitHub through the dependencies it is given", async () => {
+		await withPlatform({ ...LOCAL_ENV, GITHUB_TOKEN: "ghp_test-token" });
+		setGithubWriteRegistryForTesting(undefined);
+		const connect = vi.fn(async () => registry);
+		const { factories } = fakeFactories({
+			postgres: async () => ({ kind: "postgres", db: {} }) as unknown as RagDatabaseHandle,
+		});
+		try {
+			const deps = await getSafetyToolDeps({ factories, mcp: { connect } });
+
+			expect(deps.github).toBe(registry);
+			expect(connect).toHaveBeenCalledTimes(1);
+		} finally {
+			reset();
+		}
+	});
+
+	it("fails with the start-up guidance when the database cannot be reached", async () => {
+		await withPlatform(LOCAL_ENV);
+		const { factories } = fakeFactories({
+			postgres: async () => {
+				throw new KnowledgeBaseUnavailableError();
+			},
+		});
+		try {
+			await expect(getSafetyToolDeps({ factories })).rejects.toBeInstanceOf(
+				KnowledgeBaseUnavailableError,
+			);
+		} finally {
+			reset();
 		}
 	});
 });

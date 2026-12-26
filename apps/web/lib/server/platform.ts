@@ -15,13 +15,20 @@ import {
 	loadPlatformConfig,
 	type PlatformConfig,
 } from "@platform/ai-core/config";
+import { type CompactionSummarizer, createModelSummarizer } from "@platform/ai-core/context";
 import { PlatformError } from "@platform/ai-core/errors";
-import { createTicketStore, FAQ_DIRECTORY, type TicketStore } from "@platform/ai-core/helpdesk";
+import {
+	createMailbox,
+	createTicketStore,
+	FAQ_DIRECTORY,
+	type TicketStore,
+} from "@platform/ai-core/helpdesk";
 import { type CatalogRepo, createCatalogRepo, seedMarketing } from "@platform/ai-core/marketing";
 import {
 	connectMcpServers,
 	filesServerConfig,
 	githubServerConfig,
+	githubWriteServerConfig,
 	type McpRegistry,
 	type McpServerConfig,
 } from "@platform/ai-core/mcp";
@@ -73,6 +80,7 @@ import {
 	type RagDatabaseHandle,
 } from "@platform/ai-core/rag";
 import { type ArxivClient, createArxivClient } from "@platform/ai-core/research";
+import type { SafetyToolDeps } from "@platform/ai-core/safety";
 import {
 	createE2bProvider,
 	createLocalDockerProvider,
@@ -578,6 +586,11 @@ export async function resolveKnowledgeEmbedding(
 // knowledge roots: `next dev` runs in `apps/web`, other tools run at the repository root.
 const REPOSITORY_ROOT = path.resolve(DEFAULT_FIXTURE_DIRECTORY, "..", "..", "..");
 
+/** A path from the configuration: relative ones start at the repository root. */
+export function resolveRepositoryPath(configured: string): string {
+	return path.resolve(REPOSITORY_ROOT, configured);
+}
+
 /** The entry the platform's own file server is started from. */
 const FILES_SERVER_FILE = path.resolve(DEFAULT_FIXTURE_DIRECTORY, "..", "src", "files", "stdio.ts");
 
@@ -592,7 +605,7 @@ export function mcpServerConfigs(
 ): readonly McpServerConfig[] {
 	const configs: McpServerConfig[] = [
 		filesServerConfig({
-			root: path.resolve(REPOSITORY_ROOT, platform.config.mcpFsRoot),
+			root: resolveRepositoryPath(platform.config.mcpFsRoot),
 			serverFile: FILES_SERVER_FILE,
 		}),
 	];
@@ -614,12 +627,21 @@ const DEFAULT_MCP_DEPS: McpRegistryDeps = { connect: connectMcpServers };
  * registry's status, not thrown; only a failure to prepare the connections is an error, and its
  * cause (which may hold a header or a path) stays out of the message.
  */
-export async function createMcpRegistry(
+export function createMcpRegistry(
 	platform: Pick<Platform, "mode" | "config" | "clock">,
 	deps: McpRegistryDeps = DEFAULT_MCP_DEPS,
 ): Promise<McpRegistry> {
+	return connectRegistry(() => mcpServerConfigs(platform), platform.clock, deps);
+}
+
+/** Takes the configurations as a function, so a failure to build them is reported the same way. */
+async function connectRegistry(
+	configs: () => readonly McpServerConfig[],
+	clock: Clock,
+	deps: McpRegistryDeps,
+): Promise<McpRegistry> {
 	try {
-		return await deps.connect(mcpServerConfigs(platform), { clock: platform.clock });
+		return await deps.connect(configs(), { clock });
 	} catch {
 		throw new PlatformError(
 			"provider-unavailable",
@@ -654,6 +676,100 @@ export function setMcpRegistryForTesting(registry: McpRegistry | undefined): voi
 	const holder = globalThis as McpRegistryHolder;
 	if (registry) holder[MCP_REGISTRY_KEY] = Promise.resolve(registry);
 	else delete holder[MCP_REGISTRY_KEY];
+}
+
+// --- GitHub write connection ---
+
+/**
+ * The writable GitHub server, which only the safety agent uses, behind its approval gate. It shares
+ * its server ID with the read-only one, so it lives in a registry of its own. Nothing is configured,
+ * and so nothing is dialled, in `mock` or without `GITHUB_TOKEN`; the issue tool is then disabled.
+ */
+export function githubWriteMcpConfigs(
+	platform: Pick<Platform, "mode" | "config">,
+): readonly McpServerConfig[] {
+	if (platform.mode === "mock") return [];
+	const github = githubWriteServerConfig({ GITHUB_TOKEN: platform.config.credentials.github });
+	return "reason" in github ? [] : [github];
+}
+
+/** As `createMcpRegistry`, for the write connection. */
+export function createGithubWriteRegistry(
+	platform: Pick<Platform, "mode" | "config" | "clock">,
+	deps: McpRegistryDeps = DEFAULT_MCP_DEPS,
+): Promise<McpRegistry> {
+	return connectRegistry(() => githubWriteMcpConfigs(platform), platform.clock, deps);
+}
+
+const GITHUB_WRITE_KEY = Symbol.for("from-genai-to-agentic-ai.github-write-registry");
+
+type GithubWriteHolder = { [GITHUB_WRITE_KEY]?: Promise<McpRegistry> };
+
+/** The shared write registry, kept and rebuilt on the same terms as `getMcpRegistry`. */
+export function getGithubWriteRegistry(
+	deps: McpRegistryDeps = DEFAULT_MCP_DEPS,
+): Promise<McpRegistry> {
+	const holder = globalThis as GithubWriteHolder;
+	const existing = holder[GITHUB_WRITE_KEY];
+	if (existing) return existing;
+	const created = getPlatform().then((platform) => createGithubWriteRegistry(platform, deps));
+	holder[GITHUB_WRITE_KEY] = created;
+	created.catch(() => {
+		if (holder[GITHUB_WRITE_KEY] === created) delete holder[GITHUB_WRITE_KEY];
+	});
+	return created;
+}
+
+/** Test seam: installs `registry` as the shared write registry, or clears it with `undefined`. */
+export function setGithubWriteRegistryForTesting(registry: McpRegistry | undefined): void {
+	const holder = globalThis as GithubWriteHolder;
+	if (registry) holder[GITHUB_WRITE_KEY] = Promise.resolve(registry);
+	else delete holder[GITHUB_WRITE_KEY];
+}
+
+// --- Safety agent ---
+
+/**
+ * Summarizes a long run with the platform's structured-output model. The model is resolved when a
+ * summary is first needed, so a run short enough to need none does not depend on it.
+ */
+function createPlatformSummarizer(platform: Pick<Platform, "gateway">): CompactionSummarizer {
+	return async (input) => {
+		const { model, entry } = await platform.gateway.resolve({
+			purpose: "structured",
+			require: ["structuredOutput"],
+		});
+		return createModelSummarizer(model, entry)(input);
+	};
+}
+
+export interface SafetyToolDepsSources {
+	readonly factories?: KnowledgeBaseFactories;
+	readonly mcp?: McpRegistryDeps;
+}
+
+/**
+ * What the safety agent's tools and memory work on: the files under `MCP_FS_ROOT`, the tickets,
+ * the pseudo mailbox and the notes on the knowledge base's database, and the GitHub write
+ * connection. An unreachable Postgres is `provider-unavailable`, as for the knowledge base.
+ */
+export async function getSafetyToolDeps(
+	sources: SafetyToolDepsSources = {},
+): Promise<SafetyToolDeps> {
+	const [platform, handle, github] = await Promise.all([
+		getPlatform(),
+		getKnowledgeBase(sources.factories),
+		getGithubWriteRegistry(sources.mcp),
+	]);
+	const { clock } = platform;
+	return {
+		files: { root: resolveRepositoryPath(platform.config.mcpFsRoot) },
+		tickets: createTicketStore(handle.db, { clock }),
+		mailbox: createMailbox(handle.db, { clock }),
+		github,
+		db: handle.db,
+		summarizer: createPlatformSummarizer(platform),
+	};
 }
 
 // --- Help-desk tickets ---
