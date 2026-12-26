@@ -395,7 +395,12 @@ describe("harness:run: the run's settings", () => {
 	it("hands the harness the files, the limits of the configuration and one chat model", async () => {
 		const stub = stubbed();
 		const result = await run(validArgs(), {
-			env: { HARNESS_VERIFY_TIMEOUT_MS: "1234", AGENT_MAX_STEPS: "7" },
+			env: {
+				HARNESS_VERIFY_TIMEOUT_MS: "1234",
+				AGENT_MAX_STEPS: "7",
+				AGENT_MAX_TOTAL_TOKENS: "4321",
+				AGENT_MAX_DURATION_MS: "9876",
+			},
 			deps: stub.deps,
 		});
 
@@ -408,7 +413,7 @@ describe("harness:run: the run's settings", () => {
 		expect(params.limits).toMatchObject({
 			maxSessions: 10,
 			verifyTimeoutMs: 1234,
-			session: { maxSteps: 7 },
+			session: { maxSteps: 7, maxTotalTokens: 4321, maxDurationMs: 9876 },
 		});
 		expect(params.models.worker).toBe(params.models.initializer);
 		expect(params.entry.id).toBe(defaultModelFor("mock", "mock", "chat"));
@@ -422,6 +427,19 @@ describe("harness:run: the run's settings", () => {
 		await run(validArgs(...more), { env: { HARNESS_MAX_SESSIONS: "4" }, deps: stub.deps });
 
 		expect(paramsOf(stub).limits.maxSessions).toBe(expected);
+	});
+
+	it("refuses to run while recording is on, which would write into this repository", async () => {
+		const stub = stubbed();
+		const result = await run(validArgs(), {
+			env: { ...LOCAL, AI_RECORD: "1" },
+			deps: stub.deps,
+		});
+
+		expect(result.code).toBe(1);
+		expect(result.stderr).toContain("AI_RECORD");
+		expect(stub.probeDocker).not.toHaveBeenCalled();
+		expect(stub.runHarness).not.toHaveBeenCalled();
 	});
 
 	it("checks for and runs the image of HARNESS_IMAGE on the engine of DOCKER_HOST", async () => {

@@ -109,6 +109,9 @@ const EXIT_CODES: Readonly<Record<HarnessReport["status"], number>> = {
 	"initializer-failed": 1,
 };
 
+const RECORDING_REASON =
+	"録画（AI_RECORD）が有効なため実行できません。モデルの応答がこのリポジトリの中に書き込まれます。AI_RECORD を外してから、もう一度実行してください。";
+
 const CLEAN_HINT = "残ったコンテナは `mise run sandbox:clean` で削除してください。";
 
 // The probe does not find every engine's socket by itself (Rancher Desktop's, for one).
@@ -263,6 +266,8 @@ async function run(
 	const args = parsed.data;
 	// The harness checks the directory fully; this only reports the plain mistake without Docker.
 	if (!isAbsolute(args.export)) throw new InputError([ARGUMENT_REASONS.export, USAGE]);
+	// Recorded answers go into this repository; the export directory is all a run may write to.
+	if (config.recording) throw new InputError([RECORDING_REASON]);
 	const requirements = await readRequirements(
 		args.requirements,
 		harness.HARNESS_REQUIREMENTS_MAX_CHARS,
