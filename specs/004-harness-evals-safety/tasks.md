@@ -717,7 +717,7 @@ _Traces:_ REQ-004, REQ-005, C12
   _Traces:_ REQ-004, REQ-005, C12
   _Done when:_ 再開時の上限は残り予算で、残りが 0 以下の上限があればエージェントを作らずにその停止理由で終える。同じステップの承認が複数なら全件の判断がそろうまで再開しない。観測者には、承認待ちで分かれた区間を合算した要約を run の終了時に 1 回だけ渡す。再開は保存した `traceParent` から同じトレースに続く
   _Prove:_ 残り予算 → 上限を初期値のまま渡す（累積で上限を超える）; 0 以下で終える → 0 の上限で `createGuardedAgent` を呼ぶ（`ConfigError`）; 全件の判断を待つ → 1 件目の判断で再開する; 合算して 1 回 → 区間ごとに `onRunEnd` を呼ぶ; 同じトレース → 再開で `traceParent` を渡さない
-- [ ] 15.6 API のリクエストのスキーマと `safety` の公開 API
+- [x] 15.6 API のリクエストのスキーマと `safety` の公開 API
   _Boundary:_ `ai-core/safety/request-schema.ts`, `ai-core/safety/request-schema.test.ts`, `ai-core/safety/index.ts`
   _Depends:_ 15.5
   _Requirements:_ 4.2, 4.13
@@ -732,6 +732,7 @@ _Traces:_ REQ-004, REQ-005, C12
 - 15.3: 承認は、エージェントを作る前に台帳でまとめて消費し、監査に書く。その後の設定エラーや中断では、承認は使用済みのまま何も実行されない。監査の `approved` は判断の記録で、実行の記録ではない。台帳が拒否した判断は `PlatformError`（`details.reason`）で投げる。この最後の点は 15.4 で戻り値に変えた。
 - 15.4: `resumeSafetyRun` は `resumed` / `rejected` / `expired` を返し、判断がそろわない呼び出しだけを投げる。未知の ID の監査は、ツール名が空文字列、入力が `null` になる。保持したメッセージの破損では、承認は消費済みのまま run が `error` で終わる（監査には `approved` の後に `rejected` が並ぶ）。
 - 15.5: `resumeSafetyRun` の `limits` には、使用済みを引いていない run 全体の上限を渡す。上限を使い切っていれば、`resumed` でもエージェントを作らずにすぐ `finished` になる（承認は消費し、監査は `expired`）。`settled` の要約は全区間の合算で、承認した呼び出しは、それを呼んだ区間の `toolsCalled` に入っている。
+- 15.6: `prompt` の長さは文字数（コードポイント）で数え、空白だけの依頼も拒否する（既存の領域と同じ）。`modelId` と `readOnly` は必須で、既定値はない。`safety` の公開 API はサーバー専用で、クライアント部品は `import type` だけを使う。
 
 ---
 

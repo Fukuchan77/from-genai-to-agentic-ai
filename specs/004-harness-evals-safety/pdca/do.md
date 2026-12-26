@@ -2,6 +2,30 @@
 
 ## 実装ログ
 
+### 2026-12-26 第 17 波の出荷の判定: **GO**（1 タスク: 15.6）
+
+- 審査: Codex は使えなかった（提供元のエラーページが返る）。`sdd-reviewer`（同じ系統のモデル）が審査した（`-ship-w17.md`）。**別系統のモデルの審査は受けていない**。APPROVE_WITH_NOTES（LOW 4 件）。記録の誤り 2 件は直した。残る 2 件は下のフォローアップ。
+- 検証: 下の実装の記録の `gate` と同じコードを出荷した。記録の修正後にも `gate` を実行し、緑。今回の差分に `spec-refs.sh` の違反なし。
+- コミット: `069a6e3`。
+
+後のタスクへ引き継ぐもの（第 17 波）:
+
+- 15.6 → 20.3、20.4: スキーマは `safetyRunRequestSchema` と `safetyApprovalRequestSchema`、上限は `SAFETY_REQUEST_LIMITS`。`prompt` の前後の空白は削らずに渡る。
+- 15.6 → 20.7 ほかの画面: `@platform/ai-core/safety` からは `import type` だけを使う（サーバー専用）。
+
+フォローアップ（LOW）:
+
+- `safety/index.test.ts` は、`SAFETY_REQUEST_LIMITS` と `SanitizeValidationError` の公開の欠落と、内部の値の公開を検出しない。公開名の全体の一覧と比べれば閉じる。
+- 開始のスキーマが `prompt` の空白を削るように変わっても、失敗するテストがない。
+
+### 2026-12-26 第 17 波の実装（`/sdd-autopilot` の wave、`/sdd-impl` で 15.6）
+
+- 決定: `prompt` は既存の領域と同じく、文字数（コードポイント）で数え、空白だけの依頼も拒否する。公開 API には、plan が C7〜C9、C11、C12 の公開と定めたものと、後のルートと評価が使うものを入れた。`createApprovalLedger`、`canonicalJson`、`SANITIZE_RULES`、残り予算の計算は内部のまま（台帳は `ApprovalGate.ledger` から使う）。
+- 境界: 公開 API の再公開を検査する `safety/index.test.ts` を加えた（tasks.md の規約が境界に含めるもの）。既存のテストの変更はない。`risk-triggers.sh` の該当なし。
+- RED: `request-schema.test.ts` はモジュールなしで収集に失敗、`index.test.ts` は 18 件失敗。新しいテスト 49 件（31 と 18）。
+- PROVE: 承認を `z.object` にする → 4 件失敗; 開始を `z.object` にする → 4 件失敗; `prompt` の上限を外す → 1 件失敗; `approvalId` の上限を外す → 1 件失敗。ほかに 5 件の変異（空の `approvalId` を許す、UTF-16 の単位で数える、空白だけを許す、`readOnly` を型変換する、公開を 1 つ落とす）もすべて失敗した。スキーマの失敗はどれも `expected true to be false`（`safeParse` の成否）で、「UTF-16 の単位で数える」だけは逆の `expected false to be true`、「公開を落とす」は `expected 'undefined' to be 'function'`。
+- 検証: `mise run gate` exit 0（root 591 件、ai-core 6915 件・skipped 4、eval-suite 46 件・skipped 12、web 1787 件、`docs:check` 14 文書・248 参照。キャッシュなし）。ai-core は 6866 件から 49 件増えた。
+
 ### 2026-12-26 第 16 波の出荷の判定: **GO**（2 タスク: 15.5、19.3）
 
 - 審査: Codex は使えなかった（提供元が 525 SSL handshake failed を返し、終了コード 1）。`sdd-reviewer`（同じ系統のモデル）がタスクごとに審査した（`-ship-w16-a.md`、`-b.md`）。**2 タスクとも別系統のモデルの審査を受けていない**。どちらも APPROVE_WITH_NOTES（15.5 は MEDIUM 1 件と LOW 5 件、19.3 は LOW 6 件）。
