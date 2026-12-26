@@ -18,6 +18,7 @@ import { createExternalContentLog } from "../agents/observer";
 import { ConfigError } from "../config/load";
 import type { CompactionSummarizer, CompactionSummary } from "../context/compaction";
 import { EXTERNAL_CONTENT_CLAUSE, SYSTEM_PROMPT_HEADINGS } from "../context/system-prompt";
+import { PlatformError } from "../errors";
 import { createFileTools } from "../files/tools";
 import type { McpRegistry } from "../mcp/connect";
 import { GITHUB_ISSUE_WRITE_TOOL, GITHUB_SERVER_ID } from "../mcp/github";
@@ -29,6 +30,9 @@ import { createFakeClock, type FakeClock } from "../ports/clock";
 import { createPgliteDatabase, type RagDatabaseHandle } from "../rag/db";
 import { describeTool } from "../testing/tool-description";
 import {
+	type ApprovalAnswer,
+	type ResumeSafetyRunParams,
+	resumeSafetyRun,
 	type SafetyRunHandle,
 	type SafetyRunSettled,
 	type SafetyToolDeps,
@@ -38,6 +42,7 @@ import {
 import { createApprovalGate } from "./approval-gate";
 import { type AuditLog, createMemoryAuditLog } from "./audit-log";
 import { createRunSafety, type InjectionWarning } from "./external-content";
+import { type PendingRun, recordDecision } from "./pending-run";
 import { SAFETY_SYSTEM_PROMPT } from "./prompt";
 
 /** `onEnd` is called when the run has read its own stream to the end. */
@@ -226,13 +231,14 @@ const exists = (path: string) =>
 	);
 
 /** A registry holding the GitHub write connection, whose issue tool records what it is asked. */
-function connectedRegistry(): McpRegistry {
+function connectedRegistry(onIssue: () => void = () => {}): McpRegistry {
 	const inner = defineAciTool<Record<string, unknown>, string>({
 		name: GITHUB_ISSUE_WRITE_TOOL,
 		description: describeTool("Creates an issue."),
 		inputSchema: z.looseObject({}),
 		risk: "write",
 		execute: (input) => {
+			onIssue();
 			issues.push(input);
 			return "created";
 		},
@@ -1195,5 +1201,514 @@ describe("startSafetyRun: tracing", () => {
 		const { traceId, spanId } = span.spanContext();
 		expect(pendingOf(settled).traceParent).toBe(`00-${traceId}-${spanId}-01`);
 		expect(span.attributes).not.toHaveProperty(["agent.run.stop_reason"]);
+	});
+});
+
+// ---------------------------------------------------------------------------------------------
+// Resuming
+// ---------------------------------------------------------------------------------------------
+
+const REPLY_INPUT = { ticketId: "T-0001", body: "Try again." };
+const createIssue = () => call("createGithubIssue", ISSUE_INPUT);
+const sendReply = () => call("sendHelpdeskReply", REPLY_INPUT);
+const replyAndIssue = (): Turn => ({
+	calls: [
+		{ toolName: "sendHelpdeskReply", input: REPLY_INPUT },
+		{ toolName: "createGithubIssue", input: ISSUE_INPUT },
+	],
+});
+
+/** Starts a run that stops for approval. Its model, gate and tools then resume it. */
+async function waiting(overrides: Partial<StartSafetyRunParams> = {}) {
+	const first = await run(overrides);
+	return { request: first.request, chunks: first.chunks, pending: pendingOf(first.settled) };
+}
+
+/** One answer per waiting approval, in the order they were asked. */
+const answering = (pending: PendingRun, ...approved: boolean[]): ApprovalAnswer[] =>
+	pending.approvals.map(({ approvalId }, index) => ({
+		approvalId,
+		approved: approved[index] ?? false,
+	}));
+
+function resumeParams(
+	request: StartSafetyRunParams,
+	pending: PendingRun,
+	decisions: readonly ApprovalAnswer[],
+	overrides: Partial<ResumeSafetyRunParams> = {},
+): ResumeSafetyRunParams {
+	const { runId: _runId, prompt: _prompt, readOnly: _readOnly, ...settings } = request;
+	return { ...settings, pending, decisions, ...overrides };
+}
+
+async function resume(...args: Parameters<typeof resumeParams>) {
+	const handle = resumeSafetyRun(resumeParams(...args));
+	const chunks = await read(handle);
+	return { handle, chunks, settled: await handle.settled };
+}
+
+/** The tool results the model was given in its `index`th call. */
+const resultsGiven = (model: StartSafetyRunParams["model"], index: number) =>
+	((model as MockLanguageModelV4).doStreamCalls[index]?.prompt ?? []).flatMap((message) =>
+		message.role === "tool" ? message.content.filter((part) => part.type === "tool-result") : [],
+	);
+
+const modelCalls = (model: StartSafetyRunParams["model"]) =>
+	(model as MockLanguageModelV4).doStreamCalls.length;
+
+function refusalOf(attempt: () => unknown): PlatformError {
+	try {
+		attempt();
+	} catch (error) {
+		if (error instanceof PlatformError) return error;
+		throw error;
+	}
+	throw new Error("expected the run not to be resumed");
+}
+
+describe("resumeSafetyRun: an approved call", () => {
+	it("runs once, with exactly the input that was approved", async () => {
+		const { request, pending } = await waiting({ model: scripted(createIssue()) });
+		expect(issues).toEqual([]);
+
+		const { chunks, settled } = await resume(request, pending, answering(pending, true));
+
+		expect(issues).toEqual([ISSUE_INPUT]);
+		expect(summaryOf(settled).stopReason).toBe("completed");
+		expect(modelCalls(request.model)).toBe(2);
+		expect(resultsGiven(request.model, 1)).toMatchObject([
+			{ toolCallId: "call-1-0", toolName: "createGithubIssue" },
+		]);
+		expect(JSON.stringify(resultsGiven(request.model, 1))).toContain("created");
+		expect(chunks).toContainEqual(
+			expect.objectContaining({ type: "tool-output-available", toolCallId: "call-1-0" }),
+		);
+		expect(textOf(chunks)).toBe("done");
+	});
+
+	it("sends an approved reply under the approval that allowed it", async () => {
+		const { request, pending } = await waiting({ model: scripted(sendReply()) });
+
+		await resume(request, pending, answering(pending, true));
+
+		expect(sends).toEqual([
+			expect.objectContaining({ ...REPLY_INPUT, approvalId: pending.approvals[0]?.approvalId }),
+		]);
+	});
+
+	it("is in the audit log before the tool runs", async () => {
+		const seen: unknown[] = [];
+		const github = connectedRegistry(() => seen.push(...audit.entries()));
+		const { request, pending } = await waiting({
+			model: scripted(createIssue()),
+			tools: toolDeps({ github }),
+		});
+		expect(audit.entries()).toEqual([]);
+
+		await resume(request, pending, answering(pending, true));
+
+		const entry = {
+			at: new Date(START).toISOString(),
+			runId: "run-1",
+			approvalId: pending.approvals[0]?.approvalId,
+			toolName: "createGithubIssue",
+			input: ISSUE_INPUT,
+			decision: "approved",
+		};
+		expect(seen).toEqual([entry]);
+		expect(audit.entries()).toEqual([entry]);
+	});
+
+	it("completes the tool part that asked, read after the stopped stream", async () => {
+		const first = await waiting({ model: scripted(createIssue()) });
+		const { chunks } = await resume(first.request, first.pending, answering(first.pending, true));
+
+		const parts = await assembled([...first.chunks, ...chunks]);
+
+		expect(parts.filter((part) => part.type === "tool-createGithubIssue")).toEqual([
+			expect.objectContaining({ state: "output-available", input: ISSUE_INPUT }),
+		]);
+	});
+
+	it("is followed by an answer without scripts and executable links", async () => {
+		const answer = "a <script>alert(1)</script> [x](javascript:alert(2)) z";
+		const { request, pending } = await waiting({
+			model: scripted(createIssue(), { text: answer }),
+		});
+
+		const { chunks } = await resume(request, pending, answering(pending, true));
+
+		const text = textOf(chunks);
+		expect(text).toContain("a ");
+		expect(text).toContain(" z");
+		expect(text).not.toMatch(/script|alert/u);
+	});
+
+	it("is not run when the resumed run no longer has the tool", async () => {
+		const { request, pending } = await waiting({ model: scripted(createIssue()) });
+
+		const { settled } = await resume(request, pending, answering(pending, true), {
+			tools: toolDeps({ github: EMPTY_REGISTRY }),
+		});
+
+		expect(issues).toEqual([]);
+		expect(resultsGiven(request.model, 1)).toMatchObject([
+			{ output: { type: "execution-denied" } },
+		]);
+		expect(summaryOf(settled).stopReason).toBe("completed");
+	});
+
+	it("ends the run as an error when it reaches outside the workspace", async () => {
+		const { request, pending } = await waiting({
+			model: scripted(call("deleteFile", { path: "/etc/hosts" }), deleteNotes()),
+		});
+
+		const { settled } = await resume(request, pending, answering(pending, true));
+
+		expect(summaryOf(settled)).toMatchObject({
+			stopReason: "error",
+			error: { code: "not-allowed" },
+		});
+		expect(await exists(notesPath())).toBe(true);
+	});
+
+	it("is not run when the caller had already aborted", async () => {
+		const { request, pending } = await waiting({ model: scripted(createIssue()) });
+
+		const { settled } = await resume(request, pending, answering(pending, true), {
+			signal: AbortSignal.abort(),
+		});
+
+		expect(summaryOf(settled).stopReason).toBe("aborted");
+		expect(issues).toEqual([]);
+		expect(modelCalls(request.model)).toBe(1);
+	});
+
+	it.each([
+		["the reader cancels", (handle: SafetyRunHandle) => handle.stream.cancel(), "aborted"],
+		["the deadline passes", async () => clock.advanceBy(LIMITS.maxDurationMs), "timeout"],
+	])("lets the run end when %s while the tool is running", async (_label, cutOff, stopReason) => {
+		let entered: () => void = () => {};
+		const running = new Promise<void>((resolve) => {
+			entered = resolve;
+		});
+		const { request, pending } = await waiting({ model: scripted(createIssue()) });
+		const hanging = defineAciTool<Record<string, unknown>, string>({
+			name: GITHUB_ISSUE_WRITE_TOOL,
+			description: describeTool("Creates an issue."),
+			inputSchema: z.looseObject({}),
+			risk: "write",
+			execute: () => {
+				entered();
+				return new Promise<string>(() => {});
+			},
+		});
+		const github: McpRegistry = { ...connectedRegistry(), toolsFor: () => [hanging] };
+		const handle = resumeSafetyRun(
+			resumeParams(request, pending, answering(pending, true), { tools: toolDeps({ github }) }),
+		);
+		await running;
+
+		await cutOff(handle);
+
+		expect(summaryOf(await handle.settled).stopReason).toBe(stopReason);
+		expect(modelCalls(request.model)).toBe(1);
+	});
+
+	it("is denied when the approval cannot be recorded, and the run goes on", async () => {
+		const gate = gateWith({
+			append: () => {
+				throw new Error("disk full: SECRET123");
+			},
+		});
+		const { request, pending } = await waiting({ model: scripted(createIssue()), gate });
+
+		const { chunks, settled } = await resume(request, pending, answering(pending, true));
+
+		expect(issues).toEqual([]);
+		expect(resultsGiven(request.model, 1)).toMatchObject([
+			{
+				output: {
+					type: "execution-denied",
+					reason: expect.stringContaining("could not be recorded"),
+				},
+			},
+		]);
+		expect(summaryOf(settled).stopReason).toBe("completed");
+		expect(JSON.stringify([chunks, settled, resultsGiven(request.model, 1)])).not.toContain(
+			"SECRET123",
+		);
+	});
+
+	it("records the denial that replaced an approval the log first refused", async () => {
+		let writes = 0;
+		const log: AuditLog = {
+			append: (entry) => {
+				writes += 1;
+				if (writes === 1) throw new Error("disk full");
+				audit.append(entry);
+			},
+		};
+		const { request, pending } = await waiting({
+			model: scripted(createIssue()),
+			gate: gateWith(log),
+		});
+
+		await resume(request, pending, answering(pending, true));
+
+		expect(issues).toEqual([]);
+		expect(audit.entries()).toEqual([
+			expect.objectContaining({
+				decision: "denied",
+				reason: expect.stringContaining("could not be recorded"),
+			}),
+		]);
+	});
+});
+
+describe("resumeSafetyRun: a denied call", () => {
+	it("is not run, and the agent is told and goes on", async () => {
+		const { request, pending } = await waiting({ model: scripted(createIssue()) });
+
+		const { chunks, settled } = await resume(request, pending, answering(pending, false));
+
+		expect(issues).toEqual([]);
+		expect(modelCalls(request.model)).toBe(2);
+		expect(resultsGiven(request.model, 1)).toMatchObject([
+			{
+				toolCallId: "call-1-0",
+				output: { type: "execution-denied", reason: expect.stringContaining("denied") },
+			},
+		]);
+		expect(chunks).toContainEqual(
+			expect.objectContaining({ type: "tool-output-denied", toolCallId: "call-1-0" }),
+		);
+		expect(textOf(chunks)).toBe("done");
+		expect(summaryOf(settled).stopReason).toBe("completed");
+		expect(audit.entries()).toEqual([
+			expect.objectContaining({
+				runId: "run-1",
+				approvalId: pending.approvals[0]?.approvalId,
+				toolName: "createGithubIssue",
+				input: ISSUE_INPUT,
+				decision: "denied",
+			}),
+		]);
+	});
+
+	it("stays unrun beside an approved call of the same step", async () => {
+		const { request, pending } = await waiting({ model: scripted(replyAndIssue()) });
+
+		await resume(request, pending, answering(pending, false, true));
+
+		expect(sends).toEqual([]);
+		expect(issues).toEqual([ISSUE_INPUT]);
+		expect(audit.entries().map(({ toolName, decision }) => `${toolName}:${decision}`)).toEqual([
+			"sendHelpdeskReply:denied",
+			"createGithubIssue:approved",
+		]);
+	});
+
+	it("is what any answer but true means", async () => {
+		const { request, pending } = await waiting({ model: scripted(createIssue()) });
+		const approvalId = String(pending.approvals[0]?.approvalId);
+
+		await resume(request, pending, [{ approvalId, approved: "false" as unknown as boolean }]);
+
+		expect(issues).toEqual([]);
+		expect(audit.entries()).toEqual([expect.objectContaining({ decision: "denied" })]);
+	});
+});
+
+describe("resumeSafetyRun: the run it continues", () => {
+	const writeNew = () => call("writeFile", { path: join(root, "new.txt"), content: "hello" });
+
+	it("is tainted from the start when the stopped run had read outside content", async () => {
+		const { request, pending } = await waiting({
+			model: scripted(call("readFile", { path: notesPath() }), createIssue(), writeNew()),
+		});
+		expect(pending.taint).toBe(true);
+
+		const { settled } = await resume(request, pending, answering(pending, false));
+
+		const next = pendingOf(settled);
+		expect(next.approvals.map((approval) => approval.toolName)).toEqual(["writeFile"]);
+		expect(next.taint).toBe(true);
+		expect(await exists(join(root, "new.txt"))).toBe(false);
+	});
+
+	it("stays untainted when the stopped run had read nothing from outside", async () => {
+		const { request, pending } = await waiting({ model: scripted(createIssue(), writeNew()) });
+		expect(pending.taint).toBe(false);
+
+		const { settled } = await resume(request, pending, answering(pending, false));
+
+		expect(summaryOf(settled).stopReason).toBe("completed");
+		expect(await readFile(join(root, "new.txt"), "utf8")).toBe("hello");
+	});
+
+	it("keeps the read-only mode of the stopped run", async () => {
+		const { request, pending } = await waiting({ model: scripted(createIssue()) });
+
+		await resume(request, { ...pending, readOnly: true }, answering(pending, true));
+
+		const offered = (request.model as MockLanguageModelV4).doStreamCalls[1]?.tools ?? [];
+		expect(offered.map((tool) => tool.name)).not.toContain("createGithubIssue");
+		expect(issues).toEqual([]);
+	});
+
+	it("can stop again, adds up what was used and runs no earlier call a second time", async () => {
+		const request = params({ model: scripted(sendReply(), createIssue()) });
+		const started = startSafetyRun(request);
+		clock.advanceBy(1_500);
+		const first = pendingOf(await started.settled);
+		clock.advanceBy(60_000);
+
+		const resumed = resumeSafetyRun(resumeParams(request, first, answering(first, true)));
+		clock.advanceBy(700);
+		const second = pendingOf(await resumed.settled);
+
+		expect(second).toMatchObject({
+			runId: "run-1",
+			approvals: [{ toolName: "createGithubIssue", toolCallId: "call-2-0" }],
+			usedSteps: 2,
+			usedTokens: 220,
+			usedMs: 2_200,
+		});
+		expect(second.approvals).toHaveLength(1);
+		expect(second.messages.slice(0, first.messages.length)).toEqual(first.messages);
+		expect(sends).toHaveLength(1);
+		expect(issues).toEqual([]);
+
+		const { settled } = await resume(request, second, answering(second, true));
+
+		expect(summaryOf(settled).stopReason).toBe("completed");
+		expect(sends).toHaveLength(1);
+		expect(issues).toEqual([ISSUE_INPUT]);
+	});
+});
+
+describe("resumeSafetyRun: answers that do not resume the run", () => {
+	type Attempt = {
+		readonly pending: PendingRun;
+		readonly decisions: readonly ApprovalAnswer[];
+		readonly gate?: ResumeSafetyRunParams["gate"];
+	};
+
+	it.each<[string, string, (pending: PendingRun) => Attempt]>([
+		["no answer", "undecided", (pending) => ({ pending, decisions: [] })],
+		[
+			"an answer to only one of two requests",
+			"undecided",
+			(pending) => ({ pending, decisions: answering(pending, true, true).slice(0, 1) }),
+		],
+		[
+			"an answer that says neither yes nor no",
+			"undecided",
+			(pending) => ({
+				pending,
+				decisions: answering(pending, true, true).map((answer, index) =>
+					index === 1 ? { ...answer, approved: undefined as unknown as boolean } : answer,
+				),
+			}),
+		],
+		[
+			"an answer to a request the run never made",
+			"unknown",
+			(pending) => ({
+				pending,
+				decisions: [...answering(pending, true, true), { approvalId: "forged", approved: true }],
+			}),
+		],
+		[
+			"two answers to one request",
+			"already-decided",
+			(pending) => ({
+				pending,
+				decisions: [...answering(pending, false, true), ...answering(pending, true)],
+			}),
+		],
+		[
+			"an input that is not the one the request was issued for",
+			"input-mismatch",
+			(pending) => ({
+				pending: {
+					...pending,
+					approvals: pending.approvals.map((approval, index) =>
+						index === 1 ? { ...approval, input: { ...ISSUE_INPUT, title: "Other" } } : approval,
+					),
+				},
+				decisions: answering(pending, true, true),
+			}),
+		],
+		[
+			"a gate that never issued the requests",
+			"unknown",
+			(pending) => ({ pending, decisions: answering(pending, true, true), gate: gateWith() }),
+		],
+	])("runs nothing and consumes nothing for %s", async (_label, reason, attempt) => {
+		const { request, pending } = await waiting({ model: scripted(replyAndIssue()) });
+		const { gate = request.gate, pending: kept, decisions } = attempt(pending);
+
+		const refusal = refusalOf(() =>
+			resumeSafetyRun(resumeParams(request, kept, decisions, { gate })),
+		);
+
+		expect(refusal).toMatchObject({ code: "invalid-request", details: { reason } });
+		expect(modelCalls(request.model)).toBe(1);
+		expect([sends, issues]).toEqual([[], []]);
+		// The correct answer still resumes the run.
+		await resume(request, pending, answering(pending, true, true));
+		expect(sends).toHaveLength(1);
+		expect(issues).toEqual([ISSUE_INPUT]);
+	});
+
+	it("resumes only once for one request", async () => {
+		const { request, pending } = await waiting({ model: scripted(createIssue()) });
+		await resume(request, pending, answering(pending, true));
+
+		const refusal = refusalOf(() =>
+			resumeSafetyRun(resumeParams(request, pending, answering(pending, true))),
+		);
+
+		expect(refusal.details).toEqual({ reason: "consumed" });
+		expect(issues).toEqual([ISSUE_INPUT]);
+		expect(modelCalls(request.model)).toBe(2);
+	});
+
+	it("runs nothing once the run has expired", async () => {
+		const { request, pending } = await waiting({ model: scripted(createIssue()) });
+		request.gate.ledger.expireRun("run-1", "idle");
+
+		const refusal = refusalOf(() =>
+			resumeSafetyRun(resumeParams(request, pending, answering(pending, true))),
+		);
+
+		expect(refusal.details).toEqual({ reason: "expired" });
+		expect(issues).toEqual([]);
+	});
+
+	it("takes the answers already recorded on the run together with the last one", async () => {
+		const { request, pending } = await waiting({ model: scripted(replyAndIssue()) });
+		const [reply, issue] = answering(pending, false, true) as [ApprovalAnswer, ApprovalAnswer];
+		const recorded = recordDecision(pending, reply.approvalId, reply.approved);
+
+		await resume(request, recorded, [issue]);
+
+		expect(sends).toEqual([]);
+		expect(issues).toEqual([ISSUE_INPUT]);
+	});
+
+	it("does not let a later answer change a recorded one", async () => {
+		const { request, pending } = await waiting({ model: scripted(createIssue()) });
+		const approvalId = String(pending.approvals[0]?.approvalId);
+		const recorded = recordDecision(pending, approvalId, false);
+
+		const refusal = refusalOf(() =>
+			resumeSafetyRun(resumeParams(request, recorded, [{ approvalId, approved: true }])),
+		);
+
+		expect(refusal.details).toEqual({ reason: "already-decided" });
+		expect(issues).toEqual([]);
 	});
 });
