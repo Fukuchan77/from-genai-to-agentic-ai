@@ -2,7 +2,8 @@ import type { KnowledgeSearcher } from "../aci/tools/search-knowledge-base";
 import { SEARCH_KNOWLEDGE_BASE_TOOL_NAME } from "../aci/tools/search-knowledge-base";
 import { DEFAULT_RAG } from "../config/defaults";
 import { defineSystemPrompt } from "../context";
-import { type ResolvedCitations, resolveCitations } from "./answer";
+import type { ResolvedCitations } from "./answer";
+import { resolveSanitizedCitations } from "./query";
 import { type RetrievalDeps, type RetrievalMethods, runRetrieval } from "./retrieve";
 import type { ScoredChunk } from "./store";
 
@@ -103,6 +104,6 @@ export function summarizeAgenticRun(
 	return {
 		searched: searchCount > 0,
 		searchCount,
-		...resolveCitations(answerText, registry.chunks()),
+		...resolveSanitizedCitations(answerText, registry.chunks()),
 	};
 }
