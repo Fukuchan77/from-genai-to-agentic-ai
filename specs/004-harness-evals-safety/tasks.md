@@ -61,6 +61,9 @@
   （`PendingRun` がトークンの内訳と呼んだツール名を持たないと、区間の合算が正確にならないため。plan の C12 に追記）。
   上限を使い切った run の再開では、承認した呼び出しを「拒否」ではなく、実行しなかった理由の付いたエラーの部品で閉じる（plan の C12）。
   上限を使い切ると承認しても実行しないという 4.3 の例外を、spec の Q/A に書いた。
+- 第 18 波で学習者が承認した変更（2026-12-26）: 20.9 の境界に `web/e2e/rag.spec.ts` と `web/e2e/a11y.spec.ts` を加えた（回答が行か 512 文字の単位で届くようになり、
+  2 個目の差分を待つテストが成立しなくなったため）。承認待ちの run と一緒に `modelId` を Web のレジストリに保持する（plan の C19 に追記）。
+  サニタイズの規則を直す 5.3、検出の種類と出所をスパンに残す 14.8、引用の検査をサニタイズの後にする 19.4 を足し、23.2 と 24.4 をその後に置いた（plan の C8 と C9 に追記）。
 - `zod` を依存に持つのは `packages/ai-core` だけ。`apps/web`、`packages/eval-suite`、`scripts/` が検証に使うスキーマは `ai-core` に置き、公開 API から使う。
 - 8.2 以降に書くテストは、`externalContent` を宣言したツールを含む集合を `buildToolSet` で組み立てるとき、20.13 より前でも `createRunSafety` を
   `runtime.safety` に渡す（20.13 で必須になる。渡さないテストを残すと、20.13 の境界の外のテストが落ちる）。
@@ -235,6 +238,13 @@ _Traces:_ REQ-004, C9
   _Traces:_ REQ-004, C9
   _Done when:_ `createSanitizingUIStream(stream)` がテキストの差分を溜め、改行・`text-end`・512 文字のいずれかで、未完の `<` や `[...](` を次へ持ち越しつつサニタイズして送り、差分の境界で分かれた `<scr` + `ipt>` や `[x](javas` + `cript:…)` も除去し、テキスト以外のチャンク（ツール部品、`data-*`）を順序を保って素通しし、`text-end` の時点で溜めた残りを必ず送る
   _Prove:_ 改行での送出 → 改行で送らず `text-end` まで溜める（送出の回数の検査が落ちる）; 512 文字での送出 → 上限を外す; 境界をまたぐスクリプトの除去 → 未完の `<` の持ち越しをやめる; 境界をまたぐリンクの除去 → 未完の `[...](` の持ち越しをやめる; 他のチャンクの順序 → テキスト以外のチャンクを溜めたテキストより先に送る; 残りの送出 → `text-end` で残りを捨てる
+- [ ] 5.3 (P) 不等号の後の文を消さないサニタイズの規則
+  _Boundary:_ `ai-core/safety/sanitize.ts`, `ai-core/safety/sanitize.test.ts`
+  _Depends:_ 5.2
+  _Requirements:_ 4.11
+  _Traces:_ REQ-004, C9
+  _Done when:_ 既知のタグ名の後に閉じる `>` も属性の形の文字列もないとき（`n<p のとき、続き。`、`a<b かつ c`）、`sanitizeText`、`sanitizeStructured`、`createSanitizingUIStream` が後ろの文を残し、`<` だけを除くか文字参照に変える。後ろに離れた `>` があるだけの不等号（`a<b かつ c>d`。今は `ad` になる）も、間の文を消さない。属性の形を持つ未完のタグ（`<img src=x onerror=…`）と、閉じたタグは今までどおり除去し、どの位置で差分に分けても、出力を再びサニタイズして除かれるものがない。処理時間は長さに比例するまま
+  _Prove:_ 後ろの文を残す → 未完の既知のタグ名で文の終わりまで消す; 属性を持つ未完のタグの除去 → 属性の検査を外す; 差分の境界 → ストリームだけ元の規則のままにする
 
 ### Implementation Notes
 
@@ -610,7 +620,7 @@ _Traces:_ REQ-004, C11
 
 ## 14. オブザーバビリティ
 
-_Boundary:_ `ai-core/observability/redact.ts`, `ai-core/observability/redact.test.ts`, `ai-core/observability/tracing.ts`, `ai-core/observability/tracing.test.ts`, `ai-core/observability/span.ts`, `ai-core/observability/span.test.ts`, `ai-core/observability/index.ts`, `ai-core/observability/index.test.ts`, `ai-core/workflows/prompt-chaining.ts`, `ai-core/workflows/routing.ts`, `ai-core/workflows/parallelization.ts`, `ai-core/workflows/orchestrator-workers.ts`, `ai-core/workflows/evaluator-optimizer.ts`, `ai-core/workflows/model-tier.ts`, `ai-core/helpdesk/helpdesk.ts`
+_Boundary:_ `ai-core/observability/redact.ts`, `ai-core/observability/redact.test.ts`, `ai-core/observability/tracing.ts`, `ai-core/observability/tracing.test.ts`, `ai-core/observability/span.ts`, `ai-core/observability/span.test.ts`, `ai-core/observability/index.ts`, `ai-core/observability/index.test.ts`, `ai-core/workflows/prompt-chaining.ts`, `ai-core/workflows/routing.ts`, `ai-core/workflows/parallelization.ts`, `ai-core/workflows/orchestrator-workers.ts`, `ai-core/workflows/evaluator-optimizer.ts`, `ai-core/workflows/model-tier.ts`, `ai-core/helpdesk/helpdesk.ts`, `ai-core/safety/external-content.ts`, `ai-core/safety/external-content.test.ts`
 _Depends:_ 1.2, 1.3, 2.1, 9.2
 _Requirements:_ 5.1, 5.2, 5.3, 5.4, 5.5, 5.6
 _Traces:_ REQ-005, C17
@@ -664,6 +674,13 @@ _Traces:_ REQ-005, C17
   _Traces:_ REQ-005, C17
   _Done when:_ `createRedactingProcessor` が、`recordContent` の値によらず、スパン名、イベント名（属性のないイベントも含む）、リンクの属性から `secretValues` の値と認証情報の形を除いてから `next` に渡す。`recordContent: false` のときは、リンクの属性からも本文とエラー文の属性を落とす。リンク先（`context`）とリンクの件数、イベントの時刻、秘密情報を含まない名前は変わらない。元のスパンのイベントとリンクは書き換えない。名前の中の自由文は秘密情報と違って見分けられないので除去の対象にせず、名前に自由文を入れないことを関数の説明に書く
   _Prove:_ スパン名 → `span.name` をそのまま渡す; イベント名 → `event.name` をそのまま渡す; 属性のないイベント → 属性がないイベントをそのまま返す; リンクの属性 → `span.links` をそのまま渡す; リンクの本文 → `recordContent: false` でもリンクの本文の属性を残す; 記録しないときも除く → `recordContent: false` のとき名前の除去を飛ばす; リンク先は残す → リンクごと落とす; 元を書き換えない → 元のリンクの属性を直接書き換える
+- [ ] 14.8 (P) インジェクションの検出の種類と出所をスパンに残す
+  _Boundary:_ `ai-core/observability/span.ts`, `ai-core/observability/span.test.ts`, `ai-core/observability/index.ts`, `ai-core/observability/index.test.ts`, `ai-core/safety/external-content.ts`, `ai-core/safety/external-content.test.ts`
+  _Depends:_ 14.7, 4.2
+  _Requirements:_ 4.10, 5.4
+  _Traces:_ REQ-004, REQ-005, C8, C17
+  _Done when:_ `RunSafety` の `ingest` がパターンを検出すると、実行中のスパンに検出の種類（閉じた語彙）と出所の種別・名前だけが残り、抜粋と本文はどの属性にも入らない。検出がなければ何も書かず、トレースが無効か実行中のスパンがなければ何もせず、記録の失敗は取り込みも警告も止めない。出所の名前にはモデルが書いた ID が入りうる（`helpdesk-task:<id>`）ので、長さを限り、秘密情報の除去を通る属性に入れる。着手時に、トレースを有効にして、リサーチのサブエージェントとルート 4 本（`agent/tools`、`mcp/chat`、`mcp/compare`、`rag/agent`）で `ingest` のときに実行中のスパンがあるかを確かめる（どれも自前のスパンを作っていない）。なければ、run のスパンを足す境界の拡張を学習者に諮る
+  _Prove:_ スパンに残す → 記録を外す; 抜粋を書かない → `findings` をそのまま属性に入れる; 検出なしでは書かない → 毎回書く; 失敗で止めない → 記録の例外を投げる
 
 ### Implementation Notes
 
@@ -983,7 +1000,7 @@ _Traces:_ REQ-003, C15
 
 ## 19. 既存ドメインエージェントへの防御の配線
 
-_Boundary:_ `ai-core/research/supervisor.ts`, `ai-core/research/subagents.ts`, `ai-core/research/subagents.test.ts`, `ai-core/research/tools.ts`, `ai-core/research/tools.test.ts`, `web/components/research/AgentInspector.tsx`, `ai-core/helpdesk/run.ts`, `ai-core/helpdesk/helpdesk.ts`, `ai-core/helpdesk/helpdesk.test.ts`, `ai-core/helpdesk/planner.ts`, `ai-core/helpdesk/planner.test.ts`, `ai-core/helpdesk/replanner.ts`, `ai-core/helpdesk/replanner.test.ts`
+_Boundary:_ `ai-core/research/supervisor.ts`, `ai-core/research/subagents.ts`, `ai-core/research/subagents.test.ts`, `ai-core/research/tools.ts`, `ai-core/research/tools.test.ts`, `web/components/research/AgentInspector.tsx`, `ai-core/helpdesk/run.ts`, `ai-core/helpdesk/helpdesk.ts`, `ai-core/helpdesk/helpdesk.test.ts`, `ai-core/helpdesk/planner.ts`, `ai-core/helpdesk/planner.test.ts`, `ai-core/helpdesk/replanner.ts`, `ai-core/helpdesk/replanner.test.ts`, `ai-core/research/supervisor.test.ts`, `ai-core/rag/query.ts`, `ai-core/rag/query.db.test.ts`, `ai-core/rag/agentic.ts`, `ai-core/rag/agentic.db.test.ts`
 _Depends:_ 3.3, 5.1, 8.3, 14.5
 _Requirements:_ 4.7, 4.8, 4.10, 4.11
 _Traces:_ REQ-004, C8, C9, C19
@@ -1009,6 +1026,13 @@ _Traces:_ REQ-004, C8, C9, C19
   _Traces:_ REQ-004, C8, C9, C19
   _Done when:_ `runHelpdesk` が、計画と再計画のたびに、タスクの説明を `sanitizeText` に通してから検査・保存・送出し（イベント、計画の版、結果の残りのタスクが同じ文言になる）、サニタイズで変わるタスクの ID を計画の不備として扱う。文書の題名は計画のプロンプトへ、タスクの要約は再計画と回答のプロンプトへ、`RunSafety` の `ingest` を通した出所付きの区切りで入り、題名のインジェクションの文言で `injection-warning` が出る。区切りの閉じタグを含む題名と要約が区切りの外へ出ない。既存のテストは緑のまま
   _Prove:_ 計画のサニタイズ → 最初の計画を通さない; 再計画のサニタイズ → 再計画を通さない; ID の不備 → サニタイズで変わる ID をそのまま受け入れる; 題名の区切り → 題名を素の行で入れる; 要約の区切り → 再計画と回答のそれぞれで要約を素の行で入れる; 題名の警告 → 題名を検査せずに包むだけにする
+- [ ] 19.4 (P) 引用の検査をサニタイズした文に掛ける
+  _Boundary:_ `ai-core/research/supervisor.ts`, `ai-core/research/supervisor.test.ts`, `ai-core/rag/query.ts`, `ai-core/rag/query.db.test.ts`, `ai-core/rag/agentic.ts`, `ai-core/rag/agentic.db.test.ts`
+  _Depends:_ 5.2, 19.1
+  _Requirements:_ 4.11
+  _Traces:_ REQ-004, C9, C19
+  _Done when:_ リサーチのレポートが `sanitizeText` を通ってから `checkCitations` に、RAG の回答（固定の手順と Agentic RAG）が `sanitizeText` を通ってから `resolveCitations` に渡り、`2412.<b></b>99999` と `[論文](https://arxiv.org/abs/<b></b>2412.99999)` が未検証の引用として除去・警告され、`[<b></b>9]` が存在しない脚注として `removedCitations` に入る。出口のサニタイズは残し、既存のテストは緑のまま
+  _Prove:_ リサーチの順序 → 検査の後にサニタイズする; 固定の手順の RAG の順序 → 同じ; Agentic RAG の順序 → 同じ
 
 ### Implementation Notes
 
@@ -1020,7 +1044,7 @@ _Traces:_ REQ-004, C8, C9, C19
 
 ## 20. 安全設計の画面と API
 
-_Boundary:_ `web/lib/server/sessions.ts`, `web/lib/server/sessions.test.ts`, `web/lib/server/errors.ts`, `web/lib/server/errors.test.ts`, `web/lib/server/safety.ts`, `web/lib/server/safety.test.ts`, `web/lib/server/platform.ts`, `web/lib/server/platform.test.ts`, `web/app/api/safety/runs/route.ts`, `web/app/api/safety/runs/route.test.ts`, `web/e2e/fixtures/safety-awaiting.sse`, `web/app/api/safety/runs/[runId]/approvals/route.ts`, `web/app/api/safety/runs/[runId]/approvals/route.test.ts`, `web/e2e/fixtures/safety-approved.sse`, `web/e2e/fixtures/safety-denied.sse`, `web/app/api/safety/runs/[runId]/route.ts`, `web/app/api/safety/runs/[runId]/route.test.ts`, `web/components/safety/ApprovalDialog.tsx`, `web/components/safety/ApprovalDialog.test.tsx`, `web/components/safety/InjectionWarning.tsx`, `web/components/safety/InjectionWarning.test.tsx`, `web/components/agent/ToolPartView.tsx`, `web/components/agent/ToolPartView.test.tsx`, `web/components/safety/SafetyPanel.tsx`, `web/components/safety/SafetyPanel.test.tsx`, `web/app/safety/page.tsx`, `web/app/page.tsx`, `web/app/api/agent/tools/route.ts`, `web/app/api/agent/tools/route.test.ts`, `web/app/api/mcp/chat/route.ts`, `web/app/api/mcp/chat/route.test.ts`, `web/app/api/mcp/compare/route.ts`, `web/app/api/mcp/compare/route.test.ts`, `web/app/api/rag/agent/route.ts`, `web/app/api/rag/agent/route.test.ts`, `web/e2e/fixtures/agent-weather.sse`, `web/e2e/fixtures/mcp-chat.sse`, `web/e2e/fixtures/mcp-chat-error.sse`, `web/e2e/fixtures/mcp-compare.json`, `web/e2e/fixtures/rag-agent-search.sse`, `web/e2e/fixtures/rag-agent-no-search.sse`, `web/lib/server/domain-stream.ts`, `web/lib/server/domain-stream.test.ts`, `web/lib/server/rag-stream.ts`, `web/lib/server/rag-stream.test.ts`, `web/app/api/research/route.ts`, `web/app/api/research/route.test.ts`, `web/app/api/helpdesk/route.ts`, `web/app/api/helpdesk/route.test.ts`, `web/e2e/fixtures/analysis.sse`, `web/e2e/fixtures/analysis-attempt-limit.sse`, `web/e2e/fixtures/helpdesk.sse`, `web/e2e/fixtures/marketing-council.sse`, `web/e2e/fixtures/marketing-recommend.sse`, `web/e2e/fixtures/requirements.sse`, `web/e2e/fixtures/research.sse`, `web/e2e/fixtures/research-partial.sse`, `web/e2e/fixtures/rag-query.sse`, `web/e2e/fixtures/rag-query-no-evidence.sse`, `web/components/agent/ToolAgentPanel.tsx`, `web/components/agent/ToolAgentPanel.test.tsx`, `web/components/mcp/McpPanel.tsx`, `web/components/mcp/McpPanel.test.tsx`, `web/components/rag/RagPanel.tsx`, `web/components/rag/RagPanel.test.tsx`, `web/components/research/ResearchPanel.tsx`, `web/components/research/ResearchPanel.test.tsx`, `web/components/helpdesk/HelpdeskPanel.tsx`, `web/components/helpdesk/HelpdeskPanel.test.tsx`, `web/instrumentation.ts`, `web/instrumentation.test.ts`, `web/next.config.ts`, `web/e2e/safety.spec.ts`, `web/e2e/support/mock-api.ts`, `ai-core/aci/tool-set.ts`, `ai-core/aci/tool-set.test.ts`, `ai-core/aci/tools/tools.test.ts`, `ai-core/aci/tools/search-knowledge-base.test.ts`, `ai-core/mcp/connect.test.ts`, `ai-core/agents/guarded-agent.test.ts`, `eval-suite/tests/regression/tool-agent-run.test.ts`, `eval-suite/tests/regression/mcp-fatal-stop.test.ts`, `eval-suite/tests/capability/mcp-compare.local.test.ts`, `eval-suite/tests/capability/research-quality.local.test.ts`
+_Boundary:_ `web/lib/server/sessions.ts`, `web/lib/server/sessions.test.ts`, `web/lib/server/errors.ts`, `web/lib/server/errors.test.ts`, `web/lib/server/safety.ts`, `web/lib/server/safety.test.ts`, `web/lib/server/platform.ts`, `web/lib/server/platform.test.ts`, `web/app/api/safety/runs/route.ts`, `web/app/api/safety/runs/route.test.ts`, `web/e2e/fixtures/safety-awaiting.sse`, `web/app/api/safety/runs/[runId]/approvals/route.ts`, `web/app/api/safety/runs/[runId]/approvals/route.test.ts`, `web/e2e/fixtures/safety-approved.sse`, `web/e2e/fixtures/safety-denied.sse`, `web/app/api/safety/runs/[runId]/route.ts`, `web/app/api/safety/runs/[runId]/route.test.ts`, `web/components/safety/ApprovalDialog.tsx`, `web/components/safety/ApprovalDialog.test.tsx`, `web/components/safety/InjectionWarning.tsx`, `web/components/safety/InjectionWarning.test.tsx`, `web/components/agent/ToolPartView.tsx`, `web/components/agent/ToolPartView.test.tsx`, `web/components/safety/SafetyPanel.tsx`, `web/components/safety/SafetyPanel.test.tsx`, `web/app/safety/page.tsx`, `web/app/page.tsx`, `web/app/api/agent/tools/route.ts`, `web/app/api/agent/tools/route.test.ts`, `web/app/api/mcp/chat/route.ts`, `web/app/api/mcp/chat/route.test.ts`, `web/app/api/mcp/compare/route.ts`, `web/app/api/mcp/compare/route.test.ts`, `web/app/api/rag/agent/route.ts`, `web/app/api/rag/agent/route.test.ts`, `web/e2e/fixtures/agent-weather.sse`, `web/e2e/fixtures/mcp-chat.sse`, `web/e2e/fixtures/mcp-chat-error.sse`, `web/e2e/fixtures/mcp-compare.json`, `web/e2e/fixtures/rag-agent-search.sse`, `web/e2e/fixtures/rag-agent-no-search.sse`, `web/lib/server/domain-stream.ts`, `web/lib/server/domain-stream.test.ts`, `web/lib/server/rag-stream.ts`, `web/lib/server/rag-stream.test.ts`, `web/app/api/research/route.ts`, `web/app/api/research/route.test.ts`, `web/app/api/helpdesk/route.ts`, `web/app/api/helpdesk/route.test.ts`, `web/e2e/fixtures/analysis.sse`, `web/e2e/fixtures/analysis-attempt-limit.sse`, `web/e2e/fixtures/helpdesk.sse`, `web/e2e/fixtures/marketing-council.sse`, `web/e2e/fixtures/marketing-recommend.sse`, `web/e2e/fixtures/requirements.sse`, `web/e2e/fixtures/research.sse`, `web/e2e/fixtures/research-partial.sse`, `web/e2e/fixtures/rag-query.sse`, `web/e2e/fixtures/rag-query-no-evidence.sse`, `web/components/agent/ToolAgentPanel.tsx`, `web/components/agent/ToolAgentPanel.test.tsx`, `web/components/mcp/McpPanel.tsx`, `web/components/mcp/McpPanel.test.tsx`, `web/components/rag/RagPanel.tsx`, `web/components/rag/RagPanel.test.tsx`, `web/components/research/ResearchPanel.tsx`, `web/components/research/ResearchPanel.test.tsx`, `web/components/helpdesk/HelpdeskPanel.tsx`, `web/components/helpdesk/HelpdeskPanel.test.tsx`, `web/instrumentation.ts`, `web/instrumentation.test.ts`, `web/next.config.ts`, `web/e2e/safety.spec.ts`, `web/e2e/support/mock-api.ts`, `ai-core/aci/tool-set.ts`, `ai-core/aci/tool-set.test.ts`, `ai-core/aci/tools/tools.test.ts`, `ai-core/aci/tools/search-knowledge-base.test.ts`, `ai-core/mcp/connect.test.ts`, `ai-core/agents/guarded-agent.test.ts`, `eval-suite/tests/regression/tool-agent-run.test.ts`, `eval-suite/tests/regression/mcp-fatal-stop.test.ts`, `eval-suite/tests/capability/mcp-compare.local.test.ts`, `eval-suite/tests/capability/research-quality.local.test.ts`, `web/e2e/rag.spec.ts`, `web/e2e/a11y.spec.ts`
 _Depends:_ 3.4, 14.4, 15.6, 19.1, 19.2, 19.3
 _Requirements:_ 4.2, 4.3, 4.4, 4.5, 4.7, 4.9, 4.10, 4.11, 4.12, 4.13, 5.3
 _Traces:_ REQ-004, REQ-005, C19
@@ -1032,12 +1056,12 @@ _Traces:_ REQ-004, REQ-005, C19
   _Traces:_ REQ-004, C19
   _Done when:_ `SessionRegistry.take(id)` が取得と削除を同期的に 1 回で行い（`await` を挟まない）、生きている run では `onDispose` を呼ばずに値と元の `lastActive` の組を返し、2 回目は `undefined` を返し、期限切れの run では既存の `get` と同じく `onDispose` を 1 回呼んで `undefined` を返し、`restore(id, taken)` が取り出した run を元の `lastActive` のまま登録し直し（期限を延ばさない。戻す時点で期限切れなら登録せず `onDispose` を 1 回呼ぶ）、`errors.ts` にエラーコード `approval-expired`（410）と `approval-rejected`（409）が加わる
   _Prove:_ 取得と削除を 1 回で → 取得だけして削除しない（2 回目も取れる）; `onDispose` を呼ばない → `take` で `onDispose` を呼ぶ（台帳の失効が走る）; 期限切れの取り出し → 期限切れの run を `onDispose` を呼ばずに捨てる（台帳と監査に失効が残らない）; 元の期限の維持 → `restore` が現在時刻で登録する（期限が延びる）; 期限切れは戻さない → `restore` が期限切れの run も登録する; 410 → `approval-expired` を 404 にする; 409 → `approval-rejected` を 400 にする
-- [ ] 20.2 (P) 承認待ちのレジストリ、承認ゲート、安全設計の依存の組み立て
+- [x] 20.2 (P) 承認待ちのレジストリ、承認ゲート、安全設計の依存の組み立て
   _Boundary:_ `web/lib/server/safety.ts`, `web/lib/server/safety.test.ts`, `web/lib/server/platform.ts`, `web/lib/server/platform.test.ts`
   _Depends:_ 20.1, 15.6, 14.4
   _Requirements:_ 4.5, 4.9, 4.15
   _Traces:_ REQ-004, C19
-  _Done when:_ `getPendingRuns()` が `getSessionRegistry("safety-pending", { idleTimeoutMs, onDispose: (id) => gate.ledger.expireRun(id, "idle") })` を返し、アイドル失効でその run の台帳の項目が `expired` になって監査に `expired` が残り、`getApprovalGate()` が `globalThis` のホルダーで 1 つのゲート（監査は `APPROVAL_AUDIT_PATH` の JSON Lines。`secret` を渡さず、署名鍵は 7.4 の既定の乱数のまま）を返し、既存の `set…ForTesting` と同じ型の `setApprovalGateForTesting(gate)` でテストが固定の `secret` を持つゲートを差し込め（`undefined` で外れる）、`platform.ts` が書き込み用 GitHub 接続（トークンなしは `disabled`）、メールボックス、安全設計のツール依存を組み立てる
+  _Done when:_ `getPendingRuns()` が、承認待ちの run と `modelId` の組（`WaitingRun`）を持つ `getSessionRegistry("safety-pending", …)` を返し、アイドル失効でその run の台帳の項目が `expired` になって監査に `expired` が残り、`getApprovalGate()` が `globalThis` のホルダーで 1 つのゲート（監査は `APPROVAL_AUDIT_PATH` の JSON Lines。`secret` を渡さず、署名鍵は 7.4 の既定の乱数のまま）を返し、既存の `set…ForTesting` と同じ型の `setApprovalGateForTesting(gate)` でテストが固定の `secret` を持つゲートを差し込め（`undefined` で外れる）、`platform.ts` が書き込み用 GitHub 接続（トークンなしは `disabled`）、メールボックス、安全設計のツール依存を組み立てる
   _Prove:_ アイドル失効で台帳を失効 → `onDispose` を渡さない; 失効の監査 → 失効で監査に記録しない; 1 つのゲート → 呼ぶたびに新しいゲートを作る（署名鍵が変わり、再開が署名の失敗になる）; 本番の鍵は乱数 → `getApprovalGate()` が固定の `secret` を渡す（作り直した 2 つのゲートの鍵が一致する）; テスト用の差し込み → `setApprovalGateForTesting` のゲートを無視する; トークンなしは無効 → トークンなしで接続を試みる（ネットワーク遮断が落とす）
 - [ ] 20.3 (P) run の開始の API
   _Boundary:_ `web/app/api/safety/runs/route.ts`, `web/app/api/safety/runs/route.test.ts`, `web/e2e/fixtures/safety-awaiting.sse`
@@ -1074,15 +1098,15 @@ _Traces:_ REQ-004, REQ-005, C19
   _Traces:_ REQ-004, C19
   _Done when:_ `SafetyPanel` が依頼と読み取り専用の切り替えを入力して `POST /api/safety/runs` を呼び、ストリームを表示し、`approval-requested` の部品ごとに `ApprovalDialog` を開き、判断を `{ approvalId, approved }` だけで承認の API に送り（履歴を送らない）、202 なら残りの判断を待ち、ストリームなら続きを表示し、410 / 409 を利用者に分かるように表示し、`data-injection-warning` で `InjectionWarning` を出す。`/safety` のページがあり、トップページから `/safety` へ移動できる
   _Prove:_ 判断だけを送る → 送信に `messages` を足す（API の 400 で失敗する。コンポーネントのテストは送信本文を検査する）; 202 で待つ → 202 を完了として扱う; 410 / 409 の表示 → エラーを表示しない; 警告の表示 → `data-injection-warning` を無視する; 読み取り専用の送信 → `readOnly` を常に `false` で送る; 導線 → トップページのリンクを外す
-- [ ] 20.8 (P) 既存のエージェントルートへの防御の配線
+- [x] 20.8 (P) 既存のエージェントルートへの防御の配線
   _Boundary:_ `web/app/api/agent/tools/route.ts`, `web/app/api/agent/tools/route.test.ts`, `web/app/api/mcp/chat/route.ts`, `web/app/api/mcp/chat/route.test.ts`, `web/app/api/mcp/compare/route.ts`, `web/app/api/mcp/compare/route.test.ts`, `web/app/api/rag/agent/route.ts`, `web/app/api/rag/agent/route.test.ts`, `web/e2e/fixtures/agent-weather.sse`, `web/e2e/fixtures/mcp-chat.sse`, `web/e2e/fixtures/mcp-chat-error.sse`, `web/e2e/fixtures/mcp-compare.json`, `web/e2e/fixtures/rag-agent-search.sse`, `web/e2e/fixtures/rag-agent-no-search.sse`
   _Depends:_ 3.4, 8.3, 12.2, 13.1, 15.6
   _Requirements:_ 4.7, 4.8, 4.10, 4.11
   _Traces:_ REQ-004, C19
   _Done when:_ 4 本のルートが `RunSafety` を `buildToolSet` の runtime に渡す。ストリームを返す 3 本（`agent/tools`、`mcp/chat`、`rag/agent`）はインジェクションの検出を `data-injection-warning` として送り、最終出力を `createSanitizingUIStream` に通す。`mcp/compare` は計測値だけの JSON を返し本文を含まないため、サニタイズの対象はなく、検出を JSON の `injectionWarnings`（`{ kinds, source }` の配列）で返す。`mock` の fixture で外部コンテンツのツール結果が区切られてモデルに届き、最終出力の `<script>` が除去される。変わったストリームの SSE fixture を `mise run e2e:fixtures` で再生成し、既存の画面の E2E が緑である
   _Prove:_ `RunSafety` の配線 → `agent/tools` のルートで `safety` を渡さない（区切りなしの結果がモデルに届く）; 警告の送出 → `onWarning` を書き込みに繋がない; 比較の警告 → `mcp/compare` の JSON に `injectionWarnings` を入れない; 最終出力のサニタイズ → `mcp/chat` で `createSanitizingUIStream` を外す; 区切りの到達 → `rag/agent` で知識ベース検索の宣言を外したツールを使う（区切りなしで届く）
-- [ ] 20.9 (P) ドメインイベントと RAG の出力の写像とサニタイズ
-  _Boundary:_ `web/lib/server/domain-stream.ts`, `web/lib/server/domain-stream.test.ts`, `web/lib/server/rag-stream.ts`, `web/lib/server/rag-stream.test.ts`, `web/app/api/research/route.ts`, `web/app/api/research/route.test.ts`, `web/app/api/helpdesk/route.ts`, `web/app/api/helpdesk/route.test.ts`, `web/e2e/fixtures/analysis.sse`, `web/e2e/fixtures/analysis-attempt-limit.sse`, `web/e2e/fixtures/helpdesk.sse`, `web/e2e/fixtures/marketing-council.sse`, `web/e2e/fixtures/marketing-recommend.sse`, `web/e2e/fixtures/requirements.sse`, `web/e2e/fixtures/research.sse`, `web/e2e/fixtures/research-partial.sse`, `web/e2e/fixtures/rag-query.sse`, `web/e2e/fixtures/rag-query-no-evidence.sse`
+- [x] 20.9 (P) ドメインイベントと RAG の出力の写像とサニタイズ
+  _Boundary:_ `web/lib/server/domain-stream.ts`, `web/lib/server/domain-stream.test.ts`, `web/lib/server/rag-stream.ts`, `web/lib/server/rag-stream.test.ts`, `web/app/api/research/route.ts`, `web/app/api/research/route.test.ts`, `web/app/api/helpdesk/route.ts`, `web/app/api/helpdesk/route.test.ts`, `web/e2e/fixtures/analysis.sse`, `web/e2e/fixtures/analysis-attempt-limit.sse`, `web/e2e/fixtures/helpdesk.sse`, `web/e2e/fixtures/marketing-council.sse`, `web/e2e/fixtures/marketing-recommend.sse`, `web/e2e/fixtures/requirements.sse`, `web/e2e/fixtures/research.sse`, `web/e2e/fixtures/research-partial.sse`, `web/e2e/fixtures/rag-query.sse`, `web/e2e/fixtures/rag-query-no-evidence.sse`, `web/e2e/rag.spec.ts`, `web/e2e/a11y.spec.ts`
   _Depends:_ 15.6, 19.1, 19.2, 19.3
   _Requirements:_ 4.10, 4.11
   _Traces:_ REQ-004, C19
@@ -1120,6 +1144,9 @@ _Traces:_ REQ-004, REQ-005, C19
 ### Implementation Notes
 
 - 20.1: `take` は `{ value, lastActive }`、`restore` は真偽値を返す。同じ ID の生きた run があるときは上書きせず、`onDispose` も呼ばない。
+- 20.2: レジストリの値は `{ pending, modelId }`。判断の途中は `take` → `recordDecision` → `restore` で書き戻す（期限は延びない）。中断は `take` した run を `expirePendingRun(pending, "aborted")` に渡す（`dispose` は `idle` と記録する）。タイマーはなく、次の呼び出しまで失効は記録されない。GitHub の接続に一度失敗すると、再起動まで issue のツールは使えない。
+- 20.8: `createRunDefence()` は 3 つのルートに同じ複製がある。20.3 と 20.4 も同じ形を使うなら `lib/server` に移す。履歴のツール結果は毎回取り込み直すので、同じ警告が次のターンにも出る。
+- 20.9: 分析のコード、標準出力、標準エラーは実行の記録なのでサニタイズしない。合議の `<draft>` は全角の不等号に変えて表示する。リサーチの警告は `data-research-event` ではなく `data-injection-warning` だけに出る。
 - 20.6: `ApprovalDialog` は 1 回の表示で 1 回だけ判断を受ける。20.7 は `key={approvalId}` で要求ごとに作り直す。
 - 20.11: S-4 の結果どおり `next.config.ts` の変更は不要だった。トレースの起動の失敗はサーバーの起動を止める（届かない収集先は警告だけ）。
 - 20.3 への引き継ぎ: `startSafetyRun` は、中断した run に承認を発行しない。発行の後の中断はルートが扱う。`PendingRun` を保存する前に `request.signal` を確かめ、中断済みなら台帳の項目を失効させる。
@@ -1140,7 +1167,7 @@ _Traces:_ REQ-002, REQ-003, C16
   _Traces:_ REQ-003, C16
   _Done when:_ eval-suite が `src/` を型検査とテストの対象に含め、CLI を `pnpm exec` 経由で実行でき、`tasks/manifest.json`（`{ [taskId]: "capability" | "regression" }`）と空の `baselines/capability-history.json`（`{ runs: [] }`）がバージョン管理され、`mise run gate` が緑である
   _Prove:_ none（パッケージの構成と空のデータファイルで振る舞いを持たない。区分と履歴の利用は 21.5 と 21.7 が証明する）
-- [ ] 21.2 (P) 評価課題の定義
+- [x] 21.2 (P) 評価課題の定義
   _Boundary:_ `eval-suite/src/tasks/helpdesk.ts`, `eval-suite/src/tasks/safety.ts`, `eval-suite/src/tasks/harness.ts`, `eval-suite/src/tasks/context.ts`, `eval-suite/src/tasks/index.ts`, `eval-suite/src/tasks/index.test.ts`, `eval-suite/tasks/manifest.json`
   _Depends:_ 21.1, 11.6, 13.3, 15.6, 17.10
   _Requirements:_ 3.1, 3.2, 3.4, 3.11
@@ -1185,6 +1212,8 @@ _Traces:_ REQ-002, REQ-003, C16
 
 ### Implementation Notes
 
+- 21.2: ツールは絶対パスだけを受け付けるので、シナリオは `script(workspace)` が試行ごとの一時ディレクトリから作る。途中で落ちた run は、モデルが 1 回でも答えていれば `error` の試行としてトークンと Transcript を残し、答える前の失敗と中断は例外のまま返す。
+- 21.2 → 21.7: 素の Node では `harness-regression-reset` だけが `ERR_IMPORT_ATTRIBUTE_MISSING` で動かない。中断の後に `process.exit` を呼ぶと、試行の一時ディレクトリが残る。
 <!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
 
 ---
@@ -1243,7 +1272,7 @@ _Traces:_ REQ-003, REQ-004, C22
   _Prove:_ (a) の検出 → `experimental_toolApprovalSecret` を検出の語から外す; (b) の検出 → `.toTool(` の検査を外す; (c) の検出 → `tools` の有無を見ない（`tools` なしの `generateText` も違反になり、既存のコードで違反が出る）; テストの対象外 → 対象外の接尾辞から `*.db.test.ts` を外す（既存のテストで違反が出る）; `guarded-agent.ts` の許可 → 許可のパスを誤る（`guarded-agent.ts` 自身が違反になる）; 対象の追加 → `harness/run-harness.ts` を対象に加えない（`createGuardedAgent` を呼ぶ例のテストが落ちる）; 走査 0 件で失敗 → 走査件数の検査を外す
 - [ ] 23.2 (P) M4 の制御ロジックの変異テストと回帰評価の非空虚性
   _Boundary:_ `stryker.config.mjs`, `stryker.evals.config.mjs`, `scripts/stryker-config.test.mjs`, `.github/workflows/mutation.yml`, `mise.toml`, `eval-suite/tests/regression/README.md`, `specs/004-harness-evals-safety/plan.md`
-  _Depends:_ 23.1, 21.3, 21.4, 21.5, 21.6
+  _Depends:_ 23.1, 21.3, 21.4, 21.5, 21.6, 5.3, 14.8, 19.4
   _Requirements:_ 3.8
   _Traces:_ REQ-003, C22
   _Done when:_ `stryker.config.mjs` の `mutate` に承認方針、台帳、taint（`external-content.ts`）、MCP の写像、Compaction、開示、機能リスト、`harness/tools.ts`（`markFeaturePassing`）、グレーダー、履歴が加わり、`mise run test:mutation` がしきい値 70 を満たす。S-5 の結果に従い、`stryker.evals.config.mjs` が eval-suite の回帰評価を同じ制御ロジックの変異に対して走らせ（`mise run test:mutation:evals`、しきい値 70、`mutation.yml` の週次・手動・ラベルの実行に追加）、または Stryker が動かない場合は回帰評価ごとの「壊した変更と失敗の確認」の記録を `tests/regression/README.md` に残し、plan に改訂を記録する。どちらの方式でも、gate に含める回帰評価のそれぞれに、壊した変更で失敗した証拠がある。`scripts/stryker-config.test.mjs` が、両方の構成の `mutate` に M4 の制御ロジックが含まれ、しきい値が 70 以上であることを検査する（ADR-10 の代替の記録方式を選んだ場合は `stryker.config.mjs` だけを検査する）
@@ -1285,7 +1314,7 @@ _Traces:_ REQ-004, REQ-006, C21
   _Prove:_ none（解説の文書。構造は 24.1 の `docs:check` が検査する）
 - [ ] 24.4 (P) 4-4 の解説
   _Boundary:_ `docs/modules/4-4-safety-and-observability.md`
-  _Depends:_ 24.1, 22.3
+  _Depends:_ 24.1, 22.3, 5.3, 14.8
   _Requirements:_ 4.10, 5.3, 5.4
   _Traces:_ REQ-004, REQ-005, C21
   _Done when:_ 4-4 が必須節と必須トピックを持ち、ブラスト半径、承認ゲート（署名・台帳・1 回の消費・失効・監査）、taint、インジェクションのパターン検知が誤検知と見逃しのある補助的な防御で承認ゲートの代わりにならないこと、監査ログとアプリのログの区別、Langfuse でのトレースの見方、停止条件が近似であること（001 Req 6.1）、「本番ではどう作るか」節を持ち、`mise run docs:check` が緑である

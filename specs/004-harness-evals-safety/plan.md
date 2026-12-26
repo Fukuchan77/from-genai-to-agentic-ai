@@ -184,7 +184,7 @@ flowchart TD
   - `wrapExternalContent(params: { kind; source; text }): string`
   - `detectInjection(text: string): readonly InjectionFinding[]`（`{ kind: InjectionKind; excerpt: string /* 最大 80 文字 */ }`、`INJECTION_KINDS = ["instruction-override", "role-impersonation", "tool-call-induction", "delimiter-escape"]`）
   - `EXTERNAL_CONTENT_KINDS` に `web-page`、`rag-result`、`tool-result` を追加。`ExternalContentIngestion` に `findings` を追加。
-- **Owns**: 区切りの書式とエスケープ、パターン表、taint のラッチ（一度立てば run の終了まで下りない）。
+- **Owns**: 区切りの書式とエスケープ、パターン表、taint のラッチ（一度立てば run の終了まで下りない）、検出の記録（`ExternalContentLog` は run と一緒に消えるので、検出の種類と出所だけを実行中のスパンにも残す。抜粋は外部の文なので書かない。トレースが無効なら残らない）。
 - **Does NOT own**: 承認の判断（C7 が `tainted()` を読む）、警告の表示（C19）。
 - **種別**: 純関数 + run 単位の状態。
 - **Requirements**: 4.7、4.8、4.10
@@ -193,7 +193,7 @@ flowchart TD
 
 - **Responsibility**: 最終出力と構造化出力をスキーマで検証し、スキーマ外のフィールドと許可されない形式の値（`<script>`、HTML タグ、`javascript:` / `data:` / `vbscript:` のリンク）を除去する。
 - **Public interface**: `inspectText(text: string): readonly RemovedKind[]`（検出だけ。ツールの入力に使う）、`sanitizeText(text: string): SanitizeResult<string>`、`sanitizeStructured<T>(schema: z.ZodType<T>, value: unknown): SanitizeResult<T>`（未知キーを除去する `strip` で解析し、文字列値に `sanitizeText` を適用）、`SanitizeResult<T> = { value: T; removed: readonly RemovedKind[] }`、`createSanitizingUIStream(stream: ReadableStream<UIMessageChunk>): ReadableStream<UIMessageChunk>`（テキストの差分を行単位で溜め、改行・`text-end`・512 文字のいずれかで、未完の `<` や `[...](` を次へ持ち越しつつサニタイズして送る。全文を溜めないのでストリーミングの反映を大きく遅らせない）
-- **Owns**: 除去の規則と、除去した種類の記録。
+- **Owns**: 除去の規則と、除去した種類の記録。閉じる `>` も属性もない既知のタグ名（`n<p のとき`）は不等号と見なし、後ろの文を消さない。引用の検査はサニタイズした文に掛ける（除去で ID やリンクが復元し、検査をすり抜けるのを防ぐ）。
 - **Does NOT own**: スキーマの定義（呼び出し側）、描画（React は文字列をエスケープして描く）。
 - **種別**: 純関数。
 - **Requirements**: 4.11
@@ -332,7 +332,7 @@ flowchart TD
 - **Responsibility**: 承認ダイアログで承認・拒否を入力し、サーバー側で照合・消費して再開する画面と、承認待ちの run の保持を提供する。トレースを `instrumentation.ts` で起動する。既存のエージェントの画面（`/agent`、`/mcp`、`/rag`、`/research`、`/helpdesk`）にも、外部コンテンツの防御（`RunSafety` の配線）とインジェクションの警告を入れる（4.7、4.10）。最終出力のサニタイズ（4.11）は、エージェントの出力が通る出口に置く: 安全設計の開始と再開のストリーム（`/api/safety/runs` と `/api/safety/runs/[runId]/approvals`。`startSafetyRun` / `resumeSafetyRun` が返すストリームを `createSanitizingUIStream` に通す）、エージェントのルート 4 本（`createSanitizingUIStream`）、`lib/server/domain-stream.ts` と `lib/server/rag-stream.ts` の書き込み関数（`/analysis`、`/research`、`/helpdesk`、`/marketing`、`/rag` の最終回答・レポート・カードの文字列に `sanitizeText` / `sanitizeStructured`）。`/workflows` と `/requirements` の文書はワークフロー（エージェントではない）の出力なので 4.11 の対象外とする（`/requirements` の対話は `domain-stream` を通るため結果として同じ処理を受ける）。
 - **Public interface**:
   - `POST /api/safety/runs`、`POST /api/safety/runs/[runId]/approvals`、`DELETE /api/safety/runs/[runId]`（Interfaces 節）
-  - `lib/server/safety.ts`: `getPendingRuns(): SessionRegistry<PendingRun>`（`getSessionRegistry("safety-pending", { idleTimeoutMs, onDispose: (id) => gate.ledger.expireRun(id, "idle") })`）、`getApprovalGate(): ApprovalGate`（`globalThis` のホルダー）
+  - `lib/server/safety.ts`: `getPendingRuns(): SessionRegistry<WaitingRun>`（`WaitingRun = { pending: PendingRun; modelId: string }`。承認の API は `modelId` を受け取らないので、開始したときのモデルを run と一緒に保持し、再開に使う。`getSessionRegistry("safety-pending", { idleTimeoutMs, onDispose: (_id, { pending }) => expirePendingRun(pending, "idle") })`。タイマーは持たず、呼ばれるたびに期限切れの run を掃く）、`expirePendingRun(pending, reason: "aborted" | "idle"): void`（台帳を失効させ、すでに拒否した要求は `denied`、それ以外は `expired` で監査に記録する。承認済みで実行しなかった要求は理由で区別し、失効済みの run は重ねて記録しない）、`getApprovalGate(): ApprovalGate`（`globalThis` のホルダー）
   - `components/safety/ApprovalDialog.tsx`: props `{ open: boolean; toolName: string; input: unknown; onApprove: () => void; onDeny: () => void }`。表示に専念し、照合・消費・監査を持たない。閉じる操作は拒否とする（Esc とオーバーレイも拒否）。
   - `components/safety/SafetyPanel.tsx`、`components/safety/InjectionWarning.tsx`、`components/agent/ToolPartView.tsx` に `approval-requested` / `approval-responded` / `output-denied` のラベルを追加
 - **Owns**: HTTP の検証順（`guardRequest` → 厳格スキーマ → 台帳）、承認待ちの run の保持と失効。
@@ -669,7 +669,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | `web/lib/server/safety.ts`、`safety.test.ts` | Create | 承認待ちのレジストリ、承認ゲート、監査ログ、安全設計のツール依存の組み立て |
 | `web/lib/server/sessions.ts`、`sessions.test.ts` | Modify | 同期的な取り出し `take(id)`（取得と削除を 1 回で行い、`onDispose` は呼ばない） |
 | `web/lib/server/errors.ts`、`errors.test.ts` | Modify | エラーコード `approval-expired`（410）と `approval-rejected`（409） |
-| `web/lib/server/platform.ts`、`platform.test.ts` | Modify | 書き込み用 GitHub 接続、メールボックス、トレース設定の組み立て |
+| `web/lib/server/platform.ts`、`platform.test.ts` | Modify | 書き込み用 GitHub 接続、メールボックス、安全設計のツール依存の組み立て |
 | `web/components/safety/ApprovalDialog.tsx`、`ApprovalDialog.test.tsx` | Create | 表示専用の承認ダイアログ（005 Req 3 の部品） |
 | `web/components/safety/SafetyPanel.tsx`、`SafetyPanel.test.tsx` | Create | 依頼の入力、ストリームの表示、承認の送信 |
 | `web/components/safety/InjectionWarning.tsx`、`InjectionWarning.test.tsx` | Create | インジェクション検知の警告 |
