@@ -165,8 +165,17 @@ const CALLS_RAN: ReadonlySet<FinishReason> = new Set<FinishReason>(["stop", "too
 // Fixed sentences: a denial reason goes back to the model.
 const DENIED_REASON = "The learner denied this action, so it was not run.";
 const UNRECORDED_REASON = "The approval could not be recorded, so the action was not run.";
-const overReason = (stopReason: StopReason) =>
+const overReason = (stopReason: RunOver) =>
 	`The learner approved this action, but the run had already ended (${stopReason}), so it was not run.`;
+/** How a run that takes no more work ended. */
+type RunOver = NonNullable<ReturnType<typeof exhaustedStopReason>> | "aborted";
+/** Shown to the learner, who approved the action and must not read that it was refused. */
+const OVER_TEXTS: Readonly<Record<RunOver, string>> = {
+	"step-limit": "ステップ数の上限に達していた",
+	"token-budget": "トークン数の上限に達していた",
+	timeout: "実行時間の上限に達していた",
+	aborted: "実行が中断されていた",
+};
 
 const NOTHING_USED: RunUsage = {
 	usedSteps: 0,
@@ -584,7 +593,7 @@ function endWithoutRunning(
 	gate: ApprovalGate,
 	pending: PendingRun,
 	approvals: readonly PendingApproval[],
-	stopReason: StopReason,
+	stopReason: RunOver,
 ): SafetyRunHandle {
 	const { runId } = pending;
 	for (const { approvalId, toolName, input, decision } of approvals) {
@@ -601,9 +610,18 @@ function endWithoutRunning(
 	const stream = new ReadableStream<UIMessageChunk>({
 		start(controller) {
 			controller.enqueue({ type: "start" });
-			// Closes the parts that still wait on the screen.
-			for (const { toolCallId } of approvals) {
-				controller.enqueue({ type: "tool-output-denied", toolCallId });
+			// Closes the parts that still wait on the screen. An approved one cannot be closed as denied:
+			// the client holds the learner's yes on it, and the SDK refuses a message that says both.
+			for (const { toolCallId, decision } of approvals) {
+				controller.enqueue(
+					decision === true
+						? {
+								type: "tool-output-error",
+								toolCallId,
+								errorText: `承認されましたが、${OVER_TEXTS[stopReason]}ため、この操作は実行しませんでした。`,
+							}
+						: { type: "tool-output-denied", toolCallId },
+				);
 			}
 			controller.enqueue({ type: "finish" });
 			controller.close();

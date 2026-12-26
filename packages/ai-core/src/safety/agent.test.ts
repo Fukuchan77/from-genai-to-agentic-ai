@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { propagation } from "@opentelemetry/api";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-node";
-import { type ModelMessage, readUIMessageStream, simulateReadableStream } from "ai";
+import {
+	type ModelMessage,
+	readUIMessageStream,
+	simulateReadableStream,
+	type UIMessage,
+	validateUIMessages,
+} from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -346,14 +352,18 @@ const deleteNotes = () => call("deleteFile", { path: notesPath() });
 const textOf = (chunks: readonly Chunk[]) =>
 	chunks.flatMap((chunk) => (chunk.type === "text-delta" ? [String(chunk.delta)] : [])).join("");
 
-async function assembled(chunks: readonly Chunk[]) {
+/** The parts a client holds after reading the chunks, on top of the ones it already had. */
+async function assembled(chunks: readonly Chunk[], before: UIMessage["parts"] = []) {
 	let message: { parts: readonly Record<string, unknown>[] } | undefined;
 	const stream = simulateReadableStream({
 		chunks: [...chunks],
 		initialDelayInMs: null,
 		chunkDelayInMs: null,
 	});
-	for await (const next of readUIMessageStream({ stream: stream as never })) {
+	for await (const next of readUIMessageStream({
+		message: { id: "m1", role: "assistant", parts: before },
+		stream: stream as never,
+	})) {
 		message = next as unknown as typeof message;
 	}
 	return message?.parts ?? [];
@@ -2160,7 +2170,10 @@ describe("resumeSafetyRun: what is left of the limits", () => {
 		const handle = accepted(request, pending, answering(pending, true));
 		await running;
 
-		clock.advanceBy(LIMITS.toolTimeoutMs);
+		clock.advanceBy(LIMITS.toolTimeoutMs - 1);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(modelCalls(request.model)).toBe(2);
+		clock.advanceBy(1);
 
 		expect(summaryOf(await handle.settled).stopReason).toBe("completed");
 		expect(modelCalls(request.model)).toBe(3);
@@ -2179,10 +2192,10 @@ describe("resumeSafetyRun: a limit with nothing left", () => {
 	}
 
 	it.each([
-		["step-limit", { maxSteps: 1 }],
-		["token-budget", { maxTotalTokens: 110 }],
-		["timeout", { maxDurationMs: 1_500 }],
-	])("ends the run with %s and runs nothing", async (stopReason, limit) => {
+		["step-limit", { maxSteps: 1 }, "ステップ数の上限"],
+		["token-budget", { maxTotalTokens: 110 }, "トークン数の上限"],
+		["timeout", { maxDurationMs: 1_500 }, "実行時間の上限"],
+	])("ends the run with %s and runs nothing", async (stopReason, limit, cause) => {
 		const { request, pending, limits } = await spentRun(limit);
 		clock.advanceBy(60_000);
 
@@ -2203,7 +2216,11 @@ describe("resumeSafetyRun: a limit with nothing left", () => {
 		});
 		expect(chunks).toEqual([
 			{ type: "start" },
-			{ type: "tool-output-denied", toolCallId: "call-1-0" },
+			{
+				type: "tool-output-error",
+				toolCallId: "call-1-0",
+				errorText: `承認されましたが、${cause}に達していたため、この操作は実行しませんでした。`,
+			},
 			{ type: "finish" },
 		]);
 		expect(handle.disabled).toEqual([]);
@@ -2261,33 +2278,50 @@ describe("resumeSafetyRun: a limit with nothing left", () => {
 			"sendHelpdeskReply:denied",
 			"createGithubIssue:expired",
 		]);
-		expect(chunks.filter((chunk) => chunk.type === "tool-output-denied")).toEqual([
+		expect(chunks.slice(1, -1)).toEqual([
 			{ type: "tool-output-denied", toolCallId: "call-1-0" },
-			{ type: "tool-output-denied", toolCallId: "call-1-1" },
+			expect.objectContaining({ type: "tool-output-error", toolCallId: "call-1-1" }),
 		]);
 		expect([sends, issues]).toEqual([[], []]);
 	});
 
-	it("shows the waiting call as not run", async () => {
+	it.each([
+		["an approved call as failed, with the cause", true, "output-error"],
+		["a denied call as denied", false, "output-denied"],
+	])("leaves the client with %s", async (_label, approved, state) => {
 		const { request, chunks, pending, limits } = await spentRun({ maxSteps: 1 });
 
-		const resumed = await resume(request, pending, answering(pending, true), { limits });
+		const resumed = await resume(request, pending, answering(pending, approved), { limits });
 
-		const parts = await assembled([...chunks, ...resumed.chunks]);
+		// The client writes the learner's answer on the part before it asks to resume.
+		const answered = (await assembled(chunks)).map((part) =>
+			"approval" in part && part.approval
+				? { ...part, state: "approval-responded", approval: { ...part.approval, approved } }
+				: part,
+		) as UIMessage["parts"];
+		const parts = await assembled(resumed.chunks, answered);
 		expect(parts.filter((part) => part.type === "tool-createGithubIssue")).toEqual([
-			expect.objectContaining({ state: "output-denied" }),
+			expect.objectContaining({ state, approval: expect.objectContaining({ approved }) }),
 		]);
+		await expect(
+			validateUIMessages({ messages: [{ id: "m1", role: "assistant", parts }] }),
+		).resolves.toHaveLength(1);
 	});
 
 	it("ends as aborted when the caller had already aborted", async () => {
 		const { request, pending, limits } = await spentRun({ maxSteps: 1 });
 
-		const { settled } = await resume(request, pending, answering(pending, true), {
+		const { chunks, settled } = await resume(request, pending, answering(pending, true), {
 			limits,
 			signal: AbortSignal.abort(),
 		});
 
 		expect(summaryOf(settled)).toMatchObject({ stopReason: "aborted", steps: 1 });
+		expect(chunks).toContainEqual({
+			type: "tool-output-error",
+			toolCallId: "call-1-0",
+			errorText: "承認されましたが、実行が中断されていたため、この操作は実行しませんでした。",
+		});
 		expect(audit.entries()).toEqual([
 			expect.objectContaining({ decision: "expired", reason: expect.stringContaining("aborted") }),
 		]);
