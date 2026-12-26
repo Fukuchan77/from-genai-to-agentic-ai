@@ -3,12 +3,22 @@ import { z } from "zod";
 import { DEFAULT_HELPDESK } from "../config";
 import { PlatformError } from "../errors";
 import { withSpan } from "../observability/span";
+import type { InjectionWarning } from "../safety/external-content";
+import type { InjectionKind } from "../safety/injection-patterns";
+import { sanitizeText } from "../safety/sanitize";
 import { generateValidated } from "../structured";
 import { type CredentialKind, detectCredentialShapes } from "./credentials";
 import type { Plan, PlanDiff, PlanTask } from "./plan-schema";
 import { type PlanningKnowledge, planTasks } from "./planner";
 import { decideNext, type NextDecision } from "./replanner";
-import { type HelpdeskKnowledge, type RunTaskParams, runTask, type TaskResult } from "./run";
+import {
+	createHelpdeskSafety,
+	type HelpdeskKnowledge,
+	type HelpdeskSafetyOptions,
+	type RunTaskParams,
+	runTask,
+	type TaskResult,
+} from "./run";
 import { nextRunnable } from "./scheduler";
 import type { StoppedReason, TicketStatus, TicketStore } from "./ticket-store";
 
@@ -38,6 +48,14 @@ export type HelpdeskEvent =
 			readonly decision?: { readonly decision: NextDecision; readonly reason: string };
 	  }
 	| {
+			/** A search result looked like it was trying to instruct the model. */
+			readonly type: "injection-warning";
+			readonly kind: InjectionWarning["kind"];
+			readonly source: string;
+			/** Kinds only: an excerpt would be the outside text itself. */
+			readonly kinds: readonly InjectionKind[];
+	  }
+	| {
 			readonly type: "result";
 			readonly ticketId: string;
 			readonly status: TicketStatus;
@@ -62,6 +80,8 @@ export interface RunHelpdeskParams {
 	readonly maxSteps?: number;
 	readonly maxPlanRegenerations?: number;
 	readonly observer?: RunTaskParams["observer"];
+	/** Records what the search results brought into the run. */
+	readonly externalContent?: HelpdeskSafetyOptions["externalContent"];
 	/** Awaited for every state change; keep it quick. */
 	readonly onEvent?: (event: HelpdeskEvent) => void | Promise<void>;
 }
@@ -100,6 +120,8 @@ const NO_EVIDENCE_REASON = "ナレッジに根拠が見つからなかったた�
 const CREDENTIAL_REASON =
 	"最終回答に認証情報が含まれていたため、回答を保存しませんでした。担当者の確認が必要です。";
 const UNSAFE_REASON_REPLACEMENT = "解決できませんでした。担当者の確認が必要です。";
+const EMPTY_ANSWER_REASON =
+	"最終回答に表示できる内容が残らなかったため、回答を保存しませんでした。担当者の確認が必要です。";
 
 const AnswerSchema = z.discriminatedUnion("outcome", [
 	z.strictObject({
@@ -136,15 +158,30 @@ function viewOf(
 	}));
 }
 
-/** Rejects a reason from the model that has a credential shape; the value is never kept. */
+/**
+ * Removes scripts, markup and executable links from a text the model wrote, then looks for
+ * credential shapes both before and after: removing markup can uncover a value it was splitting
+ * from its label, and can also drop the label of a value that stays.
+ */
+function checkModelText(raw: string): {
+	readonly text: string;
+	readonly credentialKinds: readonly CredentialKind[];
+} {
+	const text = sanitizeText(raw).value;
+	const found = [...detectCredentialShapes(raw), ...detectCredentialShapes(text)];
+	return { text, credentialKinds: [...new Set(found)] };
+}
+
+/** A reason from the model, sanitized; one with a credential shape or nothing left is replaced. */
 function safeReason(reason: string): string {
-	return detectCredentialShapes(reason).length > 0 ? UNSAFE_REASON_REPLACEMENT : reason;
+	const { text, credentialKinds } = checkModelText(reason);
+	return credentialKinds.length > 0 || text.trim() === "" ? UNSAFE_REASON_REPLACEMENT : text;
 }
 
 /**
  * Runs one help-desk inquiry: plan → run each task in dependency order → after each task decide
- * `continue` / `replan` / `finish` → write a final answer, check it for credential shapes, and
- * keep the ticket's state (plan). The control flow is plain code: planning, deciding
+ * `continue` / `replan` / `finish` → write a final answer, sanitize it and check it for credential
+ * shapes, and keep the ticket's state (plan). The control flow is plain code: planning, deciding
  * and the answer are structured-output calls, and `runTask` is the only agent loop (ADR-9).
  *
  * Steps are counted as: one for each task run and one for each plan or replan generation. When the
@@ -173,6 +210,23 @@ async function runStages(params: RunHelpdeskParams, maxSteps: number): Promise<H
 	const emit = async (event: HelpdeskEvent) => {
 		await params.onEvent?.(event);
 	};
+
+	// A warning arrives from inside a task's tool loop, which cannot wait for the listener, so each
+	// delivery is kept and awaited when the task ends.
+	const warnings: Promise<void>[] = [];
+	const safety = createHelpdeskSafety({
+		externalContent: params.externalContent,
+		onWarning: ({ kind, source, findings }) => {
+			const delivery = emit({
+				type: "injection-warning",
+				kind,
+				source,
+				kinds: [...new Set(findings.map((finding) => finding.kind))],
+			});
+			delivery.catch(() => undefined);
+			warnings.push(delivery);
+		},
+	});
 
 	// 1. The plan. The ticket is created once it is valid.
 	const planned = await withSpan("helpdesk.plan", {}, () =>
@@ -289,9 +343,13 @@ async function runStages(params: RunHelpdeskParams, maxSteps: number): Promise<H
 						limits: params.limits,
 						clock: params.clock,
 						observer: params.observer,
+						safety,
 						signal,
 					}),
-			);
+				// Also when the task throws, so no warning is left to land after the run's result.
+			).finally(() => Promise.allSettled(warnings));
+			// A listener that failed on a warning fails the run like one that fails on any other event.
+			await Promise.all(warnings);
 			steps += 1;
 			completed.add(task.id);
 			results.push(result);
@@ -365,19 +423,21 @@ async function runStages(params: RunHelpdeskParams, maxSteps: number): Promise<H
 
 		const first = await compose();
 		if (first.outcome === "unresolved") return await escalate(safeReason(first.reason));
-		let answer = first.answer;
-		let detected = detectCredentialShapes(answer);
-		const earlier = detected;
-		if (detected.length > 0) {
-			const second = await compose(detected);
+		let checked = checkModelText(first.answer);
+		const earlier = checked.credentialKinds;
+		if (earlier.length > 0) {
+			const second = await compose(earlier);
 			if (second.outcome === "unresolved")
 				return await escalate(safeReason(second.reason), earlier);
-			answer = second.answer;
-			detected = detectCredentialShapes(answer);
-			if (detected.length > 0) {
-				return await escalate(CREDENTIAL_REASON, [...new Set([...earlier, ...detected])]);
+			checked = checkModelText(second.answer);
+			if (checked.credentialKinds.length > 0) {
+				return await escalate(CREDENTIAL_REASON, [
+					...new Set([...earlier, ...checked.credentialKinds]),
+				]);
 			}
 		}
+		const answer = checked.text;
+		if (answer.trim() === "") return await escalate(EMPTY_ANSWER_REASON, earlier);
 
 		await store.setStatus(ticketId, { status: "resolved", answer, stepsUsed: steps });
 		await emit({

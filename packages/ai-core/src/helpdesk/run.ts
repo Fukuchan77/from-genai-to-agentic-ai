@@ -10,12 +10,15 @@ import {
 } from "../aci/tools/search-knowledge-base";
 import {
 	type AgentRunSummary,
+	createExternalContentLog,
 	createGuardedAgent,
+	type ExternalContentLog,
 	type LoopLimits,
 	type RunObserver,
 } from "../agents";
 import { defineSystemPrompt, type RenderedSystemPrompt } from "../context/system-prompt";
 import type { Clock } from "../ports/clock";
+import { createRunSafety, type InjectionWarning, type RunSafety } from "../safety/external-content";
 import type { PlanTask } from "./plan-schema";
 
 /** The longest summary of one task (plan "アプリケーション側の型"). */
@@ -40,6 +43,19 @@ export interface HelpdeskKnowledge {
 	readonly search: KnowledgeSearcher;
 }
 
+export interface HelpdeskSafetyOptions {
+	/** Where each intake of search results is recorded. */
+	readonly externalContent?: ExternalContentLog | undefined;
+	/** Told when a search result holds text that looks like an injection. */
+	readonly onWarning?: ((warning: InjectionWarning) => void) | undefined;
+}
+
+/** The external-content guard of one help-desk run. */
+export function createHelpdeskSafety(options: HelpdeskSafetyOptions = {}): RunSafety {
+	const log = options.externalContent ?? createExternalContentLog();
+	return createRunSafety({ log: log.forAgent("helpdesk-task"), onWarning: options.onWarning });
+}
+
 export interface RunTaskParams {
 	readonly task: PlanTask;
 	/** The inquiry, shown to the model as data next to the task. */
@@ -49,6 +65,11 @@ export interface RunTaskParams {
 	readonly limits: LoopLimits;
 	readonly clock: Clock;
 	readonly observer?: RunObserver | undefined;
+	/**
+	 * The guard the search results pass through; `runHelpdesk` gives every task of a run the same
+	 * one. A task without it gets its own, so its results are never handed to the model bare.
+	 */
+	readonly safety?: RunSafety | undefined;
 	readonly signal: AbortSignal;
 }
 
@@ -134,6 +155,7 @@ export async function runTask(params: RunTaskParams): Promise<RunTaskOutcome> {
 			clock: params.clock,
 			toolTimeoutMs: params.limits.toolTimeoutMs,
 			fatal: new FatalLatch(),
+			safety: params.safety ?? createHelpdeskSafety(),
 		},
 	);
 	const guarded = createGuardedAgent({
