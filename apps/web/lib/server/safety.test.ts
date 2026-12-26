@@ -7,6 +7,7 @@ import {
 	createJsonlAuditLog,
 	createMemoryAuditLog,
 	type PendingRun,
+	recordDecision,
 } from "@platform/ai-core/safety";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -14,6 +15,7 @@ import {
 	getApprovalGate,
 	getPendingRuns,
 	setApprovalGateForTesting,
+	type WaitingRun,
 } from "./safety";
 import { getSessionRegistry, resetSessionRegistriesForTesting } from "./sessions";
 
@@ -26,6 +28,7 @@ vi.mock("@platform/ai-core/safety", async (importOriginal) => {
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "..");
 const START = Date.parse("2026-10-18T00:00:00.000Z");
 const IDLE_MS = 5_000;
+const MODEL_ID = "mock:general-v1";
 
 type Gate = ApprovalGate;
 type BindRun = Parameters<Gate["bind"]>[0];
@@ -77,7 +80,7 @@ function park(pending: PendingRun, gate: Gate = getApprovalGate()): void {
 	for (const { approvalId, toolCallId, toolName, input } of pending.approvals) {
 		gate.ledger.issue({ runId: pending.runId, approvalId, toolCallId, toolName, input });
 	}
-	getPendingRuns().create(pending.runId, () => pending);
+	getPendingRuns().create(pending.runId, () => ({ pending, modelId: MODEL_ID }));
 }
 
 function consume(gate: Gate, pending: PendingRun, index = 0) {
@@ -180,7 +183,7 @@ describe("getPendingRuns", () => {
 
 		expect(getPendingRuns()).toBe(registry);
 		expect(
-			getSessionRegistry<PendingRun>("safety-pending", {
+			getSessionRegistry<WaitingRun>("safety-pending", {
 				clock: { now: () => START },
 				idleTimeoutMs: 1,
 			}),
@@ -193,7 +196,8 @@ describe("getPendingRuns", () => {
 
 		vi.setSystemTime(START + IDLE_MS);
 
-		expect(getPendingRuns().get("run-1")).toBe(pending);
+		// The approval request may not name a model, so the run has to remember the one it started on.
+		expect(getPendingRuns().get("run-1")).toEqual({ pending, modelId: MODEL_ID });
 		expect(await audited()).toEqual([]);
 	});
 
@@ -251,6 +255,48 @@ describe("getPendingRuns", () => {
 });
 
 describe("expirePendingRun", () => {
+	it("keeps the decisions the learner had already given when the run expires", async () => {
+		const pending = pendingRun("run-1", [{ path: "a.txt" }, { path: "b.txt" }, { path: "c.txt" }]);
+		park(pending);
+		const taken = getPendingRuns().take("run-1");
+		if (!taken) throw new Error("the run is not waiting");
+		const denied = recordDecision(taken.value.pending, "run-1-approval-1", false);
+		const decided = recordDecision(denied, "run-1-approval-2", true);
+		getPendingRuns().restore("run-1", {
+			value: { ...taken.value, pending: decided },
+			lastActive: taken.lastActive,
+		});
+
+		vi.setSystemTime(START + IDLE_MS + 1);
+		getPendingRuns();
+
+		const entries = await audited();
+		expect(entries.map(({ approvalId, decision }) => [approvalId, decision])).toEqual([
+			["run-1-approval-1", "denied"],
+			["run-1-approval-2", "expired"],
+			["run-1-approval-3", "expired"],
+		]);
+		expect(entries[0]).not.toHaveProperty("reason");
+		// An approved action that never ran must not read like one nobody answered.
+		expect(entries[1]?.reason).toBe(
+			"The learner approved this action, but the run ended first (idle), so it was not run.",
+		);
+		expect(entries[2]?.reason).toBe("idle");
+	});
+
+	it("records a run once, also when it is expired again after the registry did", async () => {
+		const pending = pendingRun("run-1");
+		park(pending);
+		const taken = getPendingRuns().take("run-1");
+		if (!taken) throw new Error("the run is not waiting");
+
+		vi.setSystemTime(START + IDLE_MS + 1);
+		expect(getPendingRuns().restore("run-1", taken)).toBe(false);
+		expirePendingRun(taken.value.pending, "aborted");
+
+		expect(await audited()).toMatchObject([{ decision: "expired", reason: "idle" }]);
+	});
+
 	it("expires a run that was cut off and records why", async () => {
 		const gate = getApprovalGate();
 		const pending = pendingRun("run-1");

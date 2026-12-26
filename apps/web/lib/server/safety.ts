@@ -45,20 +45,38 @@ export function setApprovalGateForTesting(gate: ApprovalGate | undefined): void 
 	else delete holder[APPROVAL_GATE_KEY];
 }
 
+/** A run waiting for approval, with what resuming it needs beside the run itself. */
+export interface WaitingRun {
+	readonly pending: PendingRun;
+	/** The catalog ID the run was started with: an approval request may not name a model. */
+	readonly modelId: string;
+}
+
+const approvedButEnded = (reason: "aborted" | "idle") =>
+	`The learner approved this action, but the run ended first (${reason}), so it was not run.`;
+
 /**
  * Ends the wait of a run that will not be resumed: none of its requests can be used any more, and
- * each is written to the audit log as `expired`. Never throws for a log that cannot be written.
- * `idle` is a run nobody answered in time; `aborted` is one the learner or the request cut off.
+ * each is written to the audit log. A refusal the learner had already given is recorded as `denied`;
+ * everything else is `expired`, with a reason that tells an approved action from an unanswered one.
+ * A run that has already expired is not recorded again. Never throws for a log that cannot be
+ * written. `idle` is a run nobody answered in time; `aborted` is one the learner or the request cut
+ * off.
  */
 export function expirePendingRun(pending: PendingRun, reason: "aborted" | "idle"): void {
 	const gate = getApprovalGate();
 	const { runId, approvals } = pending;
-	gate.ledger.expireRun(runId, reason);
-	for (const { approvalId, toolName, input } of approvals) {
+	if (gate.ledger.expireRun(runId, reason) === 0) return;
+	for (const { approvalId, toolName, input, decision } of approvals) {
+		const outcome =
+			decision === false
+				? ({ decision: "denied" } as const)
+				: ({ decision: "expired", reason: decision ? approvedButEnded(reason) : reason } as const);
 		try {
-			gate.record({ runId, approvalId, toolName, input, decision: "expired", reason });
+			gate.record({ runId, approvalId, toolName, input, ...outcome });
 		} catch {
-			// Nothing runs either way, and the gate remembers that its log is failing.
+			// Nothing runs either way. The entry is lost, and the gate offers no approval until its log
+			// takes an entry again.
 		}
 	}
 }
@@ -69,12 +87,12 @@ export function expirePendingRun(pending: PendingRun, reason: "aborted" | "idle"
  * unrecorded until someone asks for that very run. Take a run out with `take` before resuming it,
  * and put it back with `restore`, which keeps its deadline.
  */
-export function getPendingRuns(): SessionRegistry<PendingRun> {
+export function getPendingRuns(): SessionRegistry<WaitingRun> {
 	const { approval } = loadPlatformConfig(process.env);
-	const registry = getSessionRegistry<PendingRun>("safety-pending", {
+	const registry = getSessionRegistry<WaitingRun>("safety-pending", {
 		clock: systemClock,
 		idleTimeoutMs: approval.idleTimeoutMs,
-		onDispose: (_runId, pending) => expirePendingRun(pending, "idle"),
+		onDispose: (_runId, { pending }) => expirePendingRun(pending, "idle"),
 	});
 	registry.sweep();
 	return registry;
