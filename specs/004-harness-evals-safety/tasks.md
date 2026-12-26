@@ -57,6 +57,10 @@
 - 第 14 波のチェックポイントで学習者が決めた変更（2026-12-26）: 照合の不一致は、例外ではなく結果（`rejected` / `expired`）として返す（15.4。plan の C12 に追記）。
   15.4 の境界に `ai-core/safety/approval-ledger.ts` と `approval-ledger.test.ts` を加え、ツール呼び出しの ID が重なっても、実行を許した承認の ID を返信に記録する。
   ヘルプデスクの計画の文言のサニタイズと、文書の題名・タスクの要約の区切りを扱う 19.3 を足し、20.9 をその後に置いた。19.3 は 15.5 と同じ第 16 波で行う。
+- 第 16 波で学習者が承認した変更（2026-12-26）: 15.5 の境界に `ai-core/safety/pending-run.ts`、`pending-run.test.ts`、`plan.md` を加えた
+  （`PendingRun` がトークンの内訳と呼んだツール名を持たないと、区間の合算が正確にならないため。plan の C12 に追記）。
+  上限を使い切った run の再開では、承認した呼び出しを「拒否」ではなく、実行しなかった理由の付いたエラーの部品で閉じる（plan の C12）。
+  上限を使い切ると承認しても実行しないという 4.3 の例外を、spec の Q/A に書いた。
 - `zod` を依存に持つのは `packages/ai-core` だけ。`apps/web`、`packages/eval-suite`、`scripts/` が検証に使うスキーマは `ai-core` に置き、公開 API から使う。
 - 8.2 以降に書くテストは、`externalContent` を宣言したツールを含む集合を `buildToolSet` で組み立てるとき、20.13 より前でも `createRunSafety` を
   `runtime.safety` に渡す（20.13 で必須になる。渡さないテストを残すと、20.13 の境界の外のテストが落ちる）。
@@ -706,8 +710,8 @@ _Traces:_ REQ-004, REQ-005, C12
   _Traces:_ REQ-004, C7, C12
   _Done when:_ 台帳の不一致（不明な ID、消費済み、入力の要約値の不一致）は再開せずに `rejected` と理由を返して監査に記録し、`pending` を変えず、同じステップの他の承認も消費しない（その後の正しい応答で再開できる）。SDK の署名検証の失敗（保持したメッセージの署名を壊したテスト）は、ツールを実行せず run を停止理由 `error` で終え、監査に `rejected` を記録する。`expireRun` 後の判断は `expired` になり、監査に `expired` を記録し、ツールは実行されない。1 つの run の中でツール呼び出しの ID が重なっても、`approvalIdOf` は最後に消費した承認の ID を返す（先に拒否した承認の ID で返信を記録しない）
   _Prove:_ 不一致で再開しない → 照合の結果を無視して再開する; 不一致の監査（from 7.4） → `rejected` の記録を外す; `pending` を変えない → 不一致の判断を `pending` に記録する; 他の承認を消費しない → `consumeAll` の代わりに 1 件ずつ `consume` する; 署名の失敗で `error` → 署名の失敗を拒否として扱い run を続ける; 失効 → `expired` を一致として扱う; 失効の監査 → `expired` の記録を外す; 重なった ID → `approvalIdOf` が最初に見つけた承認の ID を返す
-- [ ] 15.5 再開時の残り予算、複数の承認、観測の合算、トレースの継続
-  _Boundary:_ `ai-core/safety/agent.ts`, `ai-core/safety/agent.test.ts`
+- [x] 15.5 再開時の残り予算、複数の承認、観測の合算、トレースの継続
+  _Boundary:_ `ai-core/safety/agent.ts`, `ai-core/safety/agent.test.ts`, `ai-core/safety/pending-run.ts`, `ai-core/safety/pending-run.test.ts`, `specs/004-harness-evals-safety/plan.md`（C12 とデータモデル）
   _Depends:_ 15.4
   _Requirements:_ 4.3, 5.3
   _Traces:_ REQ-004, REQ-005, C12
@@ -727,6 +731,7 @@ _Traces:_ REQ-004, REQ-005, C12
 - 15.2: 開始の区間だけの `used*` を返す。再開では `pending.used*` に加える。ストリームは読まれなくても最後まで進み、cancel で run を中断する。
 - 15.3: 承認は、エージェントを作る前に台帳でまとめて消費し、監査に書く。その後の設定エラーや中断では、承認は使用済みのまま何も実行されない。監査の `approved` は判断の記録で、実行の記録ではない。台帳が拒否した判断は `PlatformError`（`details.reason`）で投げる。この最後の点は 15.4 で戻り値に変えた。
 - 15.4: `resumeSafetyRun` は `resumed` / `rejected` / `expired` を返し、判断がそろわない呼び出しだけを投げる。未知の ID の監査は、ツール名が空文字列、入力が `null` になる。保持したメッセージの破損では、承認は消費済みのまま run が `error` で終わる（監査には `approved` の後に `rejected` が並ぶ）。
+- 15.5: `resumeSafetyRun` の `limits` には、使用済みを引いていない run 全体の上限を渡す。上限を使い切っていれば、`resumed` でもエージェントを作らずにすぐ `finished` になる（承認は消費し、監査は `expired`）。`settled` の要約は全区間の合算で、承認した呼び出しは、それを呼んだ区間の `toolsCalled` に入っている。
 
 ---
 
@@ -996,7 +1001,7 @@ _Traces:_ REQ-004, C8, C9, C19
   _Traces:_ REQ-004, C8, C9, C19
   _Done when:_ タスク実行エージェントの外部コンテンツを返すツールが `RunSafety` を持つ runtime の `buildToolSet` を通って区切られ、警告が `HelpdeskEvent` の `injection-warning` としてヘルプデスクのイベントに流れ、最終回答が `sanitizeText` を通ってから記録・送出される（`<script>` を含む回答の fixture で除去を確認）。既存のテストは緑のまま
   _Prove:_ 配線 → タスク実行エージェントの runtime に `safety` を渡さない（区切りのない結果がモデルに届く）; 警告のイベント → `injection-warning` を流さない; 最終回答のサニタイズ → `sanitizeText` を外す
-- [ ] 19.3 (P) ヘルプデスクの計画のサニタイズと、題名・要約の区切り
+- [x] 19.3 (P) ヘルプデスクの計画のサニタイズと、題名・要約の区切り
   _Boundary:_ `ai-core/helpdesk/helpdesk.ts`, `ai-core/helpdesk/helpdesk.test.ts`, `ai-core/helpdesk/planner.ts`, `ai-core/helpdesk/planner.test.ts`, `ai-core/helpdesk/replanner.ts`, `ai-core/helpdesk/replanner.test.ts`
   _Depends:_ 19.2
   _Requirements:_ 4.7, 4.10, 4.11
@@ -1008,6 +1013,7 @@ _Traces:_ REQ-004, C8, C9, C19
 
 - 19.1: `ingest` の出所はツール名なので、要旨の記録は論文ごとではなく呼び出しごとになる。手書きの記録は外した（二重になるため）。新しいイベントの種類は Web の `AgentInspector.tsx` のラベル表にも要る。
 - 19.2: サニタイズで空になった最終回答は、送らずにエスカレーションにする。計画の文言（タスクの説明と ID）はサニタイズしていない。`injection-warning` は、20.9 が写すまで Web のストリームでは黙って落ちる。
+- 19.3: 題名の警告は、チケットを作る前、最初の `plan` イベントより先に出ることがある。出所は `knowledge-base-titles` と `helpdesk-task:<id>`。プロンプトに入れる文は、同じ内容なら 1 回だけ取り込む。計画の段階でリスナーか記録が失敗すると、チケットを作らずに例外になる。
 
 ---
 
