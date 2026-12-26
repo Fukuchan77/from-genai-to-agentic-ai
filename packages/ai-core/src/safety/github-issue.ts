@@ -13,9 +13,11 @@ import {
 	type ToolRisk,
 } from "../aci";
 import { runIrreversible } from "../aci/define-tool";
+import { createExternalContentLog } from "../agents/observer";
 import type { McpRegistry } from "../mcp/connect";
 import { GITHUB_ISSUE_WRITE_TOOL, GITHUB_SERVER_ID } from "../mcp/github";
 import type { Clock } from "../ports/clock";
+import { createRunSafety } from "./external-content";
 
 /** The name the model sees. The server's own tool name (`issue_write`) also updates issues. */
 export const GITHUB_ISSUE_TOOL_NAME = "createGithubIssue";
@@ -131,6 +133,10 @@ function withoutTimeLimit(clock: Clock): Clock {
  * which `buildToolSet` has already put behind the run's approval gate, so the handle it gets just
  * carries the approval the outer call ran under. The outer call's abort signal is not handed on,
  * for the reason given on `withoutTimeLimit`.
+ *
+ * The set needs a run safety because the inner tool returns outside content, but this one records
+ * nothing: only `execute` is called here, and the outer tool declares the same kind of content, so
+ * the run's own safety delimits the result and marks the run.
  */
 async function callRegistryTool(
 	inner: AnyAciTool,
@@ -146,6 +152,7 @@ async function callRegistryTool(
 			toolTimeoutMs: UNUSED_TIMEOUT_MS,
 			fatal: latch,
 			gate: { approvalIdOf: () => context.approvalId },
+			safety: createRunSafety({ log: createExternalContentLog() }),
 		},
 	);
 	const converted = tools[inner.name];

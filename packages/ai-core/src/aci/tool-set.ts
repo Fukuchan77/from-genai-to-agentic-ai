@@ -60,6 +60,9 @@ export function asRiskAware(tools: GuardedToolSet): RiskAwareToolSet {
  * A `write` or `destructive` tool is accepted only with an approval gate on the runtime. In
  * read-only mode such a tool never reaches the model, so it needs no gate and is only listed as
  * disabled.
+ *
+ * A tool that declares `externalContent` is accepted only with a run safety, even when it is then
+ * left out as disabled: a caller that forgot the safety must fail whatever the configuration is.
  */
 function assertRegistrable(tools: readonly AnyAciTool[], runtime: ToolRuntime): void {
 	const names = new Set<string>();
@@ -81,6 +84,11 @@ function assertRegistrable(tools: readonly AnyAciTool[], runtime: ToolRuntime): 
 		) {
 			throw new ConfigError(
 				`ツール「${aciTool.name}」のリスク区分は ${aciTool.risk} です。write / destructive のツールは runtime.gate（承認ゲート）があるときだけ登録できます。`,
+			);
+		}
+		if (aciTool.externalContent !== undefined && runtime.safety === undefined) {
+			throw new ConfigError(
+				`ツール「${aciTool.name}」は外部コンテンツ（${aciTool.externalContent}）を返します。runtime.safety（createRunSafety）がなければ登録できません。`,
 			);
 		}
 		if (names.has(aciTool.name)) {
@@ -240,7 +248,7 @@ type SettledModelOutput =
  */
 function withModelOutput(converted: Tool, aciTool: AnyAciTool, runtime: ToolRuntime): Tool {
 	const { safety } = runtime;
-	const external = safety === undefined ? undefined : aciTool.externalContent;
+	const external = aciTool.externalContent;
 	// A fragment `readToolOutput` returns is already bounded and delimited by the tool itself;
 	// disclosing it again would answer a pointer with another pointer.
 	const disclosure: DisclosureConfig | undefined =

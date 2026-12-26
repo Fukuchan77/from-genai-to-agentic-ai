@@ -13,6 +13,7 @@ import { describeTool } from "../testing/tool-description";
 import { defineAciTool } from "./define-tool";
 import { FatalLatch, FatalToolError } from "./fatal";
 import { asRiskAware, buildToolSet, gateHandleOf, toolAvailabilityFromConfig } from "./tool-set";
+import { createCalculatorTool } from "./tools/calculator";
 import type {
 	AciTool,
 	AciToolContext,
@@ -743,7 +744,6 @@ describe("buildToolSet: what the model receives from a tool", () => {
 		tools: AnyAciTool[],
 		options: {
 			maxTokens?: number;
-			withSafety?: boolean;
 			store?: ReturnType<typeof createToolOutputStore>;
 		} = {},
 	) {
@@ -752,7 +752,7 @@ describe("buildToolSet: what the model receives from a tool", () => {
 		const runtime: ToolRuntime = {
 			clock: createFakeClock(),
 			toolTimeoutMs: 1_000,
-			...(options.withSafety === false ? {} : { safety: watched.safety }),
+			safety: watched.safety,
 			...(options.maxTokens === undefined
 				? {}
 				: { disclosure: { maxTokens: options.maxTokens, store } }),
@@ -763,11 +763,6 @@ describe("buildToolSet: what the model receives from a tool", () => {
 	it("leaves a tool alone when it declares no external content and there is no disclosure", () => {
 		const { built } = build([contentTool("plain", "x", "none")]);
 		expect(built.tools.plain?.toModelOutput).toBeUndefined();
-	});
-
-	it("leaves an external-content tool alone when the runtime has no safety and no disclosure", () => {
-		const { built } = build([contentTool("page", "x")], { withSafety: false });
-		expect(built.tools.page?.toModelOutput).toBeUndefined();
 	});
 
 	it("wraps an external tool's output in a block that names its kind and origin, and taints the run", async () => {
@@ -1037,17 +1032,19 @@ describe("buildToolSet: what the model receives from a tool", () => {
 
 	it("rejects a disclosure budget that is not a positive integer", () => {
 		for (const maxTokens of [0, -1, 1.5, Number.NaN]) {
-			expect(() =>
+			const build = () =>
 				buildToolSet(
 					[contentTool("page", "x")],
 					{},
 					{
 						clock: createFakeClock(),
 						toolTimeoutMs: 1_000,
+						safety: watchedSafety().safety,
 						disclosure: { maxTokens, store: createToolOutputStore() },
 					},
-				),
-			).toThrow(ConfigError);
+				);
+			expect(build).toThrow(ConfigError);
+			expect(build).toThrow(/maxTokens/u);
 		}
 	});
 
@@ -1082,6 +1079,84 @@ describe("buildToolSet: what the model receives from a tool", () => {
 				},
 			),
 		).not.toThrow();
+	});
+});
+
+describe("buildToolSet: the guard for external content", () => {
+	function unguardedRuntime(overrides: Partial<ToolRuntime> = {}): ToolRuntime {
+		return { clock: createFakeClock(), toolTimeoutMs: 1_000, ...overrides };
+	}
+
+	function expectRefusal(build: () => unknown, toolName: string) {
+		expect(build).toThrow(ConfigError);
+		expect(build).toThrow(/runtime\.safety/u);
+		expect(build).toThrow(toolName);
+	}
+
+	it.each<ExternalContentKind>([
+		"web-page",
+		"file-content",
+		"rag-result",
+		"tool-result",
+		"mcp-response",
+		"arxiv-abstract",
+	])("refuses a tool that returns %s when the runtime has no safety", (kind) => {
+		expectRefusal(
+			() => buildToolSet([contentTool("page", "x", kind)], {}, unguardedRuntime()),
+			"page",
+		);
+	});
+
+	it("refuses the set when only one of its tools returns external content", () => {
+		const tools = [createCalculatorTool(), contentTool("page", "x")];
+		expectRefusal(() => buildToolSet(tools, {}, unguardedRuntime()), "page");
+	});
+
+	it("refuses it with disclosure configured, which does not delimit or taint", () => {
+		const runtime = unguardedRuntime({
+			disclosure: { maxTokens: 100, store: createToolOutputStore() },
+		});
+		expectRefusal(() => buildToolSet([contentTool("page", "x")], {}, runtime), "page");
+	});
+
+	// Whether a key or the mode leaves the tool out must not decide whether the omission is found.
+	it("refuses it even when the tool is left out because its feature is unavailable", () => {
+		const gated = defineAciTool({
+			name: "remotePage",
+			description: describeTool("Reads a remote page."),
+			inputSchema,
+			risk: "read-only",
+			requiredFeature: "web-search",
+			externalContent: "web-page",
+			execute: () => "page",
+		});
+		expectRefusal(() => buildToolSet([gated], {}, unguardedRuntime()), "remotePage");
+	});
+
+	it("refuses it even when read-only mode would leave the tool out", () => {
+		const sender = defineAciTool({
+			name: "postNote",
+			description: describeTool("Posts a note and returns the server's reply."),
+			inputSchema,
+			risk: "write",
+			externalContent: "tool-result",
+			execute: () => "posted",
+		});
+		const runtime = unguardedRuntime({ mode: "read-only" });
+		expectRefusal(() => buildToolSet([sender], {}, runtime), "postNote");
+	});
+
+	it("builds it once the runtime has a safety", () => {
+		const { safety } = watchedSafety();
+		const { tools } = buildToolSet([contentTool("page", "x")], {}, unguardedRuntime({ safety }));
+		expect(Object.keys(tools)).toEqual(["page"]);
+	});
+
+	it("asks for no safety when no tool declares external content", () => {
+		const tools = [createCalculatorTool()];
+		const built = buildToolSet(tools, {}, unguardedRuntime());
+		expect(Object.keys(built.tools)).toEqual(["calculator"]);
+		expect(() => buildToolSet([], {}, unguardedRuntime())).not.toThrow();
 	});
 });
 

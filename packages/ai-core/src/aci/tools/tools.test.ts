@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { createExternalContentLog } from "../../agents/observer";
 import { ConfigError } from "../../config/load";
 import { PlatformError } from "../../errors";
 import {
@@ -9,6 +10,7 @@ import {
 } from "../../mock/fixtures";
 import { createFakeClock } from "../../ports/clock";
 import type { FetchInit, HttpFetcher } from "../../ports/http";
+import { createRunSafety } from "../../safety/external-content";
 import { buildToolSet } from "../tool-set";
 import type { AciTool, ToolOutcome, ToolRuntime } from "../types";
 import {
@@ -287,7 +289,11 @@ describe("createWeatherTool", () => {
 describe("createWebSearchTool", () => {
 	it("is registered only when web search is available", () => {
 		const webSearch = createWebSearchTool(createFixtureWebSearch(fixtures.webSearch));
-		const runtime = { clock: createFakeClock(), toolTimeoutMs: 1_000 };
+		const runtime = {
+			clock: createFakeClock(),
+			toolTimeoutMs: 1_000,
+			safety: createRunSafety({ log: createExternalContentLog() }),
+		};
 		expect(webSearch).toMatchObject({
 			name: WEB_SEARCH_TOOL_NAME,
 			risk: "read-only",

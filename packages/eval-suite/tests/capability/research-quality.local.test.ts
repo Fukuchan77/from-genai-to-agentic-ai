@@ -15,7 +15,7 @@
 
 import { buildToolSet } from "@platform/ai-core/aci";
 import type { AgentRunSummary } from "@platform/ai-core/agents";
-import { createGuardedAgent } from "@platform/ai-core/agents";
+import { createExternalContentLog, createGuardedAgent } from "@platform/ai-core/agents";
 import { loadPlatformConfig } from "@platform/ai-core/config";
 import { defineSystemPrompt } from "@platform/ai-core/context";
 import { createArxivFixtureFetcher } from "@platform/ai-core/mock";
@@ -32,6 +32,7 @@ import {
 	runResearch,
 	SUBAGENT_KINDS,
 } from "@platform/ai-core/research";
+import { createRunSafety } from "@platform/ai-core/safety";
 import { createFakeClock, describeLocal } from "@platform/ai-core/testing";
 import { expect } from "vitest";
 
@@ -180,7 +181,11 @@ async function runSingle(
 	const { tools } = buildToolSet(
 		[research.searchArxiv, research.getPaperAbstract],
 		{},
-		{ clock: systemClock, toolTimeoutMs: SINGLE_AGENT_TOOL_TIMEOUT_MS },
+		{
+			clock: systemClock,
+			toolTimeoutMs: SINGLE_AGENT_TOOL_TIMEOUT_MS,
+			safety: createRunSafety({ log: createExternalContentLog() }),
+		},
 	);
 	const guarded = createGuardedAgent({
 		model,
