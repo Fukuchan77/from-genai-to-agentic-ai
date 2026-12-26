@@ -24,7 +24,7 @@ export interface SanitizeResult<T> {
 
 /**
  * One removal rule. `apply` returns the text with every match removed (or, for a sign that only
- * looks like the start of a tag, turned into a character reference) and calls `report` once per
+ * looks like the start of a tag, followed by an added space) and calls `report` once per
  * change. A rule must run in time linear in the text length, because the text is model output.
  */
 export interface SanitizeRule {
@@ -158,7 +158,13 @@ const VALID_TAG_NAME = /^[A-Za-z][A-Za-z0-9:._-]*$/;
 const ATTRIBUTE_WITH_VALUE = /(?<=[\t\n\f\r /"'`])[A-Za-z_:@#][A-Za-z0-9_.:-]*[\t\n\f\r ]*=(?!=)/g;
 /** What a tag holds when its attributes have no values: ASCII names, whitespace and slashes. */
 const BARE_ATTRIBUTE_CHAR = /[\t\n\f\r /A-Za-z0-9_.:-]/;
-const LESS_THAN_REFERENCE = "&lt;";
+/** Prose and code after a blank line are not read as part of a tag with attributes before it. */
+const BLANK_LINE = /\r?\n[\t\f\r ]*\n/g;
+/**
+ * A `<` that starts no tag: HTML and Markdown read `<` before a space as text. The views show text as
+ * it is, so a character reference would reach the learner as `&lt;`, and code would not run.
+ */
+const PLAIN_LESS_THAN = "< ";
 
 /**
  * Where the attributes that `pattern` finds start and end, found in one pass and read through a
@@ -335,9 +341,10 @@ function removeScriptElements(text: string, report: (kind: RemovedKind) => void)
  *   after the name, and not an element that changes how the rest of the text is parsed;
  * - a known element name is also how a comparison reads (`n<p`, `a<b and more`). Unless the
  *   element changes how the rest is parsed, its tag goes only when it has an attribute with a
- *   value, or is closed by a `>` with nothing but bare attribute names before it (for a closing
- *   tag, closed at all). Otherwise only the `<` is turned into `&lt;`: the text after it stays,
- *   and without a `<` there is no tag left, whatever follows;
+ *   value before the next blank line, or is closed by a `>` with nothing but bare attribute names
+ *   before it (for a closing tag, closed at all). With an attribute it goes up to that blank line
+ *   at most, so later paragraphs stay. Otherwise only a space is added after the `<`: the text
+ *   stays, and without a `<` there is no tag left, whatever follows;
  * - a tag of any other name goes only when it carries an event-handler attribute, wherever in the
  *   tag it sits, also behind a quoted value that holds a `>`; with whitespace before `=` the name
  *   must also look like an element name.
@@ -354,6 +361,7 @@ function removeHtmlTags(text: string, report: (kind: RemovedKind) => void): stri
 	let spacedHandlers: AttributeIndex | undefined;
 	let attributes: AttributeIndex | undefined;
 	const bare = new BareAttributeScan(text);
+	let blankLine = -1;
 	let tagEnds: Int32Array | undefined;
 	let open = text.indexOf("<");
 	while (open !== -1) {
@@ -378,13 +386,21 @@ function removeHtmlTags(text: string, report: (kind: RemovedKind) => void): stri
 		if (gt !== -1 && gt <= open) gt = text.indexOf(">", open + 1);
 		let close = gt;
 		let remove = certain;
+		let limitEnd = text.length;
 		if (certain && KNOWN_ELEMENTS.has(name) && !ALWAYS_REMOVED_ELEMENTS.has(name)) {
 			attributes ??= new AttributeIndex(ATTRIBUTE_WITH_VALUE, text);
-			const isTag =
-				attributes.within(open, close === -1 ? text.length : close) ||
-				(close !== -1 && (closing || bare.covers(nameEnd, close)));
+			if (blankLine <= open) {
+				BLANK_LINE.lastIndex = open;
+				blankLine = BLANK_LINE.exec(text)?.index ?? text.length;
+			}
+			const hasAttribute = attributes.within(
+				open,
+				close === -1 ? blankLine : Math.min(close, blankLine),
+			);
+			if (hasAttribute) limitEnd = blankLine;
+			const isTag = hasAttribute || (close !== -1 && (closing || bare.covers(nameEnd, close)));
 			if (!isTag) {
-				cuts.push([open, open + 1, LESS_THAN_REFERENCE]);
+				cuts.push([open, open + 1, PLAIN_LESS_THAN]);
 				report(kind);
 				open = text.indexOf("<", open + 1);
 				continue;
@@ -409,10 +425,10 @@ function removeHtmlTags(text: string, report: (kind: RemovedKind) => void): stri
 			if (remove && gt !== -1 && SAFE_AUTOLINK.test(text.slice(open, gt + 1))) remove = false;
 		}
 		if (remove) {
-			const end = close === -1 ? text.length : close + 1;
+			const end = Math.min(close === -1 ? text.length : close + 1, limitEnd);
 			cuts.push([open, end]);
 			report(kind);
-			if (close === -1) break; // never closed: a browser drops it, but later text could close it
+			if (end === text.length) break; // never closed: a browser drops it, but later text could close it
 			open = text.indexOf("<", end);
 		} else {
 			open = text.indexOf("<", open + 1);
@@ -804,7 +820,7 @@ function orderedKinds(found: ReadonlySet<RemovedKind>): readonly RemovedKind[] {
 /**
  * Removes scripts, HTML tags and executable links (`javascript:`, `data:`, `vbscript:`) from model
  * text. Ordinary Markdown links (`https:`, relative, anchors, `mailto:`) stay, and a `<` that only
- * looks like the start of a tag (`n<p`) becomes `&lt;`. The result is a
+ * looks like the start of a tag gets a space after it (`n<p` becomes `n< p`). The result is a
  * fixed point: sanitizing it again changes nothing and removes nothing.
  */
 export function sanitizeText(text: string): SanitizeResult<string> {
@@ -1047,7 +1063,7 @@ function replaceHalfPair(text: string): string {
 }
 
 const NEUTRAL_ENTITY: Readonly<Record<string, string>> = {
-	"<": LESS_THAN_REFERENCE,
+	"<": PLAIN_LESS_THAN,
 	"[": "&#91;",
 	"]": "&#93;",
 };
@@ -1055,14 +1071,14 @@ const NEUTRAL_ENTITY: Readonly<Record<string, string>> = {
 /**
  * What to send when an unfinished construct has outgrown `STREAM_LIMIT`. Holding more would let a
  * long prefix grow without bound, and sending it as it is would let the rest finish a tag or link
- * that the text sent already contains. Every character a construct needs to start is turned into
- * its character reference: `<` for tags and autolinks, `[` for definitions, and `]` for links
- * (including a `](` cut in two). Markdown renders the references as the characters, and nothing in
- * the text sent can start a construct with the text that follows. The cost is that a very long
- * stretch of code after an unclosed `<` or `[` shows these references.
+ * that the text sent already contains. Every character a construct needs to start is made plain: a
+ * space goes after `<` (tags and autolinks), and `[` (definitions) and `]` (links, including a `](`
+ * cut in two) become character references. Nothing in the text sent can then start a construct with
+ * the text that follows. The cost is that a very long stretch of code after an unclosed `<` or `[`
+ * shows these references.
  */
 function neutralize(text: string): string {
-	return text.replace(/[<[\]]/g, (char) => NEUTRAL_ENTITY[char] as string);
+	return text.replace(/<(?! )|[[\]]/g, (char) => NEUTRAL_ENTITY[char] as string);
 }
 
 const TAG_RULES = SANITIZE_RULES.filter(
@@ -1290,7 +1306,7 @@ class UIStreamSanitizer<CHUNK extends UIMessageChunk> {
  * for its destination) is held back to the next time, so the text sent never contains a construct
  * the whole text would have lost. A construct unfinished past 512 characters, or unfinished when
  * a step or the message ends (`finish-step`, `reset-step`, `finish`, `abort`), is sent with its
- * markup characters turned into character references (see `neutralize`): memory stays bounded, and
+ * markup characters made plain (see `neutralize`): memory stays bounded, and
  * a later delta of the same part cannot finish what was sent. At most 64 parts are buffered at
  * once; opening another lets the oldest go the same way.
  *

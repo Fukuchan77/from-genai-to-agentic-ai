@@ -1403,7 +1403,7 @@ describe("text sent to the browser is sanitized", () => {
 	it("cleans what cutting a long statement to the limit leaves open", () => {
 		const { parts, writer } = collector();
 		// A capitalized name is kept while `<` follows it. Once the cut takes that away, it could be the
-		// start of a tag, so its `<` is sent as a character reference and the name stays readable.
+		// start of a tag, so a space goes after its `<` and the name stays readable.
 		const text = `${"あ".repeat(MAX_COUNCIL_TEXT_CHARACTERS - 4)}<Map<K, V>>`;
 
 		createCouncilStreamer(writer)({
@@ -1415,7 +1415,7 @@ describe("text sent to the browser is sanitized", () => {
 		});
 
 		expect(parts[0]?.data).toMatchObject({
-			text: `${"あ".repeat(MAX_COUNCIL_TEXT_CHARACTERS - 4)}&lt;Map`,
+			text: `${"あ".repeat(MAX_COUNCIL_TEXT_CHARACTERS - 4)}< Map`,
 		});
 	});
 

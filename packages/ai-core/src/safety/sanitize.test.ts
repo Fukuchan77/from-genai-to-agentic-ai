@@ -68,8 +68,9 @@ describe("inspectText", () => {
 
 	it("lets a single application of the tag rule clear a run of unclosed tags", () => {
 		const tagRule = SANITIZE_RULES.find((rule) => rule.id === "html-tag");
-		expect(tagRule?.apply("x<a<a<a", () => {})).toBe("x&lt;a&lt;a&lt;a");
+		expect(tagRule?.apply("x<a<a<a", () => {})).toBe("x< a< a< a");
 		expect(tagRule?.apply("x<a x=1<a x=1", () => {})).toBe("x");
+		expect(tagRule?.apply("x<a x=1\n\ny<a x=1\n\nz<a x=1", () => {})).toBe("x\n\ny\n\nz");
 	});
 });
 
@@ -334,21 +335,21 @@ describe("sanitizeText: HTML", () => {
 });
 
 describe("sanitizeText: a less-than sign before a known element name", () => {
-	it("keeps the text after it and only turns the sign into a character reference", () => {
+	it("keeps the text after it and only adds a space after the sign", () => {
 		const cases: [input: string, output: string][] = [
-			["n<p のとき、続き。", "n&lt;p のとき、続き。"],
-			["a<b かつ c", "a&lt;b かつ c"],
-			["a<b かつ c>d", "a&lt;b かつ c>d"],
-			["i<s かつ j<u のとき>終わり", "i&lt;s かつ j&lt;u のとき>終わり"],
-			["x<a\n次の行\nも残る", "x&lt;a\n次の行\nも残る"],
-			["a<B かつ c", "a&lt;B かつ c"],
-			["if (a<b && c == 1) { return d; }", "if (a&lt;b && c == 1) { return d; }"],
-			["a<b かつ c >= d", "a&lt;b かつ c >= d"],
-			['a<q "引用" の後', 'a&lt;q "引用" の後'],
-			["a </p のとき、続き。", "a &lt;/p のとき、続き。"],
+			["n<p のとき、続き。", "n< p のとき、続き。"],
+			["a<b かつ c", "a< b かつ c"],
+			["a<b かつ c>d", "a< b かつ c>d"],
+			["i<s かつ j<u のとき>終わり", "i< s かつ j< u のとき>終わり"],
+			["x<a\n次の行\nも残る", "x< a\n次の行\nも残る"],
+			["a<B かつ c", "a< B かつ c"],
+			["if (a<b && c == 1) { return d; }", "if (a< b && c == 1) { return d; }"],
+			["a<b かつ c >= d", "a< b かつ c >= d"],
+			['a<q "引用" の後', 'a< q "引用" の後'],
+			["a </p のとき、続き。", "a < /p のとき、続き。"],
 			["a </b かつ c>d", "a </b かつ c>d".replace("</b かつ c>", "")],
-			["before <img", "before &lt;img"],
-			["a<b", "a&lt;b"],
+			["before <img", "before < img"],
+			["a<b", "a< b"],
 		];
 		for (const [input, output] of cases) {
 			expect(value(input), JSON.stringify(input)).toBe(output);
@@ -357,12 +358,47 @@ describe("sanitizeText: a less-than sign before a known element name", () => {
 		expect(inspectText("a<b かつ c>d")).toEqual(["html-tag"]);
 	});
 
+	it("does not read an assignment in a later paragraph as an attribute of the tag", () => {
+		const later = [
+			"\n\n正則化は alpha = 0.1 とした。\n\n結論は三つある。",
+			"\r\n\r\n正則化は alpha = 0.1 とした。",
+			"\n \t\n```\nx = 1\n```\n続き。",
+			"\n\n正則化は alpha = 0.1 で、a > b とした。続き。",
+		];
+		for (const rest of later) {
+			expect(value(`n<p の場合。${rest}`), JSON.stringify(rest)).toBe(`n< p の場合。${rest}`);
+			// No live tag is left, wherever the blank line stands.
+			expect(sanitizeText(value(`x <img ${rest} onerror=alert(1)>`)).removed).toEqual([]);
+			expect(value(`x <img ${rest} onerror=alert(1)>`)).not.toContain("<img");
+		}
+		expect(value("n<p\nalpha = 0.1")).toBe("n");
+	});
+
+	it("removes a tag with attributes only up to the next blank line", () => {
+		const rest = "\n\n結論は三つある。\n\n以上。";
+		const cases: [input: string, output: string][] = [
+			[`n<p の場合は alpha = 0.1 を使う。${rest}`, `n${rest}`],
+			[`if (a<b && c) {\n  x = 1;\n}${rest}`, `if (a${rest}`],
+			[`n<p の場合は alpha = 0.1 を使う。\n\na > b である。`, "n\n\na > b である。"],
+			[`n<p alpha = 0.1\r\n\r\n続き。`, "n\r\n\r\n続き。"],
+			// What follows the blank line is still checked for tags of its own.
+			[`n<p x=1\n\n<img src=x onerror=alert(1)>後<b y=2`, "n\n\n後"],
+			[`<img src=x\n\nonerror=alert(1)>後`, "\n\nonerror=alert(1)>後"],
+		];
+		for (const [input, output] of cases) {
+			expect(value(input), JSON.stringify(input)).toBe(output);
+			expect(sanitizeText(output).removed, JSON.stringify(output)).toEqual([]);
+		}
+		// Elements that change how the rest is parsed still take it all.
+		expect(value("x<iframe src=y\n\n後")).toBe("x");
+	});
+
 	it("handles nested and repeated less-than signs", () => {
-		expect(value("a<<b かつ c")).toBe("a<&lt;b かつ c");
-		expect(value("a<<<<p のとき")).toBe("a<<<&lt;p のとき");
-		expect(value("a<b<i<u かつ")).toBe("a&lt;b&lt;i&lt;u かつ");
-		expect(value("<<b>p のとき")).toBe("&lt;p のとき");
-		expect(value("a<b かつ <i>斜体</i> の後")).toBe("a&lt;b かつ 斜体 の後");
+		expect(value("a<<b かつ c")).toBe("a<< b かつ c");
+		expect(value("a<<<<p のとき")).toBe("a<<<< p のとき");
+		expect(value("a<b<i<u かつ")).toBe("a< b< i< u かつ");
+		expect(value("<<b>p のとき")).toBe("< p のとき");
+		expect(value("a<b かつ <i>斜体</i> の後")).toBe("a< b かつ 斜体 の後");
 	});
 
 	it("keeps the text in every string of a structured value", () => {
@@ -370,7 +406,7 @@ describe("sanitizeText: a less-than sign before a known element name", () => {
 		expect(
 			sanitizeStructured(schema, { note: "n<p のとき、続き。", list: ["a<b かつ c>d"] }),
 		).toEqual({
-			value: { note: "n&lt;p のとき、続き。", list: ["a&lt;b かつ c>d"] },
+			value: { note: "n< p のとき、続き。", list: ["a< b かつ c>d"] },
 			removed: ["html-tag"],
 		});
 	});
@@ -440,9 +476,9 @@ describe("sanitizeText: a less-than sign before a known element name", () => {
 	});
 
 	it("still cleans what follows the neutralized sign", () => {
-		expect(value("a<b かつ [x](javascript:alert(1))")).toBe("a&lt;b かつ x");
-		expect(value("a<b かつ <script>alert(1)</script>後")).toBe("a&lt;b かつ 後");
-		expect(value("a<b かつ\n[r]: javascript:alert(1)")).toBe("a&lt;b かつ\n");
+		expect(value("a<b かつ [x](javascript:alert(1))")).toBe("a< b かつ x");
+		expect(value("a<b かつ <script>alert(1)</script>後")).toBe("a< b かつ 後");
+		expect(value("a<b かつ\n[r]: javascript:alert(1)")).toBe("a< b かつ\n");
 		expect(value("a<b かつ <foo onclick=alert(1)")).toBe("a");
 		expect(value("a<p かつ <x-w onfocus=1>後")).toBe("a後");
 	});
@@ -832,7 +868,7 @@ describe("sanitizeText: hostile input sizes", () => {
 
 	it("handles a long run of unterminated known tags in one pass", () => {
 		expect(sanitizeText("<a ".repeat(SIZE / 3))).toEqual({
-			value: "&lt;a ".repeat(Math.floor(SIZE / 3)),
+			value: "< a ".repeat(Math.floor(SIZE / 3)),
 			removed: ["html-tag"],
 		});
 		expect(sanitizeText("<a x=1 ".repeat(SIZE / 7))).toEqual({
@@ -1705,7 +1741,7 @@ describe("createSanitizingUIStream", () => {
 				{ type: "text-delta", id: "t", delta: "two" },
 				{ type: "text-end", id: "t" },
 			]);
-			expect(textOf(output)).toBe("one &lt;btwo");
+			expect(textOf(output)).toBe("one < btwo");
 		});
 	});
 
@@ -1732,8 +1768,8 @@ describe("createSanitizingUIStream", () => {
 			const second = await reader.read();
 			const text = (second.value as { delta: string }).delta;
 			expect(text.startsWith("ok ")).toBe(true);
-			expect(text).toContain("&lt;x");
-			expect(text).not.toContain("<");
+			expect(text).toContain("< x");
+			expect(text).not.toMatch(/<\S/u);
 			expect(text).toContain("a".repeat(98));
 			controller.close();
 		});
@@ -2076,7 +2112,7 @@ describe("createSanitizingUIStream", () => {
 				"finish-step",
 				"finish",
 			]);
-			expect(textOf(output)).toBe("a &lt;b");
+			expect(textOf(output)).toBe("a < b");
 		});
 
 		it("cancels the source with the reason it was cancelled with", async () => {
@@ -2219,7 +2255,7 @@ describe("createSanitizingUIStream", () => {
 					// A boundary turns every unfinished `<` into its reference; nothing else is lost. A
 					// real tag cut by the boundary stays as inert text, so that case is left out here.
 					if (COMPARISONS.includes(text) && !text.includes("<i>")) {
-						expect(output.replaceAll("&lt;", "<"), context).toBe(text);
+						expect(output.replaceAll("< ", "<"), context).toBe(text);
 					}
 				}
 			}
@@ -2228,7 +2264,7 @@ describe("createSanitizingUIStream", () => {
 		it("keeps the text after a sign that stays unfinished past the 512-character limit", async () => {
 			const text = `n<p のとき、${"続き。".repeat(300)}終わり`;
 			const output = textOf(await run(part(text.split(""))));
-			expect(output).toBe(text.replace("<", "&lt;"));
+			expect(output).toBe(text.replace("<", "< "));
 		});
 
 		it("removes an unfinished tag whose attributes arrive later in the stream", async () => {
@@ -2247,7 +2283,7 @@ describe("createSanitizingUIStream", () => {
 		it("leaves attributes that arrive after the limit or a boundary as inert text", async () => {
 			const late = " src=x onerror=alert(1)>後";
 			const past = textOf(await run(part(["ok <img ", "あ".repeat(600), late])));
-			expect(past).toBe(`ok &lt;img ${"あ".repeat(600)}${late}`);
+			expect(past).toBe(`ok < img ${"あ".repeat(600)}${late}`);
 			const across = textOf(
 				await run([
 					{ type: "text-start", id: "t" },
@@ -2257,7 +2293,7 @@ describe("createSanitizingUIStream", () => {
 					{ type: "text-end", id: "t" },
 				]),
 			);
-			expect(across).toBe(`ok &lt;img ${late}`);
+			expect(across).toBe(`ok < img ${late}`);
 		});
 
 		it("takes time proportional to the text for runs of signs before element names", async () => {
