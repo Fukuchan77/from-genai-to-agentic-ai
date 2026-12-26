@@ -115,3 +115,14 @@ Nothing unapproved ran in any case tried, and the ledger side of the task holds.
 
 ## Hallucination Signal
 forced: false
+
+## Adjudication
+
+| Finding | Decision | Evidence |
+|---------|----------|----------|
+| MEDIUM: undecodable signature without `rejected` | stands, fixed | By reading the SDK (`fromBase64url` runs before the comparison), then three failing tests. Fixed in `f7f5083`; see `-w15-fix.md`. |
+| LOW 4: repeated ID within one step | follow-up | Not reproduced. Needs a ledger that tells approved from denied entries. |
+| LOW 5: ordinary error not pinned | fixed | New test in `f7f5083`. |
+| LOW 1, 2, 3, 6 | comments corrected, behaviour kept | Not reproduced one by one. |
+
+Verdict after adjudication: closed by the re-review, see `-w15-fix.md`.

@@ -86,3 +86,13 @@ The MEDIUM finding is closed, genuine signatures pass, and runs that stop again 
 
 ## Hallucination Signal
 forced: false
+
+## Adjudication
+
+| Finding | Decision | Evidence |
+|---------|----------|----------|
+| LOW 1: unsigned requests get an empty signature | fixed | Failing test, then a guard, in `f7f5083`. |
+| LOW 2: raw `TypeError` for damaged content | fixed | Failing test, then a guard, in `f7f5083`. |
+| LOW 3: two kinds of damage differ from the comment | follow-up | Not reproduced. |
+
+The two guards were added after this review and were not reviewed again. Verdict after adjudication: APPROVE_WITH_NOTES.
