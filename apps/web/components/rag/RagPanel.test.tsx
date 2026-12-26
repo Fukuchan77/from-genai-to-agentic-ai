@@ -725,3 +725,55 @@ describe("RagPanel agent result", () => {
 		expect(screen.queryByText(/検索しました|検索せずに/)).toBeNull();
 	});
 });
+
+describe("RagPanel injection warnings", () => {
+	const warningPart = (kinds: string[], source: string) => ({
+		type: "data-injection-warning",
+		data: { kinds, source },
+	});
+	const answerRegion = () => screen.getByRole("region", { name: "回答" });
+
+	it("shows every warning of the answer, outside the region that is marked busy", () => {
+		chat.state.status = "streaming";
+		chat.state.messages = [
+			user("質問"),
+			message([
+				warningPart(["instruction-override"], "searchKnowledgeBase"),
+				warningPart(["delimiter-escape"], "readToolOutput"),
+				textPart("回答です。"),
+			]),
+		];
+		renderPanel();
+
+		const alerts = screen.getAllByRole("alert");
+		expect(alerts).toHaveLength(2);
+		expect(alerts[0]?.textContent).toContain("searchKnowledgeBase");
+		expect(alerts[1]?.textContent).toContain("readToolOutput");
+		expect(answerRegion().getAttribute("aria-busy")).toBe("true");
+		for (const alert of alerts) expect(answerRegion().contains(alert)).toBe(false);
+	});
+
+	it("shows nothing when no warning was reported", () => {
+		chat.state.messages = [user("質問"), message([textPart("回答です。")])];
+		renderPanel();
+
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("clears the warnings when the next question is sent", () => {
+		chat.state.messages = [
+			user("質問"),
+			message([warningPart(["instruction-override"], "searchKnowledgeBase")]),
+		];
+		chat.setMessages.mockImplementationOnce((next: unknown[]) => {
+			chat.state.messages = next;
+		});
+		const view = renderPanel();
+		expect(screen.getByRole("alert")).toBeTruthy();
+
+		ask("次の質問");
+		rerender(view);
+
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+});

@@ -429,3 +429,67 @@ describe("ResearchPanel result", () => {
 		);
 	});
 });
+
+describe("ResearchPanel injection warnings", () => {
+	const warningPart = (n: number, data: unknown) => ({
+		type: "data-injection-warning",
+		id: `injection-warning-${n}`,
+		data,
+	});
+	const injected = { kinds: ["instruction-override"], source: "https://example.test/a" };
+	const other = { kinds: ["role-impersonation"], source: "https://example.test/b" };
+
+	it("shows every warning of the run, outside the region that is marked busy", () => {
+		chat.state.status = "streaming";
+		chat.state.messages = [
+			user("テーマ"),
+			message([warningPart(1, injected), warningPart(2, other), warningPart(3, injected)]),
+		];
+		renderPanel();
+
+		const alerts = screen.getAllByRole("alert");
+		expect(alerts).toHaveLength(2);
+		expect(alerts[0]?.textContent).toContain("https://example.test/a");
+		expect(alerts[0]?.textContent).toContain("指示の上書き");
+		expect(alerts[1]?.textContent).toContain("https://example.test/b");
+		const region = screen.getByRole("region", { name: "リサーチ結果" });
+		expect(region.getAttribute("aria-busy")).toBe("true");
+		for (const alert of alerts) expect(region.contains(alert)).toBe(false);
+	});
+
+	it("shows nothing when no warning was reported or the part is unreadable", () => {
+		chat.state.messages = [
+			user("テーマ"),
+			message([warningPart(1, null), warningPart(2, { kinds: "x", source: "s" })]),
+		];
+		renderPanel();
+
+		expect(screen.queryByRole("alert")).toBeNull();
+		expect(screen.getByRole("region", { name: "リサーチ結果" })).toBeTruthy();
+	});
+
+	it("keeps the warning on screen when the run ends in an error", () => {
+		chat.state.status = "error";
+		chat.state.error = new Error(JSON.stringify({ code: "unexpected", message: "失敗しました。" }));
+		chat.state.messages = [user("テーマ"), message([warningPart(1, injected)])];
+		renderPanel();
+
+		const alerts = screen.getAllByRole("alert").map((alert) => alert.textContent ?? "");
+		expect(alerts.filter((text) => text.includes(injected.source))).toHaveLength(1);
+		expect(alerts.filter((text) => text.includes("失敗しました。"))).toHaveLength(1);
+	});
+
+	it("clears the warnings when the next run is sent", () => {
+		chat.state.messages = [user("テーマ"), message([warningPart(1, injected)])];
+		chat.setMessages.mockImplementationOnce((next: unknown[]) => {
+			chat.state.messages = next;
+		});
+		renderPanel();
+		expect(screen.getByRole("alert")).toBeTruthy();
+
+		enterTheme("次のテーマ");
+		submit();
+
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+});

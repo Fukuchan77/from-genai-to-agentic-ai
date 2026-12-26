@@ -4,6 +4,7 @@ import { useChat } from "@ai-sdk/react";
 import type { ModelOption } from "@platform/ai-core/models";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { type FormEvent, useState } from "react";
+import { InjectionWarnings, latestInjectionWarnings } from "@/components/agent/ToolAgentPanel";
 import { ErrorBanner } from "@/components/chat/ErrorBanner";
 import { ModelSelector } from "@/components/chat/ModelSelector";
 import { Button } from "@/components/ui/button";
@@ -286,6 +287,8 @@ export function ResearchPanel({
 					onDismiss={clearError}
 				/>
 			) : null}
+			{/* Outside the busy region, so that a warning is announced as soon as it arrives. */}
+			<InjectionWarnings warnings={latestInjectionWarnings(messages)} />
 			{hasMessage || generating ? (
 				<section aria-label="リサーチ結果" aria-busy={generating} className="flex flex-col gap-6">
 					<AgentInspector events={view.events} />
