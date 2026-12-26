@@ -1,7 +1,9 @@
 import { asSchema } from "ai";
 import { describe, expect, it } from "vitest";
+import { createExternalContentLog } from "../../agents/observer";
 import { PlatformError } from "../../errors";
 import { createFakeClock } from "../../ports/clock";
+import { createRunSafety } from "../../safety/external-content";
 import { buildToolSet } from "../tool-set";
 import type { AciTool, ToolOutcome, ToolRuntime } from "../types";
 import {
@@ -91,7 +93,8 @@ describe("createSearchKnowledgeBaseTool: definition", () => {
 			registry: createFakeRegistry(),
 		});
 
-		const built = buildToolSet([aciTool], {}, RUNTIME);
+		const safety = createRunSafety({ log: createExternalContentLog() });
+		const built = buildToolSet([aciTool], {}, { ...RUNTIME, safety });
 
 		expect(Object.keys(built.tools)).toEqual(["searchKnowledgeBase"]);
 		expect(built.disabled).toEqual([]);

@@ -6,11 +6,13 @@ import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { buildToolSet, FatalLatch, type ToolOutcome, type ToolRisk } from "../aci";
+import { createExternalContentLog } from "../agents/observer";
 import { ConfigError } from "../config/load";
 import { createFilesServer, FILES_ERROR_META_KEY } from "../files/server";
 import { createFakeClock } from "../ports/clock";
 import { createApprovalGate } from "../safety/approval-gate";
 import { createMemoryAuditLog } from "../safety/audit-log";
+import { createRunSafety } from "../safety/external-content";
 import { MCP_ERROR_META_KEY } from "./adapt";
 import { connectMcpServers, isDisconnectError, type McpRegistry } from "./connect";
 import { filesServerConfig } from "./github";
@@ -119,6 +121,7 @@ async function runTool(
 					{
 						...runtime,
 						gate: createApprovalGate({ clock, audit: createMemoryAuditLog() }).handle("run-1"),
+						safety: createRunSafety({ log: createExternalContentLog() }),
 					},
 				).tools[name]?.execute;
 	if (!execute) throw new Error("must be executable");
@@ -638,6 +641,7 @@ describe("the platform's own file server over MCP", () => {
 				clock: createFakeClock(),
 				toolTimeoutMs: 1_000,
 				fatal: new FatalLatch(),
+				safety: createRunSafety({ log: createExternalContentLog() }),
 			},
 		);
 		expect(Object.keys(built.tools).sort()).toEqual([

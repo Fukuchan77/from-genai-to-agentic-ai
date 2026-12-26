@@ -13,6 +13,7 @@ import {
 	type ToolOutcome,
 	type ToolRisk,
 } from "../aci";
+import { createExternalContentLog } from "../agents/observer";
 import { type ConnectOptions, connectMcpServers, type McpRegistry } from "../mcp/connect";
 import {
 	GITHUB_ISSUE_WRITE_TOOL,
@@ -25,6 +26,7 @@ import { createFakeClock, type FakeClock } from "../ports/clock";
 import { createToolCallingModel } from "../testing";
 import { createApprovalGate } from "./approval-gate";
 import { createMemoryAuditLog } from "./audit-log";
+import { createRunSafety } from "./external-content";
 import {
 	createGithubIssueTool,
 	GITHUB_ISSUE_TOOL_NAME,
@@ -155,7 +157,13 @@ function toolSetOf(
 	return buildToolSet(
 		tools,
 		{},
-		{ clock, toolTimeoutMs: 5_000, gate: gate.handle("run-1"), fatal: latch },
+		{
+			clock,
+			toolTimeoutMs: 5_000,
+			gate: gate.handle("run-1"),
+			fatal: latch,
+			safety: createRunSafety({ log: createExternalContentLog() }),
+		},
 	);
 }
 
@@ -255,8 +263,16 @@ describe("createGithubIssueTool: risk and inspection", () => {
 		const { reg } = await connectWrite({ annotations: WRITE });
 		const tool = ready(createGithubIssueTool(reg));
 		expect(() =>
-			buildToolSet([tool], {}, { clock: createFakeClock(), toolTimeoutMs: 5_000 }),
-		).toThrow();
+			buildToolSet(
+				[tool],
+				{},
+				{
+					clock: createFakeClock(),
+					toolTimeoutMs: 5_000,
+					safety: createRunSafety({ log: createExternalContentLog() }),
+				},
+			),
+		).toThrow(/runtime\.gate/);
 	});
 });
 

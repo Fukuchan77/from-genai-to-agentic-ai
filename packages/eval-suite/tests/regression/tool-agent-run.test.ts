@@ -12,6 +12,7 @@ import {
 } from "@platform/ai-core/aci";
 import {
 	type AgentRunSummary,
+	createExternalContentLog,
 	createGuardedAgent,
 	type GuardedAgent,
 	type LoopLimits,
@@ -28,6 +29,7 @@ import {
 	M1_2_SCENARIOS,
 } from "@platform/ai-core/mock";
 import { SUBAGENT_INSTRUCTIONS } from "@platform/ai-core/research";
+import { createRunSafety } from "@platform/ai-core/safety";
 import { createFakeClock } from "@platform/ai-core/testing";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -90,7 +92,11 @@ function createToolAgent(limits: LoopLimits = LIMITS): GuardedAgent {
 			createWebSearchTool(createFixtureWebSearch(fixtures.webSearch)),
 		],
 		{ "web-search": true },
-		{ clock, toolTimeoutMs: limits.toolTimeoutMs },
+		{
+			clock,
+			toolTimeoutMs: limits.toolTimeoutMs,
+			safety: createRunSafety({ log: createExternalContentLog() }),
+		},
 	);
 	return createGuardedAgent({
 		model: createScenarioModel({

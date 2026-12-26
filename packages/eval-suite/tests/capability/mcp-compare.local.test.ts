@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { buildToolSet, compareApproaches, FatalLatch } from "@platform/ai-core/aci";
 import {
 	type AgentRunSummary,
+	createExternalContentLog,
 	createGuardedAgent,
 	type LoopLimits,
 } from "@platform/ai-core/agents";
@@ -33,6 +34,7 @@ import {
 } from "@platform/ai-core/mcp";
 import { createModelGateway, ollamaRuntimeOptions } from "@platform/ai-core/models";
 import { systemClock } from "@platform/ai-core/ports";
+import { createRunSafety } from "@platform/ai-core/safety";
 import { describeLocal } from "@platform/ai-core/testing";
 import { afterAll, expect } from "vitest";
 
@@ -231,7 +233,12 @@ describeLocal("MCP high-level vs low-level tools on a local model", (it) => {
 					const { tools } = buildToolSet(
 						mcpTools,
 						{},
-						{ clock: systemClock, toolTimeoutMs: limits.toolTimeoutMs, fatal: new FatalLatch() },
+						{
+							clock: systemClock,
+							toolTimeoutMs: limits.toolTimeoutMs,
+							fatal: new FatalLatch(),
+							safety: createRunSafety({ log: createExternalContentLog() }),
+						},
 					);
 					const guarded = createGuardedAgent({
 						model: resolved.model,

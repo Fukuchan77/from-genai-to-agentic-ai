@@ -16,6 +16,7 @@ import {
 } from "@platform/ai-core/aci";
 import {
 	type AgentRunSummary,
+	createExternalContentLog,
 	createGuardedAgent,
 	type LoopLimits,
 } from "@platform/ai-core/agents";
@@ -29,6 +30,7 @@ import {
 	type McpRegistry,
 } from "@platform/ai-core/mcp";
 import { createScenarioModel, defineScenario } from "@platform/ai-core/mock";
+import { createRunSafety } from "@platform/ai-core/safety";
 import { createFakeClock } from "@platform/ai-core/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
@@ -162,7 +164,12 @@ async function runWith(
 	const tools: GuardedToolSet = buildToolSet(
 		[...reg.toolsFor("mcp-fatal-stop"), createCalculatorTool()],
 		{},
-		{ clock, toolTimeoutMs: LIMITS.toolTimeoutMs, fatal: latch },
+		{
+			clock,
+			toolTimeoutMs: LIMITS.toolTimeoutMs,
+			fatal: latch,
+			safety: createRunSafety({ log: createExternalContentLog() }),
+		},
 	).tools;
 	const model = createScenarioModel({
 		purpose: "chat",
