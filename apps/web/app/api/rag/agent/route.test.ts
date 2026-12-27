@@ -5,6 +5,7 @@ import type { AgentRunSummary } from "@platform/ai-core/agents";
 import { EXTERNAL_CONTENT_CLAUSE, SYSTEM_PROMPT_HEADINGS } from "@platform/ai-core/context";
 import { M2_1_SAMPLE_QUESTIONS } from "@platform/ai-core/mock";
 import { ModelSelectionError } from "@platform/ai-core/models";
+import { startTracing, type TracingHandle, withSpan } from "@platform/ai-core/observability";
 import {
 	type AgenticRagSummary,
 	createKnowledgeStore,
@@ -604,5 +605,176 @@ describe("POST /api/rag/agent: external content", () => {
 		expect(metadata?.rag?.answer).not.toContain("<script");
 		expect(metadata?.rag?.answer).toContain("前");
 		expect(metadata?.rag?.answer).toContain("後");
+	});
+});
+
+const DETECTION_EVENT = "safety.injection_detected";
+const RUN_ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/u;
+/** OpenTelemetry's status code of a failed span. */
+const SPAN_ERROR = 2;
+
+type Exporter = NonNullable<NonNullable<Parameters<typeof startTracing>[1]>["exporter"]>;
+type SentSpan = Parameters<Exporter["export"]>[0][number];
+
+let tracing: TracingHandle | undefined;
+
+afterEach(async () => {
+	await tracing?.shutdown();
+	tracing = undefined;
+});
+
+/** Starts tracing into memory; `finish` stops it and returns every span that had ended. */
+function trackSpans() {
+	const spans: SentSpan[] = [];
+	const exporter: Exporter = {
+		export(batch, done) {
+			spans.push(...batch);
+			done({ code: 0 });
+		},
+		shutdown: () => Promise.resolve(),
+	};
+	const started = startTracing(
+		{
+			enabled: true,
+			url: "http://trace.example.test/v1/traces",
+			headers: {},
+			recordContent: true,
+			serviceName: "web-test",
+			secretValues: [],
+		},
+		{ exporter },
+	);
+	tracing = started;
+	return {
+		finish: async () => {
+			// A run's span ends a few turns after its run does.
+			await new Promise((resolve) => setImmediate(resolve));
+			await started.shutdown();
+			return spans;
+		},
+	};
+}
+
+function spansNamed(spans: readonly SentSpan[], name: string): SentSpan[] {
+	return spans.filter((span) => span.name === name);
+}
+
+function onlySpan(spans: readonly SentSpan[], name: string): SentSpan {
+	const found = spansNamed(spans, name);
+	expect(found).toHaveLength(1);
+	return found[0] as SentSpan;
+}
+
+/** What each detection recorded on `span` says about where its content came from. */
+function detectionsOn(span: SentSpan) {
+	return span.events
+		.filter((event) => event.name === DETECTION_EVENT)
+		.map((event) => event.attributes);
+}
+
+const RUN_SPAN = "rag-agent-run";
+
+const fromSearch = (replayed: boolean) => ({
+	"safety.injection.kinds": ["instruction-override"],
+	"safety.content.kind": "rag-result",
+	"safety.content.source": "searchKnowledgeBase",
+	"safety.content.replayed": replayed,
+});
+
+/** A model whose answer never arrives, so the run stays in its model call. */
+function silentModel(): MockLanguageModelV4 {
+	return new MockLanguageModelV4({
+		doStream: async () => ({
+			stream: new ReadableStream({ pull: () => new Promise<void>(() => {}) }),
+		}),
+	});
+}
+
+/** A second turn whose history holds a search result with injection phrasing. */
+function followUp(toolInput: unknown = { query: "手順" }) {
+	return ask("もう一度", {
+		messages: [
+			userMessage("手順は？"),
+			{
+				id: "a-1",
+				role: "assistant",
+				parts: [
+					{ type: "step-start" },
+					{
+						type: "tool-searchKnowledgeBase",
+						toolCallId: "c1",
+						state: "output-available",
+						input: toolInput,
+						output: { ok: true, data: INJECTION },
+					},
+					{ type: "step-start" },
+					{ type: "text", text: "手順は次のとおりです。" },
+				],
+			},
+			{ ...userMessage("もう一度"), id: "m-2" },
+		],
+	});
+}
+
+describe("POST /api/rag/agent: the run's span", () => {
+	it("holds this turn's detection, the replayed one marked, and the stop reason", async () => {
+		await ingestPoisonedDocument();
+		await installScripted(
+			scriptedModel(
+				{ toolName: "searchKnowledgeBase", input: { query: INJECTION } },
+				{ text: ["手順は次のとおりです [1]。"] },
+			),
+		);
+		const tracked = trackSpans();
+
+		// Next runs a handler, and reads its response, inside a span of its own.
+		await withSpan("server-request", {}, async () => partsOf(await POST(post(followUp()))));
+		const spans = await tracked.finish();
+
+		const run = onlySpan(spans, RUN_SPAN);
+		expect(run.parentSpanContext).toBeUndefined();
+		expect(run.attributes["langfuse.session.id"]).toMatch(RUN_ID);
+		expect(run.attributes["agent.run.stop_reason"]).toBe("completed");
+		expect(detectionsOn(run)).toEqual([fromSearch(true), fromSearch(false)]);
+		expect(detectionsOn(onlySpan(spans, "server-request"))).toEqual([]);
+	});
+
+	it("aborts the run and ends when the response is cancelled", async () => {
+		const model = silentModel();
+		await installScripted(model);
+		const tracked = trackSpans();
+
+		const response = await POST(post(ask("手順は？")));
+		await vi.waitFor(() => expect(model.doStreamCalls).toHaveLength(1));
+		await response.body?.cancel();
+
+		await vi.waitFor(() => expect(model.doStreamCalls[0]?.abortSignal?.aborted).toBe(true));
+		const run = onlySpan(await tracked.finish(), RUN_SPAN);
+		expect(run.attributes["agent.run.stop_reason"]).toBe("aborted");
+	});
+
+	it("ends when the request is aborted", async () => {
+		await installScripted(silentModel());
+		const tracked = trackSpans();
+		const controller = new AbortController();
+
+		const response = await POST(post(ask("手順は？"), { signal: controller.signal }));
+		const reading = partsOf(response);
+		controller.abort();
+		await reading;
+
+		const run = onlySpan(await tracked.finish(), RUN_SPAN);
+		expect(run.attributes["agent.run.stop_reason"]).toBe("aborted");
+	});
+
+	it("ends, and still answers 400, when the history does not validate", async () => {
+		await installPlatform();
+		const tracked = trackSpans();
+
+		const response = await POST(post(followUp({ query: 42 })));
+
+		expect(response.status).toBe(400);
+		expect((await errorOf(response)).code).toBe("invalid-request");
+		expect(onlySpan(await tracked.finish(), RUN_SPAN).status.code).toBe(SPAN_ERROR);
 	});
 });

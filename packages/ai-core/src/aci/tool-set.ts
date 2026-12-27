@@ -245,6 +245,10 @@ type SettledModelOutput =
  * The SDK may ask for the same call's output many times (once per step that carries it in the
  * prompt). The first answer for a call is kept and given again, so the log, the warnings and the
  * stored copy are made once; the same call id with different content is new content.
+ *
+ * The SDK also asks for the results in the history, which the client writes. The server tells them
+ * apart by the calls it has run itself: any other result is taken in as replayed. A call that runs
+ * under an id the history already used is new content too.
  */
 function withModelOutput(converted: Tool, aciTool: AnyAciTool, runtime: ToolRuntime): Tool {
 	const { safety } = runtime;
@@ -268,13 +272,24 @@ function withModelOutput(converted: Tool, aciTool: AnyAciTool, runtime: ToolRunt
 		store = bindable.forOrigin(origin);
 	}
 
-	const settled = new Map<string, { whole: string; result: SettledModelOutput }>();
+	const settled = new Map<
+		string,
+		{ whole: string; replayed: boolean; result: SettledModelOutput }
+	>();
+	// The calls run through this set. A route builds one set per request, so a result for any other
+	// call came in with the history.
+	const ran = new Set<string>();
+	const run = converted.execute;
 
-	function build(outcome: { ok: true; data: unknown }, whole: string): ToolResultOutput {
+	function build(
+		outcome: { ok: true; data: unknown },
+		whole: string,
+		replayed: boolean,
+	): ToolResultOutput {
 		const wrappedWhole =
 			origin === undefined || safety === undefined
 				? undefined
-				: safety.ingest({ ...origin, text: whole });
+				: safety.ingest({ ...origin, text: whole, replayed });
 		if (disclosure === undefined || store === undefined) {
 			return { type: "text", value: wrappedWhole ?? whole };
 		}
@@ -298,18 +313,27 @@ function withModelOutput(converted: Tool, aciTool: AnyAciTool, runtime: ToolRunt
 
 	return {
 		...converted,
+		...(run === undefined
+			? {}
+			: {
+					execute: (input, options) => {
+						ran.add(options.toolCallId);
+						return run(input, options);
+					},
+				}),
 		toModelOutput: ({ toolCallId, output }) => {
 			if (!isSuccessfulOutcome(output)) return defaultModelOutput(output);
 			const whole = serializeOutput(output.data);
+			const replayed = !ran.has(toolCallId);
 			let entry = settled.get(toolCallId);
-			if (entry === undefined || entry.whole !== whole) {
+			if (entry === undefined || entry.whole !== whole || entry.replayed !== replayed) {
 				let result: SettledModelOutput;
 				try {
-					result = { ok: true, value: build(output, whole) };
+					result = { ok: true, value: build(output, whole, replayed) };
 				} catch (error) {
 					result = { ok: false, error };
 				}
-				entry = { whole, result };
+				entry = { whole, replayed, result };
 				settled.set(toolCallId, entry);
 			}
 			if (!entry.result.ok) throw entry.result.error;

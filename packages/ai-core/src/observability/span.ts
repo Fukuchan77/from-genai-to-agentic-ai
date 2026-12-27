@@ -106,16 +106,18 @@ export function createTracingObserver(): RunObserver {
 
 /**
  * Leaves on the running span that injection phrasing was found in content a run took in: the kinds
- * found, and the kind and origin of the content. The excerpts are the outside text's own words, so
- * they are not written. The record exists only where a span is recording at the time of the call;
+ * found, the kind and origin of the content, and whether it was replayed rather than fetched by this
+ * run, so that a later turn does not read as a new detection. The excerpts are the outside text's
+ * own words, so they are not written. The record exists only where a span is recording at the time of the call;
  * otherwise, and with no findings, nothing happens. It never throws.
  */
 export function recordInjectionDetection(detection: {
 	readonly kind: ExternalContentKind;
 	readonly source: string;
 	readonly findings: readonly InjectionFinding[];
+	readonly replayed?: boolean | undefined;
 }): void {
-	const { kind, source, findings } = detection;
+	const { kind, source, findings, replayed } = detection;
 	if (findings.length === 0) return;
 	try {
 		const span = trace.getActiveSpan();
@@ -124,6 +126,7 @@ export function recordInjectionDetection(detection: {
 			"safety.injection.kinds": findings.map((finding) => finding.kind),
 			"safety.content.kind": kind,
 			"safety.content.source": source.length > MAX_SPAN_SOURCE_LENGTH ? SOURCE_OMITTED : source,
+			"safety.content.replayed": replayed === true,
 		});
 	} catch {
 		// A side record: losing it must not stop the content being taken in or the learner's warning.

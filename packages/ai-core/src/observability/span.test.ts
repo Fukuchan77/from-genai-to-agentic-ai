@@ -1024,6 +1024,7 @@ const DETECTION_ATTRIBUTES = {
 	"safety.injection.kinds": ["instruction-override", "tool-call-induction"],
 	"safety.content.kind": "tool-result",
 	"safety.content.source": "helpdesk-task:t1",
+	"safety.content.replayed": false,
 };
 const SOURCE_OMITTED = "[omitted: too long]";
 
@@ -1058,6 +1059,16 @@ describe("recordInjectionDetection", () => {
 		expect(events.map((event) => [event.name, event.attributes])).toEqual([
 			[DETECTION_EVENT, DETECTION_ATTRIBUTES],
 		]);
+	});
+
+	it.each([
+		[true, true],
+		[false, false],
+		[undefined, false],
+	])("marks content the run did not fetch itself (replayed: %s)", async (replayed, marked) => {
+		const events = await eventsOf(() => recordInjectionDetection({ ...DETECTION, replayed }));
+
+		expect(events.map((event) => event.attributes?.["safety.content.replayed"])).toEqual([marked]);
 	});
 
 	it("keeps them when content recording is off: neither is a body", async () => {

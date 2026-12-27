@@ -23,6 +23,7 @@ import {
 	mcpCompareRequestSchema,
 } from "@platform/ai-core/mcp";
 import { ollamaRuntimeOptions } from "@platform/ai-core/models";
+import { createTracingObserver, withRunSpan } from "@platform/ai-core/observability";
 import { createRunSafety, type InjectionKind } from "@platform/ai-core/safety";
 import { toErrorResponse } from "@/lib/server/errors";
 import { type GuardPolicy, guardRequest } from "@/lib/server/guard";
@@ -88,38 +89,43 @@ async function runApproach(options: {
 	readonly warnings: ComparisonWarning[];
 }): Promise<MeasuredRun> {
 	const { platform, registry, approach, task, signal, resolved, warnings } = options;
-	const mcpTools = registry.toolsFor(`mcp-compare-${approach}`, {
-		allow: { [FILES_SERVER_ID]: MCP_COMPARE_TOOLS[approach] },
-	});
-	const safety = createRunSafety({
-		log: createExternalContentLog(),
-		onWarning: ({ source, findings }) => {
-			warnings.push({ kinds: findings.map((finding) => finding.kind), source });
-		},
-	});
-	const { tools } = buildToolSet(
-		mcpTools,
-		{},
-		{ ...platform.toolRuntime, fatal: new FatalLatch(), safety },
-	);
-	const agent = createGuardedAgent({
-		model: resolved.model,
-		instructions: COMPARE_PROMPT.render(),
-		tools,
-		limits: platform.config.agent,
-		clock: platform.clock,
-		signal,
-		...ollamaRuntimeOptions(resolved.entry),
-	});
-	try {
-		await agent.agent.generate({
-			prompt: compareUserText(task, approach),
-			abortSignal: agent.abortSignal,
+	// A root span for each way, so the two show as two runs.
+	const runSpan = { runId: crypto.randomUUID() };
+	return withRunSpan(`mcp-compare-${approach}-run`, runSpan, async () => {
+		const mcpTools = registry.toolsFor(`mcp-compare-${approach}`, {
+			allow: { [FILES_SERVER_ID]: MCP_COMPARE_TOOLS[approach] },
 		});
-	} catch {
-		// The summary below records the failure with a vetted message; the raw error stays here.
-	}
-	return metricsOf(await agent.done);
+		const safety = createRunSafety({
+			log: createExternalContentLog(),
+			onWarning: ({ source, findings }) => {
+				warnings.push({ kinds: findings.map((finding) => finding.kind), source });
+			},
+		});
+		const { tools } = buildToolSet(
+			mcpTools,
+			{},
+			{ ...platform.toolRuntime, fatal: new FatalLatch(), safety },
+		);
+		const agent = createGuardedAgent({
+			model: resolved.model,
+			instructions: COMPARE_PROMPT.render(),
+			tools,
+			limits: platform.config.agent,
+			clock: platform.clock,
+			signal,
+			observers: [createTracingObserver()],
+			...ollamaRuntimeOptions(resolved.entry),
+		});
+		try {
+			await agent.agent.generate({
+				prompt: compareUserText(task, approach),
+				abortSignal: agent.abortSignal,
+			});
+		} catch {
+			// The summary below records the failure with a vetted message; the raw error stays here.
+		}
+		return metricsOf(await agent.done);
+	});
 }
 
 export async function POST(request: Request): Promise<Response> {
