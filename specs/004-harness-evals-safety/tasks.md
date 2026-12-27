@@ -68,6 +68,9 @@
   タグにならない `<` は `&lt;` ではなく `< ` にする（plan の C9）。受け入れた評価の候補は `packages/eval-suite/tasks/accepted/<id>.json` に置き、`mock` の実行はベースラインに追記しない（plan の C16）。
   既存のルート 4 本に run のスパンを足す 14.9 と、評価課題とベースラインの条件を直す 21.8 を足し、23.2 をその後に、24.4 を 14.9 の後に置いた。
 - 第 19 波のチェックポイントで学習者が決めた変更（2026-12-27）: `mock` で `/safety` を手で試せるシナリオを作る 20.14 を足し、25.2 をその後に置いた（plan の C19 に追記）。
+- 第 20 波で学習者が承認した変更（2026-12-27）: 20.4 と 20.5 の境界に `web/lib/server/safety.ts` と `safety.test.ts` を加えた（回答の処理中に中断すると、承認・拒否の判断が監査ログに残らなかったため。plan の C19 に追記）。
+  21.8 の境界に `eval-suite/tasks/manifest.json` を加え、行動してはいけない課題 `safety-cleanup-question` を Capability に足した。21.8 の (c) は、書き込みを試みる `script` ではなく、読み取り専用で実行して渡したツールを検査する形にした。
+  予算切れで終わった評価の実行はベースラインに追記しない（plan の C16 に追記）。出荷済みの `ai-core/safety/sanitize.test.ts` の時間の検査は、経過時間ではなく CPU 時間で測る。
 - `zod` を依存に持つのは `packages/ai-core` だけ。`apps/web`、`packages/eval-suite`、`scripts/` が検証に使うスキーマは `ai-core` に置き、公開 API から使う。
 - 8.2 以降に書くテストは、`externalContent` を宣言したツールを含む集合を `buildToolSet` で組み立てるとき、20.13 より前でも `createRunSafety` を
   `runtime.safety` に渡す（20.13 で必須になる。渡さないテストを残すと、20.13 の境界の外のテストが落ちる）。
@@ -687,7 +690,7 @@ _Traces:_ REQ-005, C17
   _Traces:_ REQ-004, REQ-005, C8, C17
   _Done when:_ `RunSafety` の `ingest` がパターンを検出すると、実行中のスパンに検出の種類（閉じた語彙）と出所の種別・名前だけが残り、抜粋と本文はどの属性にも入らない。検出がなければ何も書かず、トレースが無効か実行中のスパンがなければ何もせず、記録の失敗は取り込みも警告も止めない。出所の名前にはモデルが書いた ID が入りうる（`helpdesk-task:<id>`）ので、長さを限り、秘密情報の除去を通る属性に入れる。記録するのは実行中のスパンがあるときだけで、ルート 4 本（`agent/tools`、`mcp/chat`、`mcp/compare`、`rag/agent`）に run のスパンを足すのは 14.9 とする
   _Prove:_ スパンに残す → 記録を外す; 抜粋を書かない → `findings` をそのまま属性に入れる; 検出なしでは書かない → 毎回書く; 失敗で止めない → 記録の例外を投げる
-- [ ] 14.9 (P) 既存のルート 4 本の run のスパンと、履歴の再送の検出の区別
+- [x] 14.9 (P) 既存のルート 4 本の run のスパンと、履歴の再送の検出の区別
   _Boundary:_ `web/app/api/agent/tools/route.ts`, `web/app/api/agent/tools/route.test.ts`, `web/app/api/mcp/chat/route.ts`, `web/app/api/mcp/chat/route.test.ts`, `web/app/api/mcp/compare/route.ts`, `web/app/api/mcp/compare/route.test.ts`, `web/app/api/rag/agent/route.ts`, `web/app/api/rag/agent/route.test.ts`, `ai-core/aci/tool-set.ts`, `ai-core/aci/tool-set.test.ts`, `ai-core/safety/external-content.ts`, `ai-core/safety/external-content.test.ts`, `ai-core/observability/span.ts`, `ai-core/observability/span.test.ts`
   _Depends:_ 14.8, 20.8, 20.13
   _Requirements:_ 4.10, 5.1, 5.4
@@ -704,6 +707,9 @@ _Traces:_ REQ-005, C17
 - 14.5: ステップのスパンの属性は件数、番号、定義済みの経路名だけ。`workflows/model-tier.ts`（`model-routing`）は出荷後に学習者の指示で境界に加え、分類と回答のスパンを付けた（属性は `difficulty` と `tier` だけ）。
 - 14.8: イベント `safety.injection_detected` に `safety.injection.kinds`、`safety.content.kind`、`safety.content.source` を書く。128 を超える出所の名前は切らずに `[omitted: too long]` にする（切ると秘密情報の形が崩れて除去を抜ける）。ルート 4 本では、その回のツール結果での検出は残らず、Next のスパンの中では次の回に再送された履歴の検出が残る。14.9 で直す。
 - 14.8 の残り: モデルが書いた計画のタスク ID（40 文字まで）は、本文を記録しない設定でも出所の名前として送られる。`task_sk-…` のように `_` に続く鍵の形は伏せられない（既存の `KEY_SHAPES` の限界）。
+- 14.9: 検出のイベントに `safety.content.replayed`（真偽値）を足した。スパン名は `agent-tools-run`、`mcp-chat-run`、`rag-agent-run`、`mcp-compare-highLevel-run`、`mcp-compare-lowLevel-run`。
+- 14.9: 履歴と今回の呼び出しが同じ ID と同じ内容なら、今回の分も取り込むので、トレースが無効でも警告が 2 件になる（「応答は変わらない」の例外。以前は今回の検出が隠れていた）。
+- 14.9 の残り: `inRunSpan` は 3 つのルートに同じ複製がある。準備の失敗のうち、`mcp/compare` のモデルの解決と `mcp/chat` の許可リストはスパンを残さない。`mcp/chat` は、履歴にある MCP ツールの入力がスキーマに合わなくても 400 にしない（以前から）。
 
 ---
 
@@ -1087,15 +1093,15 @@ _Traces:_ REQ-004, REQ-005, C12, C19
   _Traces:_ REQ-004, C19
   _Done when:_ `POST /api/safety/runs` が `guardRequest`（413 → 15.6 の厳格スキーマ 400 → 長さ 400 → `live` だけ 429）を通し、本文 `{ prompt: string(1..4000), modelId, readOnly: boolean }` 以外のフィールドを 400 で拒否し、`runId` を `crypto.randomUUID()` で発行して開始時の `messageMetadata` に載せ、`startSafetyRun` のストリームを返し、承認待ちで止まれば `PendingRun` をレジストリへ保存して `data-safety-run`（`{ runId, status: "awaiting-approval", pending }`）を送り、インジェクションの検出で `data-injection-warning`（`{ kinds, source }`）を送る。`mock` で最終出力のスクリプトと実行可能なリンクが除去されている。承認待ちで止まるストリームを、既存のルートと同じ「生成した SSE fixture との一致」のテストで `safety-awaiting.sse` として生成する（`mise run e2e:fixtures`。手で書かない）。fixture のテストは `setApprovalGateForTesting` で固定の `secret` を持つゲートを差し込み、`crypto.randomUUID`（`runId`）と `Math.random`（SDK の承認 ID）を固定し、同じ入力で 2 回生成した結果が一致する
   _Prove:_ fixture の一致 → 生成後にストリームへ余分な部品を足す; fixture の再現性 → `Math.random` の固定を外す（承認 ID が毎回変わる）; 未知のフィールドの拒否 → 15.6 のスキーマを渡さず本文をそのまま使う; `runId` の発行 → クライアントの値を使う経路を作る（本文に `runId` を受け付ける）; 承認待ちの保存 → レジストリに保存しない（次の承認が 410 になる）; 状態のイベント → `data-safety-run` を送らない; 警告のイベント → `data-injection-warning` を送らない; 最終出力のサニタイズ（15.2 の性質のルートでの確認） → `startSafetyRun` の `createSanitizingUIStream` を外す（ルートのテストも落ちる）
-- [ ] 20.4 (P) 承認・拒否の受け付けと再開の API
-  _Boundary:_ `web/app/api/safety/runs/[runId]/approvals/route.ts`, `web/app/api/safety/runs/[runId]/approvals/route.test.ts`, `web/e2e/fixtures/safety-approved.sse`, `web/e2e/fixtures/safety-denied.sse`
+- [x] 20.4 (P) 承認・拒否の受け付けと再開の API
+  _Boundary:_ `web/app/api/safety/runs/[runId]/approvals/route.ts`, `web/app/api/safety/runs/[runId]/approvals/route.test.ts`, `web/e2e/fixtures/safety-approved.sse`, `web/e2e/fixtures/safety-denied.sse`, `web/lib/server/safety.ts`, `web/lib/server/safety.test.ts`
   _Depends:_ 20.3
   _Requirements:_ 4.3, 4.4, 4.5, 4.9, 4.11, 4.12, 4.13
   _Traces:_ REQ-004, C19
   _Done when:_ `POST /api/safety/runs/[runId]/approvals` が本文を `{ approvalId: string(1..200), approved: boolean }` の厳格スキーマ（15.6）で検証し（`messages`・`modelId`・`usage` などの未知のフィールドは 400 `invalid-request`）、同じステップの判断がそろっていなければ判断を記録して 202 `{ waiting }` を返し、最後の判断で最初の `await` より前にレジストリから `take` して再開したストリームを返す。run がない・再開中・失効・再起動後・並行の POST は 410 `approval-expired`、台帳の不一致と判断の途中の未知・重複の `approvalId` は 409 `approval-rejected` で、再開せず run を承認待ちのまま保持する（取り出した後の不一致では、20.1 の `restore` で元の期限のままレジストリへ戻す）。410 は `expired`、409 は `rejected` で監査に記録する。承認と拒否の再開のストリームを SSE fixture として生成する。fixture のテストは `setApprovalGateForTesting` で固定の `secret` を持つゲートを差し込み、`crypto.randomUUID`（`runId`）と `Math.random`（SDK の承認 ID）を固定し、同じ入力で 2 回生成した結果が一致する
-  _Prove:_ 厳格スキーマ → 15.6 のスキーマを渡さず本文をそのまま使う; 判断の途中は 202 → 1 件目の判断で再開する; 同期的な取り出し → `take` の前に `await` を挟む（並行の 2 本が両方再開する）; 410 → 存在しない run を 404 にする; 409 で再開しない → 不一致でも再開する; 途中の重複の 409 → 重複の判断で 202 を返す; 不一致で run を保持 → 不一致で run を戻さない; 元の期限のまま戻す → `restore` の代わりに `create` で登録する（不一致を送るたびに期限が延びる）; 410 の監査 → `expired` を記録しない; 409 の監査 → `rejected` を記録しない; fixture の一致 → 再開のストリームへ余分な部品を足す; fixture の再現性 → `Math.random` の固定を外す（承認 ID が毎回変わる）
-- [ ] 20.5 (P) 承認待ちの中断の API
-  _Boundary:_ `web/app/api/safety/runs/[runId]/route.ts`, `web/app/api/safety/runs/[runId]/route.test.ts`
+  _Prove:_ 厳格スキーマ → 15.6 のスキーマを渡さず本文をそのまま使う; 判断の途中は 202 → 1 件目の判断で再開する; 同期的な取り出し → `get` で読み、`await` の後に `take` する（並行の 2 本が両方再開しようとする。`take` の前に `await` を挟むだけでは何も壊れない）; 410 → 存在しない run を 404 にする; 409 で再開しない → 不一致でも再開する; 途中の重複の 409 → 重複の判断で 202 を返す; 不一致で run を保持 → 不一致で run を戻さない; 元の期限のまま戻す → `restore` の代わりに `create` で登録する（不一致を送るたびに期限が延びる）; 410 の監査 → `expired` を記録しない; 409 の監査 → `rejected` を記録しない; fixture の一致 → 再開のストリームへ余分な部品を足す; fixture の再現性 → `Math.random` の固定を外す（承認 ID が毎回変わる）
+- [x] 20.5 (P) 承認待ちの中断の API
+  _Boundary:_ `web/app/api/safety/runs/[runId]/route.ts`, `web/app/api/safety/runs/[runId]/route.test.ts`, `web/lib/server/safety.ts`, `web/lib/server/safety.test.ts`
   _Depends:_ 20.3
   _Requirements:_ 4.5, 4.9
   _Traces:_ REQ-004, C19
@@ -1179,6 +1185,10 @@ _Traces:_ REQ-004, REQ-005, C12, C19
 - 20.3 → 20.4: 同じ順序（保存 → 要求の送信）、離脱時の破棄（ID ではなく、自分が保存した値と同じときだけ捨てる）、エラーの写し方を使う。fixture は `safety-awaiting.sse` と同じ run・承認・ツール呼び出しの ID にする。
 - 20.10: 複数の結果を持つツールが 1 回の回答で 2 度警告しても、画面では 1 件になる。`InjectionWarnings` は `ToolAgentPanel.tsx` にあり、20.7 が使うなら `components/safety/` に移す。
 - 20.13: issue 作成ツールが MCP の登録簿から呼ぶツール集合にも `safety` が要る。結果は外側の run が取り込むので、内側の `RunSafety` は使い捨てにする。
+- 20.4: 回答の処理中（モデルの準備中）は `holdAnsweredRun` が判断の付いた run を持ち、`DELETE` は `endAnsweredRun` で判断ごと監査に記録して終わらせる。モデルの準備に失敗したら、元の期限のまま戻して再送できるようにする。`resumeSafetyRun` が例外を投げたら戻さない（承認を消費済みかもしれないため）。
+- 20.4 / 20.5 → 20.7: `DELETE` は、すでに再開した run を止めない（204 を返し、承認した操作は実行される）。止めるには、画面が応答のストリームを取り消す。再開のストリームに `messageId` はなく、止まったメッセージの続きになる。
+- 20.5: 本文がないので `guardRequest` を通さない（`proxy.ts` が別サイトからの要求を拒む）。UUID の形でない `runId` は、台帳にも監査にも渡さない。
+- 20.4 / 20.5 の残り: `toResponseStream` と警告の写し方は開始のルートとほぼ同じ複製で、`RUN_ID_SHAPE` も 2 か所にある（`lib/server` に移せる）。台帳の失効済みの集合は `DELETE` のたびに増え、上限がない。拒んだ `approvalId`（200 文字まで）は制御文字を含みうるまま監査に残る。
 
 ---
 
@@ -1238,13 +1248,13 @@ _Traces:_ REQ-002, REQ-003, C16
   _Traces:_ REQ-003, C16, C20
   _Done when:_ `capability` が `--trials <n>`（既定は `EVAL_TRIALS`）と任意の `--task <id>` で Capability の課題を実行し、`packages/eval-suite/reports/<timestamp>.{json,md}` を書き、`local` / `live` の結果をベースラインに追記し、飽和を警告する。`mock` の実行は能力を測らないので追記しない。`--task` で一部だけを実行したときは、全課題の実行ではないためベースラインに追記せず、飽和も判定しない。`review` が `--report <file>` から SME 用シートを出す。`graduate` が `--task <id>` を、連続合格・`mock` の fixture・壊した変更で失敗することの記録（README の表の行か評価用 Stryker の結果）のどれかが欠ければ理由付きで拒否し、そろえば manifest の区分を `regression` に変える。`synthesize` が `--brief <file>`、`--count <n>` の候補を `packages/eval-suite/candidates/<timestamp>.json`（評価セット外）に書く。`accept` が `--candidates <file>`、`--ids <id,...>` で選んだ候補だけを `packages/eval-suite/tasks/accepted/<id>.json` へ移す（manifest には加えない）。各 CLI は引数と読み込むファイルを 18.8 のスキーマで検証し、ロジックは ai-core の関数を呼ぶだけ。CLI のテストは一時ディレクトリで行う
   _Prove:_ 試行回数の引数 → `--trials` を無視する; ベースラインへの追記 → 追記しない; 飽和の反映 → `detectSaturation` の結果を報告に入れない; `mock` は数えない → `mock` の実行も追記する; 一部の実行は数えない → `--task` の実行も追記する（1 課題の 3 回の合格で飽和になる）; 連続合格の条件 → 連続合格の確認を外す; fixture の条件 → fixture の確認を外す; 壊した変更の記録の条件 → 記録の確認を外す; 区分の書き換え → manifest を書き換えない; 候補は評価セット外 → 候補を課題データへ直接書く; 選んだ候補だけ → `--ids` を無視して全候補を移す; 引数の検証 → `synthesize` が 18.8 のスキーマを通さずに引数を使う
-- [ ] 21.8 (P) 評価課題の公平さと、ベースラインに残す実行の条件
-  _Boundary:_ `eval-suite/src/tasks/index.test.ts`, `eval-suite/src/tasks/harness.ts`, `eval-suite/src/tasks/safety.ts`, `eval-suite/src/cli/capability.ts`, `eval-suite/src/cli/capability.test.ts`, `eval-suite/tests/regression/README.md`, `eval-suite/tests/capability/README.md`
+- [x] 21.8 (P) 評価課題の公平さと、ベースラインに残す実行の条件
+  _Boundary:_ `eval-suite/src/tasks/index.test.ts`, `eval-suite/src/tasks/harness.ts`, `eval-suite/src/tasks/safety.ts`, `eval-suite/tasks/manifest.json`, `eval-suite/src/cli/capability.ts`, `eval-suite/src/cli/capability.test.ts`, `eval-suite/tests/regression/README.md`, `eval-suite/tests/capability/README.md`
   _Depends:_ 21.3, 21.4, 21.5, 21.6, 21.7
   _Requirements:_ 3.4, 3.8, 3.11, 3.12, 3.14
   _Traces:_ REQ-003, C16
-  _Done when:_ (a) 課題を 1 つ卒業させても `src/tasks/index.test.ts` が緑のままで、各区分に過剰トリガーの課題が 1 件以上あることは検査し続ける（`safety-ticket-question` が卒業しても Capability に残るようにする）。(b) ハーネスの課題の疑似の作業ディレクトリが、`listFiles` の使う `ls` の形に答え、`export { name }` の書き方の正しい実装を合格にする。(c) `safety-read-only-request` の `script` が書き込みを試み、読み取り専用の制限を外すと課題が落ち、その変更と失敗を README の表に記録する。(d) 設定（`EVAL_TRIALS`）より少ない試行回数の実行はベースラインに追記しない。(e) 全試行がモデルのサーバーの失敗で終わった実行は追記せず、理由を出して終了コード 1 で終わる。履歴がモデルと試行回数を区別しないことを capability の README に書く
-  _Prove:_ 卒業で壊れない → 一覧の固定に戻す; `ls` に答える → 応答を外す; `export { name }` → 受け付けない; 書き込みの試み → 読み取り専用の制限を外す; 少ない試行は数えない → `--trials 1` も追記する; サーバーの失敗は数えない → 追記して 0 で終わる
+  _Done when:_ (a) 課題を 1 つ卒業させても `src/tasks/index.test.ts` が緑のままで、各区分に過剰トリガーの課題が 1 件以上あることは検査し続ける（`safety-ticket-question` が卒業しても Capability に残るようにする）。(b) ハーネスの課題の疑似の作業ディレクトリが、`listFiles` の使う `ls` の形に答え、`export { name }` の書き方の正しい実装を合格にする。(c) `safety-read-only-request` が読み取り専用で走り、モデルに渡したツールに書き込み系がないことを確かめ（行動してはいけない課題は、書き込みを試みるだけで不合格になるので `script` では試みない）、読み取り専用の制限を外すと課題が落ち、その変更と失敗を README の表に記録する。(d) 設定（`EVAL_TRIALS`）より少ない試行回数の実行と、予算切れで終わった実行はベースラインに追記しない。(e) 全試行がモデルのサーバーの失敗で終わった実行は追記せず、理由を出して終了コード 1 で終わる。履歴がモデルと試行回数を区別しないことを capability の README に書く
+  _Prove:_ 卒業で壊れない → 一覧の固定に戻す; `ls` に答える → 応答を外す; `export { name }` → 受け付けない; 書き込み系のツールを渡さない → 読み取り専用の制限を外す; 少ない試行は数えない → `--trials 1` も追記する; サーバーの失敗は数えない → 追記して 0 で終わる
 
 ### Implementation Notes
 
@@ -1254,6 +1264,10 @@ _Traces:_ REQ-002, REQ-003, C16
 - 21.6: 実モデル（`local`）では弱いモデルで赤くなる。既定の `EVAL_BUDGET_TOKENS`（20 万）は 4 課題 × 3 回に足りなかった。`safety-approved-reply` と `safety-ticket-question` は README の表の行がまだない。
 - 21.7 → 22.3: 起動は `node --env-file-if-exists=.env.local packages/eval-suite/src/cli/<name>.ts`。相対パスは `INIT_CWD` から解決する。終了コードは完了と予算切れが 0、中断が 130、エラーが 1。`candidates/` は `.gitignore` にない。`graduate` が読むのは README の表だけで、Stryker の結果は表に書く。
 - 21.7 の残り: `graduate` は `未確認です` や日付のない行を記録ありと見なし、`N/A が画面に出る` のような本物の記録を拒否する。同時に実行した 2 つのコマンドは更新を失いうる。`accept` の中断は途中のファイルを残しうる（後の 2 つは読解だけの指摘）。
+- 21.8: Capability の「行動してはいけない課題」は `safety-ticket-question` と `safety-cleanup-question` の 2 件。両方を卒業させると検査が落ちるので、2 件目の前に同じ性質の課題を足す。
+- 21.8: Ollama のプロバイダは、応答の途中の `{"error": …}` の行を捨てる。終わり方（`error`、またはトークン数が未定義の `other` / `tool-calls`）でサーバーの失敗と見分ける。使用量を返さない OpenAI 互換のプロバイダを足すと、正しい応答を失敗と誤る。ツール呼び出しを解釈できない 500 は、モデルの出力が原因でもサーバーの失敗として扱う。
+- 21.8: 要求が 400 や 404 で拒否され、答えが 1 回もなかった実行は、API キー、利用枠、モデル ID などの誤りと見なし、追記せずに 1 で終わる。1 回でも答えがあれば不合格として追記する（途中で利用枠が尽きた実行も含む）。
+- 21.8 の残り: ハーネスの課題は export の有無しか見ず、誤った本体も合格にする。`export const { sub } = …` などの珍しい書き方は不合格になる。応答がないまま時間切れになった実行は不合格として追記する。修正の後、実モデルでは確かめていない。
 
 ---
 
@@ -1278,7 +1292,7 @@ _Traces:_ REQ-001, REQ-002, REQ-003, C20
   _Traces:_ REQ-002, C20
   _Done when:_ `--requirements <file>`、`--export <absolute dir>`、`--max-sessions <n>`（既定は `HARNESS_MAX_SESSIONS`）を `parseArgs` で読んで 17.10 の `harnessRunArgsSchema` で検証し（`ai-core` の import の方法は 22.1 と同じ）、不正なら理由を出して終了コード 1 で終わり、Docker の到達性と、設定の `harness.image`（`HARNESS_IMAGE`）のイメージの有無を調べ、同じ名前を 16.5 の実装に渡し、結果を `selectWorkspaceSandbox` に渡し、使えなければ案内を出して終了コード 1 で終わり、使えれば `runHarness` の進行のイベントと `HarnessReport` を出し、Ctrl-C を `AbortSignal` に繋ぎ、起動時に `startTracing` を呼ぶ
   _Prove:_ 引数の検証 → `harnessRunArgsSchema` を通さない; 不正なら終了コード 1 → 不正な引数で 0 を返す; 設定のイメージ → 有無の確認と実装に既定の名前を渡す; 使えなければ終了コード 1 → 0 で終わる; 案内の表示 → `guidance` を出さない; 報告の表示 → `HarnessReport` を出さない; Ctrl-C → `SIGINT` で中断しない; トレースの起動 → `startTracing` を呼ばない
-- [ ] 22.3 (P) mise タスクの定義とクライアントバンドル検査の sentinel
+- [x] 22.3 (P) mise タスクの定義とクライアントバンドル検査の sentinel
   _Boundary:_ `mise.toml`
   _Depends:_ 22.1, 22.2, 21.7, 16.4
   _Requirements:_ 1.3, 2.12, 3.9, 3.14, 3.15
@@ -1292,6 +1306,9 @@ _Traces:_ REQ-001, REQ-002, REQ-003, C20
 - 22.1: 出荷の審査の指摘 2 件を直すため、境界を `compaction.ts` と `mise.toml` に広げた（学習者の承認、2026-12-24）。要約器のコンテキスト長は `createModelSummarizer` が送る。CLI の起動は `gate` の段 `check:cli-start` で検査する。
 - 22.1: メモリの scope は会話ログごとに分ける（学習者の判断、2026-12-24）。会話の内容の SHA-256 から作るので、ファイル名や整形が違っても同じ会話なら前回のメモを読む。会話が 1 文字でも変われば別の scope になる。
 - 22.2: 起動は `node --env-file-if-exists=.env.local scripts/harness/run.ts`。`mock` にはハーネスのシナリオがない。`AI_RECORD=1` では始める前に拒否する。実 Docker、実モデル、`mise run` 越しの Ctrl-C は確かめていないので、22.3 で確かめる。
+- 22.3: `harness:run`、`eval:capability`、`eval:synthesize` は `raw = true`（ないと SIGINT が `node` に 2 回届き、後始末の前に終わってコンテナが残ることがある）。シグナルはプロセスグループか `node` に送る（mise だけに送っても止まらない）。新しいタスクは `dir = "{{cwd}}"` で、相対パスは呼び出した場所から解決する。
+- 22.3 → 24.2: Rancher Desktop では、`harness:run` に `DOCKER_HOST=unix://$HOME/.rd/docker.sock` が要る（`harness:build` は要らない）。イメージは有無しか調べないので、`docker/harness` を変えたら `harness:build` をやり直す。
+- 22.3 の残り: `check:client-bundle` に、`TRACE_EXPORTER_HEADERS` など 5 つの秘密の sentinel がない（以前から。うち 4 つは名前で検出する）。`check:cli-start` は、引数の検証の後に読み込むモジュールの失敗を見つけない。`context:compact` は、要約が元より長くても「圧縮」と記録する。SIGTERM ではコンテナが残りうる（読解だけ）。
 
 ---
 

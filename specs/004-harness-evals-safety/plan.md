@@ -299,7 +299,7 @@ flowchart TD
   - `tasks/manifest.json`: `{ [taskId]: "capability" | "regression" }`、`baselines/capability-history.json`（バージョン管理）、`candidates/`（合成生成の候補。評価セット外）、`tasks/accepted/<id>.json`（人が受け入れた候補。`script` とグレーダーを書いて課題にするまで manifest には加えない）
   - CLI（`src/cli/*.ts`、mise タスクから起動）: `eval:capability`、`eval:review`、`eval:graduate`、`eval:synthesize`、`eval:accept`
   - `tests/regression/*.test.ts`（gate）と `tests/capability/*.local.test.ts`
-- **Owns**: 課題の定義、区分、ベースラインの更新、レポートの出力先（`packages/eval-suite/reports/`、gitignore）。ベースラインに追記するのは、`local` / `live` で全課題を設定どおりの試行回数で実行し、モデルのサーバーが応答した結果だけ（`mock`、`--task`、少ない `--trials`、サーバーの失敗は追記しない）。
+- **Owns**: 課題の定義、区分、ベースラインの更新、レポートの出力先（`packages/eval-suite/reports/`、gitignore）。ベースラインに追記するのは、`local` / `live` で全課題を設定どおりの試行回数で実行し、モデルのサーバーが応答した結果だけ（`mock`、`--task`、少ない `--trials`、予算切れ、認証の失敗、全試行がサーバーの失敗で終わった実行、要求が拒否されて 1 回も答えがなかった実行は追記しない）。
 - **限界**: 履歴はモデルと試行回数を持たないので、連続合格と飽和の判定は、違うモデルの結果を区別しない。
 - **Does NOT own**: 採点と集計の規則（C15）。
 - **種別**: テストと CLI。
@@ -334,7 +334,7 @@ flowchart TD
 - **Responsibility**: 承認ダイアログで承認・拒否を入力し、サーバー側で照合・消費して再開する画面と、承認待ちの run の保持を提供する。トレースを `instrumentation.ts` で起動する。既存のエージェントの画面（`/agent`、`/mcp`、`/rag`、`/research`、`/helpdesk`）にも、外部コンテンツの防御（`RunSafety` の配線）とインジェクションの警告を入れる（4.7、4.10）。最終出力のサニタイズ（4.11）は、エージェントの出力が通る出口に置く: 安全設計の開始と再開のストリーム（`/api/safety/runs` と `/api/safety/runs/[runId]/approvals`。`startSafetyRun` / `resumeSafetyRun` が返すストリームを `createSanitizingUIStream` に通す）、エージェントのルート 4 本（`createSanitizingUIStream`）、`lib/server/domain-stream.ts` と `lib/server/rag-stream.ts` の書き込み関数（`/analysis`、`/research`、`/helpdesk`、`/marketing`、`/rag` の最終回答・レポート・カードの文字列に `sanitizeText` / `sanitizeStructured`）。`/workflows` と `/requirements` の文書はワークフロー（エージェントではない）の出力なので 4.11 の対象外とする（`/requirements` の対話は `domain-stream` を通るため結果として同じ処理を受ける）。
 - **Public interface**:
   - `POST /api/safety/runs`、`POST /api/safety/runs/[runId]/approvals`、`DELETE /api/safety/runs/[runId]`（Interfaces 節）
-  - `lib/server/safety.ts`: `getPendingRuns(): SessionRegistry<WaitingRun>`（`WaitingRun = { pending: PendingRun; modelId: string }`。承認の API は `modelId` を受け取らないので、開始したときのモデルを run と一緒に保持し、再開に使う。`getSessionRegistry("safety-pending", { idleTimeoutMs, onDispose: (_id, { pending }) => expirePendingRun(pending, "idle") })`。タイマーは持たず、呼ばれるたびに期限切れの run を掃く）、`expirePendingRun(pending, reason: "aborted" | "idle"): void`（台帳を失効させ、すでに拒否した要求は `denied`、それ以外は `expired` で監査に記録する。承認済みで実行しなかった要求は理由で区別し、失効済みの run は重ねて記録しない）、`getApprovalGate(): ApprovalGate`（`globalThis` のホルダー）
+  - `lib/server/safety.ts`: `getPendingRuns(): SessionRegistry<WaitingRun>`（`WaitingRun = { pending: PendingRun; modelId: string }`。承認の API は `modelId` を受け取らないので、開始したときのモデルを run と一緒に保持し、再開に使う。`getSessionRegistry("safety-pending", { idleTimeoutMs, onDispose: (_id, { pending }) => expirePendingRun(pending, "idle") })`。タイマーは持たず、呼ばれるたびに期限切れの run を掃く）、`expirePendingRun(pending, reason: "aborted" | "idle"): void`（台帳を失効させ、すでに拒否した要求は `denied`、それ以外は `expired` で監査に記録する。承認済みで実行しなかった要求は理由で区別し、失効済みの run は重ねて記録しない）、`holdAnsweredRun(answered): () => boolean` と `endAnsweredRun(runId): boolean`（最後の回答を受けて再開を準備している間、判断の付いた run を持つ。`DELETE` はここから取り出し、判断ごと `aborted` で記録して終わらせる。終わらされた run は再開もせず戻しもせず、回答には 410 を返す）、`getApprovalGate(): ApprovalGate`（`globalThis` のホルダー）
   - 開始と再開のルートは、run を保存してから承認の要求を流す。保存の後に利用者が離れたら（ストリームの取り消しか `request.signal`）、run を取り出して `aborted` で失効させる。保存に失敗したら承認を失効させる
   - `/api/agent/tools`、`/api/mcp/chat`、`/api/mcp/compare`、`/api/rag/agent` の run も `withRunSpan` の中で走らせる（比較は実行ごとに 1 つ）
   - `components/safety/ApprovalDialog.tsx`: props `{ open: boolean; toolName: string; input: unknown; onApprove: () => void; onDeny: () => void }`。表示に専念し、照合・消費・監査を持たない。閉じる操作は拒否とする（Esc とオーバーレイも拒否）。
@@ -445,13 +445,13 @@ erDiagram
 
 ### HTTP（`apps/web/app/api/safety/`）
 
-すべて `guardRequest` を通す（本文サイズ 413 → `z.strictObject` 400 → 件数・長さ 400 → `live` だけレート制限 429）。処理順は `guard → resolve → validate → stream`。
+本文のない `DELETE` のほかは、すべて `guardRequest` を通す（`DELETE` は LLM を呼ばず、別サイトからの要求は `proxy.ts` が拒む。本文サイズ 413 → `z.strictObject` 400 → 件数・長さ 400 → `live` だけレート制限 429）。処理順は `guard → resolve → validate → stream`。
 
 | Method / Path | Request body（厳格） | Response | 失敗 |
 |---|---|---|---|
 | `POST /api/safety/runs` | `{ prompt: string(1..4000), modelId: ModelId, readOnly: boolean }` | UI message stream。開始時の `messageMetadata` に `runId`。ツール部品は SDK の状態（`approval-requested` で `toolName` と `input` を持つ）。`data-injection-warning`（`{ kinds: InjectionKind[], source: string }`）、`data-safety-run`（`{ runId, status: "awaiting-approval" \| "finished", pending: number }`） | 400 / 413 / 429。外部サービスの欠落は該当ツールを `disabled` にして続行 |
 | `POST /api/safety/runs/[runId]/approvals` | `{ approvalId: string(1..200), approved: boolean }`。会話履歴、モデル、トークン使用量を名乗るフィールド（`messages`、`modelId`、`usage` など）は未知フィールドとして 400 | 同じステップの判断がそろっていなければ JSON `{ waiting: number }`（202）。そろえば再開した UI message stream | run が存在しない、または再開中（失効・再起動・中断・並行の POST）→ 410 `approval-expired`。台帳の不一致（不明な ID、消費済み、入力の不一致）→ 409 `approval-rejected` を返し、**再開しない**（保持中の run は変えない）。どちらも監査に記録（`expired` / `rejected`） |
-| `DELETE /api/safety/runs/[runId]` | なし | 204 | 存在しない → 204（冪等）。承認待ちは `expired` として監査に記録 |
+| `DELETE /api/safety/runs/[runId]` | なし | 204 | 存在しない → 204（冪等）。承認待ちは `expired`（すでに拒否した要求は `denied`）として監査に記録。すでに再開した run は止めない（止めるのは応答のストリームの取り消し） |
 
 `approvalId` は SDK が発行し、`runId` はサーバーが `crypto.randomUUID()` で発行する。クライアントは引数を送らない（引数はサーバーが保持する）。
 
@@ -466,7 +466,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | `context:compact` | `--log <file.json>`（`{ messages: ModelMessage[] }`）、`--model <ModelId>`、`--ratio <0..1>`、`--memory <short-term,semantic,state>` | 閾値を超えるたびの Compaction 記録（前・後のトークン数、削減率）と、保持された未解決事項・決定事項・重要な値 |
 | `harness:build` | なし | ハーネス用イメージ `agentic-ai-harness:local` |
 | `harness:run` | `--requirements <file>`、`--export <absolute dir>`、`--max-sessions <n>` | 進行のイベントと `HarnessReport`。エクスポート先に `harness-<timestamp>.bundle` を 1 つ書く。終了コードは、`all-passed` と `max-sessions` が 0、中断が 130、不正な引数・使えないサンドボックス・Initializer の失敗・途中のエラー・`unrecorded` があるときが 1。`AI_RECORD=1` では、カセットをこのリポジトリに書くことになるので（2.9 に反する）、始める前に拒否して 1 で終わる |
-| `eval:capability` | `--trials <n>`、`--task <id>`（任意） | `packages/eval-suite/reports/<timestamp>.{json,md}`、ベースラインへの追記（`mock` と一部だけの実行は追記しない）、飽和の警告 |
+| `eval:capability` | `--trials <n>`、`--task <id>`（任意） | `packages/eval-suite/reports/<timestamp>.{json,md}`、ベースラインへの追記（`mock`、一部だけの実行、予算切れは追記しない）、飽和の警告 |
 | `eval:review` | `--report <file>` | SME 用シート（トランスクリプトと Outcome の要約、判定欄）の Markdown |
 | `eval:graduate` | `--task <id>` | `manifest.json` の区分を `regression` に変える。連続合格、`mock` の fixture、壊した変更で失敗することの記録（`tests/regression/README.md` の表の行か評価用 Stryker の結果）のどれかがなければ拒否（3.8） |
 | `eval:synthesize` | `--brief <file>`、`--count <n>` | `packages/eval-suite/candidates/<timestamp>.json`（評価セット外） |
