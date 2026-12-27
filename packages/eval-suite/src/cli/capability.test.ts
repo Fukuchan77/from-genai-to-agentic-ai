@@ -11,7 +11,7 @@ import {
 	type ProviderFactories,
 } from "@platform/ai-core/models";
 import { systemClock } from "@platform/ai-core/ports";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { SUITE_TASK_DEFINITIONS, type SuiteTaskDefinition } from "../tasks/index";
 import { type CliDeps, main } from "./capability";
 
@@ -372,7 +372,7 @@ describe("the history of capability runs", () => {
 		expect(result.stdout).toContain("追記していません");
 	});
 
-	it("records a run that used up its token budget, without counting it as passed", async () => {
+	it("does not record a run that used up its token budget, and says how to get one recorded", async () => {
 		const root = await packageRoot(BOTH);
 		const spender = fakeTask("alpha", {
 			run: async (_input, { model }) => {
@@ -405,17 +405,21 @@ describe("the history of capability runs", () => {
 			}),
 		} as unknown as ProviderFactories;
 
-		await run(root, ["--trials", "1"], {
+		const before = await readHistory(root);
+
+		const result = await run(root, ["--trials", "1"], {
 			env: { EVAL_BUDGET_TOKENS: "10" },
 			deps: { definitions: [spender, fakeTask("beta")], providers },
 		});
 
-		const { history } = parseHistory(await readHistory(root));
-		expect(history.runs[0]?.tasks).toEqual([
-			{ taskId: "alpha", verdict: "pass" },
-			{ taskId: "beta", verdict: "budget-exhausted" },
-		]);
-		expect((await readReport(root)).report.status).toBe("budget-exhausted");
+		expect(result.code).toBe(0);
+		expect(await readHistory(root)).toBe(before);
+		expect(result.stdout).toContain("EVAL_BUDGET_TOKENS=10");
+		expect(result.stdout).toContain("追記していません");
+		expect(result.stdout).toContain("EVAL_BUDGET_TOKENS を上げて");
+		const { report } = await readReport(root);
+		expect(report.status).toBe("budget-exhausted");
+		expect(report.tasks.map((task) => task.verdict)).toEqual(["pass", "budget-exhausted"]);
 	});
 
 	it("keeps a broken baseline as it is, warns and does not judge saturation", async () => {
@@ -725,7 +729,14 @@ describe("a run the model server failed", () => {
 		expect(recorded).toBe(true);
 	});
 
-	it("exits with 130, not 1, when a run the server had failed is interrupted", async () => {
+	const unauthorized = async () => {
+		throw Object.assign(new Error("detail"), { statusCode: 401 });
+	};
+
+	it.each([
+		["failed", {}],
+		["turned away", { doGenerate: unauthorized }],
+	])("exits with 130, not 1, when a run the server had %s is interrupted", async (_what, calls) => {
 		let interrupt = () => {};
 		const interrupts: NonNullable<CliDeps["interrupts"]> = {
 			once: (_event, listener) => {
@@ -745,7 +756,7 @@ describe("a run the model server failed", () => {
 		const result = await run(root, [], {
 			deps: {
 				definitions: [asking("alpha", generate), stopped],
-				providers: server({}),
+				providers: server(calls),
 				interrupts,
 			},
 		});
@@ -804,6 +815,293 @@ describe("a run the model server failed", () => {
 		},
 		DB_TIMEOUT_MS,
 	);
+});
+
+/** The run of two tasks that each call the model once, over the history of two passing runs. */
+async function twoAsking(
+	ask: (model: LanguageModelV4) => PromiseLike<unknown>,
+	providers: CliDeps["providers"],
+) {
+	const before = historyText(ALL_PASS, ALL_PASS);
+	const root = await packageRoot(BOTH, before);
+	const result = await run(root, [], {
+		deps: { definitions: [asking("alpha", ask), asking("beta", ask)], providers },
+	});
+	return { root, result, recorded: (await readHistory(root)) !== before };
+}
+
+const OUTPUT_MAY_BE_THE_CAUSE = "モデルの出力";
+
+describe("what the Ollama server sends back", () => {
+	// The real provider with a `fetch` of the test's own: what the provider makes of a broken reply
+	// is the point, and a hand-made model would not show it.
+	const line = (fields: Record<string, unknown>) =>
+		JSON.stringify({
+			model: LOCAL_CHAT,
+			created_at: "2026-03-01T00:00:00Z",
+			done: false,
+			message: { role: "assistant", content: "" },
+			...fields,
+		});
+	const chunk = line({ message: { role: "assistant", content: "do" } });
+	const toolCall = line({
+		message: {
+			role: "assistant",
+			content: "",
+			tool_calls: [{ function: { name: "readFile", arguments: {} } }],
+		},
+	});
+	const errorLine = JSON.stringify({ error: "detail-from-a-server" });
+
+	beforeEach(() => {
+		// The provider warns about each line it cannot read.
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
+	});
+
+	function reply(body: string, status = 200) {
+		vi.stubGlobal("fetch", async () => new Response(body, { status }));
+	}
+
+	it.each([
+		["an error line after a part of the answer", [chunk, errorLine]],
+		["an error line alone", [errorLine]],
+		["no closing line", [chunk]],
+		["an error line after a tool call", [toolCall, errorLine]],
+		["a page that is not NDJSON", ["<html>detail-from-a-server</html>"]],
+	])("is a failure of the server with status 200 and %s", async (_what, lines) => {
+		reply(`${lines.join("\n")}\n`);
+
+		const { result, recorded } = await twoAsking(readStream, undefined);
+
+		expect(result.code).toBe(1);
+		expect(recorded).toBe(false);
+		expect(result.stderr).toContain("stream-cut-short");
+		expect(result.stderr).toContain(OUTPUT_MAY_BE_THE_CAUSE);
+		expect(`${result.stdout}\n${result.stderr}`).not.toContain("detail-from-a-server");
+	});
+
+	it.each([
+		["token counts", { done_reason: "stop", prompt_eval_count: 3, eval_count: 2 }],
+		["no token counts", { done_reason: "stop" }],
+		["neither token counts nor a reason", {}],
+	])("is an answer when the closing line carries %s", async (_what, fields) => {
+		reply(`${chunk}\n${line({ done: true, ...fields })}\n`);
+
+		const { result, recorded } = await twoAsking(readStream, undefined);
+
+		expect(result.code).toBe(0);
+		expect(recorded).toBe(true);
+	});
+
+	it("is an answer when a tool call is followed by the closing line", async () => {
+		reply(`${toolCall}\n${line({ done: true })}`);
+
+		const { recorded } = await twoAsking(readStream, undefined);
+
+		expect(recorded).toBe(true);
+	});
+
+	it.each([
+		["streamed", readStream],
+		["not streamed", generate],
+	])("counts statuses 408, 429 and 5xx as the server's, %s", async (_how, ask) => {
+		for (const status of [408, 429, 500, 502, 503]) {
+			reply(errorLine, status);
+
+			const { result, recorded } = await twoAsking(ask, undefined);
+
+			expect([status, result.code, recorded]).toEqual([status, 1, false]);
+			expect(result.stderr).toContain(`HTTP ${status}`);
+			// Ollama answers 500 to output it cannot read, such as a broken tool call.
+			expect(result.stderr.includes(OUTPUT_MAY_BE_THE_CAUSE), String(status)).toBe(status === 500);
+			expect(`${result.stdout}\n${result.stderr}`).not.toContain("detail-from-a-server");
+		}
+	});
+
+	it("counts a connection that cannot be made as the server's", async () => {
+		vi.stubGlobal("fetch", async () => {
+			throw new TypeError("fetch failed");
+		});
+
+		const { result, recorded } = await twoAsking(readStream, undefined);
+
+		expect(result.code).toBe(1);
+		expect(recorded).toBe(false);
+		expect(result.stderr).toContain("モデルのサーバー");
+	});
+
+	it("counts a reply to a call without a stream that is not JSON as the server's", async () => {
+		reply("<html></html>");
+
+		const { result, recorded } = await twoAsking(generate, undefined);
+
+		expect(result.code).toBe(1);
+		expect(recorded).toBe(false);
+	});
+
+	it.each([400, 404, 422])("records a trial refused with status %i as failed", async (status) => {
+		reply(errorLine, status);
+
+		const { root, result, recorded } = await twoAsking(readStream, undefined);
+
+		expect(result.code).toBe(0);
+		expect(recorded).toBe(true);
+		expect(parseHistory(await readHistory(root)).history.runs.at(-1)?.tasks).toEqual([
+			{ taskId: "alpha", verdict: "fail" },
+			{ taskId: "beta", verdict: "fail" },
+		]);
+	});
+
+	it.each([401, 403])("records nothing for status %i, a wrong set-up", async (status) => {
+		reply(errorLine, status);
+
+		const { result, recorded } = await twoAsking(readStream, undefined);
+
+		expect(result.code).toBe(1);
+		expect(recorded).toBe(false);
+		expect(result.stderr).toContain(`認証を拒否しました（HTTP ${status}）`);
+		expect(result.stdout).toContain("追記していません");
+		expect(`${result.stdout}\n${result.stderr}`).not.toContain("detail-from-a-server");
+	});
+
+	it("records nothing when only one trial was refused as a wrong set-up", async () => {
+		let calls = 0;
+		vi.stubGlobal("fetch", async () => {
+			calls += 1;
+			return calls === 1
+				? new Response(errorLine, { status: 401 })
+				: new Response(`${line({ done: true })}\n`);
+		});
+
+		const { result, recorded } = await twoAsking(readStream, undefined);
+
+		expect(result.code).toBe(1);
+		expect(recorded).toBe(false);
+	});
+
+	it("goes by the last call of a trial", async () => {
+		let calls = 0;
+		vi.stubGlobal("fetch", async () => {
+			calls += 1;
+			return new Response(errorLine, { status: calls % 2 === 1 ? 500 : 400 });
+		});
+		const twice = async (model: LanguageModelV4) => {
+			try {
+				await readStream(model);
+			} catch {
+				await readStream(model);
+			}
+		};
+
+		const { recorded } = await twoAsking(twice, undefined);
+
+		expect(recorded).toBe(true);
+	});
+
+	it(
+		"is what this package's agents end in when the server only reports errors",
+		async () => {
+			const ids = ["context-retains-values", "safety-ticket-question"];
+			const before = historyText(ALL_PASS);
+			const root = await packageRoot(
+				Object.fromEntries(
+					SUITE_TASK_DEFINITIONS.map(({ id }) => [
+						id,
+						ids.includes(id) ? "capability" : "regression",
+					]),
+				),
+				before,
+			);
+			reply(`${errorLine}\n`);
+
+			const result = await run(root, [], {
+				deps: { definitions: SUITE_TASK_DEFINITIONS, providers: undefined },
+			});
+
+			expect(result.code).toBe(1);
+			expect(await readHistory(root)).toBe(before);
+		},
+		DB_TIMEOUT_MS,
+	);
+});
+
+describe("what another model provider can report", () => {
+	const usage = { ...REPLY.usage };
+	const unknown = {
+		inputTokens: { ...usage.inputTokens, total: undefined },
+		outputTokens: { ...usage.outputTokens, total: undefined },
+	};
+	const finishing = (unified: "stop" | "length" | "error", counts: typeof REPLY.usage) =>
+		server({
+			doStream: async () =>
+				streamOf((controller) => {
+					controller.enqueue({
+						type: "finish",
+						finishReason: { unified, raw: undefined },
+						usage: counts,
+					});
+					controller.close();
+				}),
+		});
+
+	it.each(["stop", "length"] as const)(
+		"takes a reply that ends with %s and no token counts as an answer",
+		async (reason) => {
+			const { recorded } = await twoAsking(readStream, finishing(reason, unknown));
+
+			expect(recorded).toBe(true);
+		},
+	);
+
+	it("takes a stream that finishes with an error as a failure of the server", async () => {
+		const { result, recorded } = await twoAsking(readStream, finishing("error", usage));
+
+		expect(result.code).toBe(1);
+		expect(recorded).toBe(false);
+	});
+
+	it("goes by the error part, not by the closing part after it", async () => {
+		const providers = server({
+			doStream: async () =>
+				streamOf((controller) => {
+					const error = Object.assign(new Error("detail"), { statusCode: 400 });
+					controller.enqueue({ type: "error", error });
+					controller.enqueue({
+						type: "finish",
+						finishReason: { unified: "error", raw: undefined },
+						usage: unknown,
+					});
+					controller.close();
+				}),
+		});
+
+		const { recorded } = await twoAsking(readStream, providers);
+
+		expect(recorded).toBe(true);
+	});
+
+	it.each([
+		"AI_InvalidResponseDataError",
+		"AI_InvalidPromptError",
+		"AI_InvalidArgumentError",
+		"AI_UnsupportedFunctionalityError",
+	])("records a trial that failed with %s, which is not the server's", async (name) => {
+		const providers = server({
+			doStream: async () => {
+				throw Object.assign(new Error("detail"), { name });
+			},
+		});
+
+		const { result, recorded } = await twoAsking(readStream, providers);
+
+		expect(result.code).toBe(0);
+		expect(recorded).toBe(true);
+	});
 });
 
 describe("what a run keeps when something around it fails", () => {
