@@ -391,6 +391,10 @@ interface ServerFault {
 interface ServerHealth {
 	/** The fault of the last call; unset when the server answered it. */
 	fault: ServerFault | undefined;
+	/** `HTTP <status>` of a request the server refused as wrong. */
+	refused: string | undefined;
+	/** Any call brought a part of an answer. */
+	answered: boolean;
 }
 
 // The SDK's names for a reply, or a request built from one, that it cannot work with.
@@ -426,6 +430,9 @@ function outputNote({ code }: ServerFault): string {
 		: "";
 }
 
+/** Parts that come before the server has said anything of its own. */
+const OPENING_PARTS: ReadonlySet<string> = new Set(["stream-start", "response-metadata", "raw"]);
+
 type ModelStream = Awaited<ReturnType<LanguageModelV4["doStream"]>>["stream"];
 type StreamPart = ModelStream extends ReadableStream<infer Part> ? Part : never;
 
@@ -444,7 +451,11 @@ function cutShort(part: StreamPart): boolean {
 }
 
 /** Passes a model stream on, reporting an error part, a reply cut short or a break to `failed`. */
-function watchStream(stream: ModelStream, failed: (error: unknown) => void): ModelStream {
+function watchStream(
+	stream: ModelStream,
+	failed: (error: unknown) => void,
+	answered: () => void,
+): ModelStream {
 	const reader = stream.getReader();
 	// An error part says more than the closing part that follows it.
 	let reported = false;
@@ -458,7 +469,7 @@ function watchStream(stream: ModelStream, failed: (error: unknown) => void): Mod
 					failed(next.value.error);
 				} else if (!reported && cutShort(next.value)) {
 					failed({ code: "stream-cut-short" });
-				}
+				} else if (!reported && !OPENING_PARTS.has(next.value.type)) answered();
 				controller.enqueue(next.value);
 			} catch (error) {
 				failed(error);
@@ -477,7 +488,13 @@ function watchStream(stream: ModelStream, failed: (error: unknown) => void): Mod
 function watchServer(model: LanguageModelV4, health: ServerHealth): LanguageModelV4 {
 	type Options = Parameters<LanguageModelV4["doStream"]>[0];
 	const failedIn = (options: Options) => (error: unknown) => {
-		if (!options.abortSignal?.aborted) health.fault = serverFault(error);
+		if (options.abortSignal?.aborted) return;
+		health.fault = serverFault(error);
+		const status = (error as { statusCode?: unknown } | null | undefined)?.statusCode;
+		if (health.fault === undefined && typeof status === "number") health.refused = `HTTP ${status}`;
+	};
+	const answered = () => {
+		health.answered = true;
 	};
 	const call = async <T>(options: Options, run: () => PromiseLike<T>): Promise<T> => {
 		try {
@@ -494,10 +511,14 @@ function watchServer(model: LanguageModelV4, health: ServerHealth): LanguageMode
 		provider: model.provider,
 		modelId: model.modelId,
 		supportedUrls: model.supportedUrls,
-		doGenerate: (options) => call(options, () => model.doGenerate(options)),
+		doGenerate: async (options) => {
+			const result = await call(options, () => model.doGenerate(options));
+			answered();
+			return result;
+		},
 		doStream: async (options) => {
 			const result = await call(options, () => model.doStream(options));
-			return { ...result, stream: watchStream(result.stream, failedIn(options)) };
+			return { ...result, stream: watchStream(result.stream, failedIn(options), answered) };
 		},
 	};
 }
@@ -556,13 +577,16 @@ async function evaluate(
 			: "mock モードです。課題ごとの固定の応答で実行するため、モデルの能力は測りません。",
 	);
 
+	let refused: string | undefined;
+	let answered = false;
+
 	const report = await interruptible(io, deps, (signal) =>
 		evals.runEvalSuite({
 			// An explicit --trials also replaces the number a task sets for itself.
 			tasks: args.trials === undefined ? selected : selected.map((task) => ({ ...task, trials })),
 			category: "capability",
 			execute: async (task, index, trialSignal) => {
-				const health: ServerHealth = { fault: undefined };
+				const health: ServerHealth = { fault: undefined, refused: undefined, answered: false };
 				const execute = createTaskExecutor({
 					clock,
 					modelFor:
@@ -579,6 +603,8 @@ async function evaluate(
 					throw error;
 				} finally {
 					faults.push(health.fault);
+					refused ??= health.refused;
+					answered ||= health.answered;
 				}
 			},
 			trials,
@@ -594,6 +620,9 @@ async function evaluate(
 	const turnedAway = finished ? faults.find((fault) => fault?.setup) : undefined;
 	const outage =
 		finished && faults.every((fault) => fault !== undefined) ? faults.at(-1) : undefined;
+	// One refusal among answers is the agent's or the model's, such as a context that grew too long.
+	// Refusals alone are a wrong key, a used-up account or a model that is gone.
+	const allRefused = finished && !answered ? refused : undefined;
 	const fewerTrials = selected.some(
 		(task) => (args.trials ?? task.trials ?? config.evals.trials) < config.evals.trials,
 	);
@@ -603,6 +632,7 @@ async function evaluate(
 	let unrecorded: string | undefined;
 	if (turnedAway !== undefined) unrecorded = "モデルのサーバーが認証を拒否した";
 	else if (outage !== undefined) unrecorded = "モデルのサーバーの失敗で全試行が終わった";
+	else if (allRefused !== undefined) unrecorded = "モデルのサーバーが 1 回も答えを返さなかった";
 	else if (args.task !== undefined) unrecorded = "--task で一部の課題だけを実行した";
 	else if (chosen === undefined) unrecorded = "mock モードで実行した";
 	else if (report.status === "aborted") unrecorded = "中断した";
@@ -675,6 +705,12 @@ async function evaluate(
 	if (outage !== undefined) {
 		io.stderr(
 			`モデルのサーバーの失敗で、すべての試行が終わりました（${outage.code}）。サーバーの状態を確かめて、もう一度実行してください。${outputNote(outage)}`,
+		);
+		return 1;
+	}
+	if (allRefused !== undefined) {
+		io.stderr(
+			`モデルのサーバーが要求を拒否し（${allRefused}）、1 回も答えを返しませんでした。API キー、利用枠、モデル ID、要求の内容（ツールの定義など）を確かめて、もう一度実行してください。`,
 		);
 		return 1;
 	}

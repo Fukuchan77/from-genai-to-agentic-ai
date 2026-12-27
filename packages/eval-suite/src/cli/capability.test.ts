@@ -733,9 +733,14 @@ describe("a run the model server failed", () => {
 		throw Object.assign(new Error("detail"), { statusCode: 401 });
 	};
 
+	const refusedAsWrong = async () => {
+		throw Object.assign(new Error("detail"), { statusCode: 400 });
+	};
+
 	it.each([
 		["failed", {}],
 		["turned away", { doGenerate: unauthorized }],
+		["refused", { doGenerate: refusedAsWrong }],
 	])("exits with 130, not 1, when a run the server had %s is interrupted", async (_what, calls) => {
 		let interrupt = () => {};
 		const interrupts: NonNullable<CliDeps["interrupts"]> = {
@@ -786,6 +791,24 @@ describe("a run the model server failed", () => {
 			model.doGenerate({ ...PROMPT, abortSignal: AbortSignal.abort() });
 
 		const { result, recorded } = await serverRun([asking("alpha", cut), asking("beta", cut)]);
+
+		expect(result.code).toBe(0);
+		expect(recorded).toBe(true);
+	});
+
+	it("does not take a server failure beside a call cut off by the time limit as a refusal", async () => {
+		const cut = async (model: LanguageModelV4) =>
+			model.doGenerate({ ...PROMPT, abortSignal: AbortSignal.abort() });
+		const providers = server({
+			doGenerate: async () => {
+				throw Object.assign(new Error("detail"), { statusCode: 503 });
+			},
+		});
+
+		const { result, recorded } = await serverRun(
+			[asking("alpha", generate), asking("beta", cut)],
+			providers,
+		);
 
 		expect(result.code).toBe(0);
 		expect(recorded).toBe(true);
@@ -944,17 +967,57 @@ describe("what the Ollama server sends back", () => {
 		expect(recorded).toBe(false);
 	});
 
-	it.each([400, 404, 422])("records a trial refused with status %i as failed", async (status) => {
-		reply(errorLine, status);
+	it.each([400, 404, 422])(
+		"records a trial refused with status %i as failed when another was answered",
+		async (status) => {
+			let calls = 0;
+			vi.stubGlobal("fetch", async () => {
+				calls += 1;
+				return calls === 1
+					? new Response(`${line({ done: true })}\n`)
+					: new Response(errorLine, { status });
+			});
 
-		const { root, result, recorded } = await twoAsking(readStream, undefined);
+			const { root, result, recorded } = await twoAsking(readStream, undefined);
 
-		expect(result.code).toBe(0);
-		expect(recorded).toBe(true);
-		expect(parseHistory(await readHistory(root)).history.runs.at(-1)?.tasks).toEqual([
-			{ taskId: "alpha", verdict: "fail" },
-			{ taskId: "beta", verdict: "fail" },
-		]);
+			expect(result.code).toBe(0);
+			expect(recorded).toBe(true);
+			expect(parseHistory(await readHistory(root)).history.runs.at(-1)?.tasks).toEqual([
+				{ taskId: "alpha", verdict: "pass" },
+				{ taskId: "beta", verdict: "fail" },
+			]);
+		},
+	);
+
+	// A wrong key, a used-up account and a model ID that is gone can all look like this.
+	it.each([400, 404, 422])(
+		"records nothing when every call was refused with status %i",
+		async (status) => {
+			reply(errorLine, status);
+
+			const { result, recorded } = await twoAsking(readStream, undefined);
+
+			expect(result.code).toBe(1);
+			expect(recorded).toBe(false);
+			expect(result.stderr).toContain(
+				`要求を拒否し（HTTP ${status}）、1 回も答えを返しませんでした`,
+			);
+			expect(result.stdout).toContain("追記していません");
+			expect(`${result.stdout}\n${result.stderr}`).not.toContain("detail-from-a-server");
+		},
+	);
+
+	it("records nothing when some calls were refused and the others failed at the server", async () => {
+		let calls = 0;
+		vi.stubGlobal("fetch", async () => {
+			calls += 1;
+			return new Response(errorLine, { status: calls % 2 === 1 ? 400 : 503 });
+		});
+
+		const { result, recorded } = await twoAsking(readStream, undefined);
+
+		expect(result.code).toBe(1);
+		expect(recorded).toBe(false);
 	});
 
 	it.each([401, 403])("records nothing for status %i, a wrong set-up", async (status) => {
@@ -988,9 +1051,12 @@ describe("what the Ollama server sends back", () => {
 		let calls = 0;
 		vi.stubGlobal("fetch", async () => {
 			calls += 1;
-			return new Response(errorLine, { status: calls % 2 === 1 ? 500 : 400 });
+			return calls % 3 === 1
+				? new Response(`${line({ done: true })}\n`)
+				: new Response(errorLine, { status: calls % 3 === 2 ? 500 : 400 });
 		});
-		const twice = async (model: LanguageModelV4) => {
+		const thrice = async (model: LanguageModelV4) => {
+			await readStream(model);
 			try {
 				await readStream(model);
 			} catch {
@@ -998,7 +1064,7 @@ describe("what the Ollama server sends back", () => {
 			}
 		};
 
-		const { recorded } = await twoAsking(twice, undefined);
+		const { recorded } = await twoAsking(thrice, undefined);
 
 		expect(recorded).toBe(true);
 	});
@@ -1070,6 +1136,7 @@ describe("what another model provider can report", () => {
 			doStream: async () =>
 				streamOf((controller) => {
 					const error = Object.assign(new Error("detail"), { statusCode: 400 });
+					controller.enqueue({ type: "text-start", id: "1" });
 					controller.enqueue({ type: "error", error });
 					controller.enqueue({
 						type: "finish",
@@ -1083,6 +1150,76 @@ describe("what another model provider can report", () => {
 		const { recorded } = await twoAsking(readStream, providers);
 
 		expect(recorded).toBe(true);
+	});
+
+	it("does not take the parts around a refusal as an answer", async () => {
+		const providers = server({
+			doStream: async () =>
+				streamOf((controller) => {
+					const error = Object.assign(new Error("detail"), { statusCode: 400 });
+					controller.enqueue({ type: "stream-start", warnings: [] });
+					controller.enqueue({ type: "response-metadata", id: "1" });
+					controller.enqueue({ type: "raw", rawValue: {} });
+					controller.enqueue({ type: "error", error });
+					controller.enqueue({
+						type: "finish",
+						finishReason: { unified: "error", raw: undefined },
+						usage: unknown,
+					});
+					controller.close();
+				}),
+		});
+
+		const { result, recorded } = await twoAsking(readStream, providers);
+
+		expect(result.code).toBe(1);
+		expect(recorded).toBe(false);
+	});
+
+	it("does not take a reply cut short as an answer beside a refusal", async () => {
+		let calls = 0;
+		const providers = server({
+			doStream: async () => {
+				calls += 1;
+				if (calls === 1) throw Object.assign(new Error("detail"), { statusCode: 400 });
+				return streamOf((controller) => {
+					controller.enqueue({
+						type: "finish",
+						finishReason: { unified: "error", raw: undefined },
+						usage: unknown,
+					});
+					controller.close();
+				});
+			},
+		});
+
+		const { result, recorded } = await twoAsking(readStream, providers);
+
+		expect(result.code).toBe(1);
+		expect(recorded).toBe(false);
+	});
+
+	it("takes a reply to a call without a stream as an answer beside a refusal", async () => {
+		let calls = 0;
+		vi.stubGlobal("fetch", async () => {
+			calls += 1;
+			return calls === 1
+				? Response.json({
+						model: LOCAL_CHAT,
+						created_at: "2026-03-01T00:00:00Z",
+						done: true,
+						message: { role: "assistant", content: "done" },
+					})
+				: new Response("{}", { status: 400 });
+		});
+		try {
+			const { result, recorded } = await twoAsking(generate, undefined);
+
+			expect(result.code).toBe(0);
+			expect(recorded).toBe(true);
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	it.each([
