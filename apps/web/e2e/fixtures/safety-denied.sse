@@ -1,0 +1,20 @@
+data: {"type":"start","messageMetadata":{"runId":"0f8fad5b-d9cb-469f-a165-70867728950e"}}
+
+data: {"type":"tool-output-denied","toolCallId":"call-2-0"}
+
+data: {"type":"start-step"}
+
+data: {"type":"text-start","id":"t3"}
+
+data: {"type":"text-delta","id":"t3","delta":"拒否されたため、回答は送っていません。"}
+
+data: {"type":"text-end","id":"t3"}
+
+data: {"type":"finish-step"}
+
+data: {"type":"data-safety-run","data":{"runId":"0f8fad5b-d9cb-469f-a165-70867728950e","status":"finished","pending":0}}
+
+data: {"type":"finish","finishReason":"stop"}
+
+data: [DONE]
+
