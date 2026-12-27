@@ -492,7 +492,6 @@ export function SafetyPanel({ models, defaultModelId, promptMaxLength }: SafetyP
 			{asking ? (
 				// A double click decides once: its second click can land on the dialog for the next
 				// request, which the learner has not read. Events from the dialog's portal pass here.
-				// biome-ignore lint/a11y/noStaticElementInteractions: it only swallows repeated clicks
 				<div
 					className="contents"
 					onClickCapture={(event) => {
