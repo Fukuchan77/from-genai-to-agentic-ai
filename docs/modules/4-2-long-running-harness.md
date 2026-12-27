@@ -226,7 +226,7 @@ git clone "$HOME"/harness-lab/out/harness-*.bundle "$HOME/harness-lab/result"
 git -C "$HOME/harness-lab/result" log --oneline
 ```
 
-bundle が複数あるときは、ファイル名を 1 つ指定してください。`progress.md` でセッションごとの出来事を、`feature_list.json` で合否を確かめ、`src/` の実装が要件どおりかを自分で読みます。**書き出されたコードはモデルが生成したもので、ホストで実行する前に中身を確認してください。**
+bundle が複数あるときは、ファイル名を 1 つ指定してください。`progress.md` でセッションごとの出来事を、`feature_list.json` で合否を確かめ、`src/` の実装が要件どおりかを自分で読みます。**書き出されたコードはモデルが生成したものです。ホストでは実行しないでください。** 動かして確かめるときは、ネットワークを切ったコンテナの中で実行します。
 
 Docker がある環境では、コンテナの隔離のテストも実行できます（Rancher Desktop では同じく `DOCKER_HOST` を付けます）。
 
