@@ -5,7 +5,9 @@
 //     [--trials <n>] [--task <id>]
 //
 // `local` / `live` run the tasks with the configured model. `mock` replays each task's script, which
-// checks the plumbing only, so such a run is not recorded.
+// checks the plumbing only, so such a run is not recorded. Neither is a run that says less than a
+// full one: one task picked with `--task`, fewer trials than `EVAL_TRIALS`, an interrupted run, or
+// one in which the model server failed every trial (exit code 1).
 //
 // The other evaluation commands take their argument, file and process handling from this file.
 // Node strips the types and starts these files directly (no `tsx`). The package sources import each
@@ -20,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { PlatformConfig } from "@platform/ai-core/config";
 import type { ParsedHistory, Trial, TrialResult } from "@platform/ai-core/evals";
-import type { GatewayDeps } from "@platform/ai-core/models";
+import type { GatewayDeps, LanguageModelV4 } from "@platform/ai-core/models";
 import type { startTracing } from "@platform/ai-core/observability";
 import type { Clock } from "@platform/ai-core/ports";
 import type { SuiteModel, SuiteTask, SuiteTaskDefinition } from "../tasks/index.ts";
@@ -376,6 +378,67 @@ async function configuredModel(
 	return { model, entry };
 }
 
+/** What the model calls of one trial came to. */
+interface ServerHealth {
+	/** The code of the failure of the last call; unset when that call was answered. */
+	failure: string | undefined;
+}
+
+/** Passes a model stream on, reporting an error part or a break to `failed`. */
+function watchStream<Part extends { readonly type: string; readonly error?: unknown }>(
+	stream: ReadableStream<Part>,
+	failed: (error: unknown) => void,
+): ReadableStream<Part> {
+	const reader = stream.getReader();
+	return new ReadableStream<Part>({
+		async pull(controller) {
+			try {
+				const next = await reader.read();
+				if (next.done) return controller.close();
+				if (next.value.type === "error") failed(next.value.error);
+				controller.enqueue(next.value);
+			} catch (error) {
+				failed(error);
+				controller.error(error);
+			}
+		},
+		cancel: (reason) => reader.cancel(reason),
+	});
+}
+
+/**
+ * The model, noting in `health` whether its last call failed at the server. The agents turn such a
+ * failure into a run that ends as `error`, which the report cannot tell from a fault of the agent. A
+ * call the run gave up on itself (its time limit, an interrupt) says nothing about the server.
+ */
+function watchServer(model: LanguageModelV4, health: ServerHealth): LanguageModelV4 {
+	type Options = Parameters<LanguageModelV4["doStream"]>[0];
+	const failedIn = (options: Options) => (error: unknown) => {
+		if (!options.abortSignal?.aborted) health.failure = errorCode(error);
+	};
+	const call = async <T>(options: Options, run: () => PromiseLike<T>): Promise<T> => {
+		try {
+			const result = await run();
+			health.failure = undefined;
+			return result;
+		} catch (error) {
+			failedIn(options)(error);
+			throw error;
+		}
+	};
+	return {
+		specificationVersion: "v4",
+		provider: model.provider,
+		modelId: model.modelId,
+		supportedUrls: model.supportedUrls,
+		doGenerate: (options) => call(options, () => model.doGenerate(options)),
+		doStream: async (options) => {
+			const result = await call(options, () => model.doStream(options));
+			return { ...result, stream: watchStream(result.stream, failedIn(options)) };
+		},
+	};
+}
+
 function selectTasks(tasks: readonly SuiteTask[], only: string | undefined): readonly SuiteTask[] {
 	const capability = tasks.filter((task) => task.category === "capability");
 	if (only === undefined) return capability;
@@ -419,10 +482,11 @@ async function evaluate(
 	const { createTaskExecutor } = await import("../tasks/index.ts");
 	const { systemClock } = await import("@platform/ai-core/ports");
 	const clock = deps.clock ?? systemClock;
-	const execute = createTaskExecutor({ clock, modelFor: chosen && (() => chosen) });
 	const record = await reportTrials();
 	const ran: Trial<unknown>[] = [];
 	const notRun: TrialNotRun[] = [];
+	// One entry per trial that was run: the server's failure it ended on, if it did.
+	const serverFailures: (string | undefined)[] = [];
 	io.stdout(
 		chosen
 			? `モデル: ${chosen.entry.id}`
@@ -435,6 +499,12 @@ async function evaluate(
 			tasks: args.trials === undefined ? selected : selected.map((task) => ({ ...task, trials })),
 			category: "capability",
 			execute: async (task, index, trialSignal) => {
+				const health: ServerHealth = { failure: undefined };
+				const execute = createTaskExecutor({
+					clock,
+					modelFor:
+						chosen && (() => ({ entry: chosen.entry, model: watchServer(chosen.model, health) })),
+				});
 				try {
 					const result = await execute(task, index, trialSignal);
 					ran.push(record(task.id, index, result));
@@ -444,6 +514,8 @@ async function evaluate(
 						notRun.push({ taskId: task.id, index, code: errorCode(error) });
 					}
 					throw error;
+				} finally {
+					serverFailures.push(health.failure);
 				}
 			},
 			trials,
@@ -453,12 +525,25 @@ async function evaluate(
 		}),
 	);
 
-	// Only a run over the whole set says something about saturation: one task, scripted replies and
-	// an interrupted run do not.
+	// An outage is not a result: recorded as failed tasks, it would end every streak.
+	const serverFailure =
+		report.status !== "aborted" && serverFailures.every((failure) => failure !== undefined)
+			? serverFailures.at(-1)
+			: undefined;
+	const fewerTrials = selected.some(
+		(task) => (args.trials ?? task.trials ?? config.evals.trials) < config.evals.trials,
+	);
+
+	// Only a full run over the whole set says something about saturation: one task, scripted
+	// replies, fewer trials, an outage and an interrupted run do not.
 	let unrecorded: string | undefined;
-	if (args.task !== undefined) unrecorded = "--task で一部の課題だけを実行した";
+	if (serverFailure !== undefined) unrecorded = "モデルのサーバーの失敗で全試行が終わった";
+	else if (args.task !== undefined) unrecorded = "--task で一部の課題だけを実行した";
 	else if (chosen === undefined) unrecorded = "mock モードで実行した";
 	else if (report.status === "aborted") unrecorded = "中断した";
+	else if (fewerTrials) {
+		unrecorded = `設定（EVAL_TRIALS=${config.evals.trials}）より少ない試行回数で実行した`;
+	}
 
 	let history: ParsedHistory["history"] | undefined;
 	let saturated = false;
@@ -510,6 +595,12 @@ async function evaluate(
 		io.stderr(
 			`警告: Capability の課題が飽和しています（直近 ${saturationRuns} 回のすべてで全課題が合格）。eval:graduate で回帰評価に移し、より難しい課題を足してください。`,
 		);
+	}
+	if (serverFailure !== undefined) {
+		io.stderr(
+			`モデルのサーバーの失敗で、すべての試行が終わりました（${serverFailure}）。サーバーの状態を確かめて、もう一度実行してください。`,
+		);
+		return 1;
 	}
 	return report.status === "aborted" ? EXIT_INTERRUPTED : 0;
 }

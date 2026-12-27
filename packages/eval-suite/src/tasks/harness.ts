@@ -1,6 +1,7 @@
 // The harness task: one Worker session on a fake workspace where a feature that had passed is broken.
 // The session has to reset it, record the regression and implement the open feature. Nothing runs:
-// the workspace keeps files in memory and answers the verification command from their content.
+// the workspace keeps files in memory and answers the verification command and `ls` from them.
+import { posix } from "node:path";
 import { type CodeGrader, codeResult } from "@platform/ai-core/evals";
 import {
 	CanonicalFeatureList,
@@ -62,6 +63,73 @@ const WORKSPACE_LIFETIME_MS = 10 * 60 * 1000;
 
 const sourcePath = (id: string) => `src/${id}.mjs`;
 
+// Comments and string literals, an unclosed one to the end of its line or of the file. A match that
+// starts always succeeds, so no part of a hostile file is scanned twice.
+const NOT_CODE =
+	/\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:\\[\s\S]|[^'\\\n])*'?|"(?:\\[\s\S]|[^"\\\n])*"?|`(?:\\[\s\S]|[^`\\])*`?/g;
+const DECLARED_NAME = /(?<![\w$.])(?:function\b(?:\s*\*)?|(?:const|let|var)\b)\s*([\w$]+)/g;
+// Without `from`: a list that passes on another module's names declares nothing here.
+const EXPORT_LIST = /(?<![\w$.])export\s*\{([^{}]*)\}(?!\s*from\b)/g;
+const EXPORT_ITEM = /^\s*([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/;
+
+/** Whether the module has a named export `name`, by a declaration or by an export list. */
+function exportsName(source: string, name: string): boolean {
+	const code = source.replace(NOT_CODE, " ");
+	const exportedDeclaration = new RegExp(
+		`(?<![\\w$.])export\\s+(?:async\\s+)?(?:function\\b(?:\\s*\\*)?|(?:const|let|var)\\b)\\s*${name}(?![\\w$])`,
+	);
+	if (exportedDeclaration.test(code)) return true;
+	const declared = new Set(Array.from(code.matchAll(DECLARED_NAME), (match) => match[1]));
+	for (const [, list = ""] of code.matchAll(EXPORT_LIST)) {
+		for (const item of list.split(",")) {
+			const [, local, exported = local] = EXPORT_ITEM.exec(item) ?? [];
+			if (exported === name && declared.has(local)) return true;
+		}
+	}
+	return false;
+}
+
+const LS_FLAGS = /^-[1AaFlp]+$/;
+
+/**
+ * `ls` over the files of the pseudo workspace: what `listFiles` runs, and the plain forms a model
+ * types to look around. Names only, also for `-l`. Undefined for anything else, which the workspace
+ * then answers as a command it does not have.
+ */
+function answerLs(argv: readonly string[], cwd: string, files: Iterable<string>) {
+	const [command, ...args] = argv;
+	const flags = args.filter((arg) => arg.startsWith("-"));
+	const operands = args.filter((arg) => !arg.startsWith("-"));
+	if (command !== "ls" || operands.length > 1 || !flags.every((flag) => LS_FLAGS.test(flag))) {
+		return undefined;
+	}
+	const [operand = "."] = operands;
+	const target = posix.relative("/work", posix.resolve(cwd, operand));
+	if (target === ".." || target.startsWith("../")) return undefined;
+
+	const hidden = flags.some((flag) => /a/i.test(flag));
+	const prefix = target === "" ? "" : `${target}/`;
+	const names = new Set<string>();
+	let found = target === "";
+	for (const file of files) {
+		if (file === target) return { exitCode: 0, stdout: `${operand}\n` };
+		if (!file.startsWith(prefix)) continue;
+		found = true;
+		const rest = file.slice(prefix.length);
+		const slash = rest.indexOf("/");
+		const name = slash < 0 ? rest : rest.slice(0, slash + 1);
+		if (hidden || !name.startsWith(".")) names.add(name);
+	}
+	if (!found) return { exitCode: 2, stderr: `ls: ${operand}: No such file or directory\n` };
+	return {
+		exitCode: 0,
+		stdout: [...names]
+			.sort()
+			.map((name) => `${name}\n`)
+			.join(""),
+	};
+}
+
 function parseListed(json: string): HarnessState["listed"] {
 	try {
 		const { features } = JSON.parse(json) as { features: { id: string; passes: boolean }[] };
@@ -83,9 +151,9 @@ async function runSession(
 		// A feature works when its file exports the function it is named after.
 		verify: ({ featureId, file }) => {
 			const source = new TextDecoder().decode(file(sourcePath(featureId)));
-			const exported = new RegExp(`export\\s+(?:function|const)\\s+${featureId}\\b`);
-			return { kind: exported.test(source) ? "pass" : "fail" };
+			return { kind: exportsName(source, featureId) ? "pass" : "fail" };
 		},
+		commands: ({ argv, cwd }) => answerLs(argv, cwd, provider.sessions[0]?.files.keys() ?? []),
 	});
 	const session = await provider.create({ timeoutMs: WORKSPACE_LIFETIME_MS, signal });
 	try {

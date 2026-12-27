@@ -139,7 +139,8 @@ async function run(
 	const code = await main(
 		{
 			argv,
-			env: { AI_RUN_MODE: "local", ...options.env },
+			// One trial is what is configured unless a test says otherwise, so a short run is recorded.
+			env: { AI_RUN_MODE: "local", EVAL_TRIALS: "1", ...options.env },
 			cwd: root,
 			stdout: (line) => out.push(line),
 			stderr: (line) => err.push(line),
@@ -478,6 +479,331 @@ describe("the history of capability runs", () => {
 		expect(await readHistory(root)).toBe(before);
 		expect(await reportFiles(root)).toEqual([]);
 	});
+});
+
+describe("a run with fewer trials than configured", () => {
+	const before = historyText(ALL_PASS, ALL_PASS);
+
+	it.each([
+		["--trials 1", ["--trials", "1"], bothTasks],
+		["--trials just below EVAL_TRIALS", ["--trials", "2"], bothTasks],
+		["a task that asks for fewer", [], [fakeTask("alpha", { trials: 1 }), fakeTask("beta")]],
+	])("is neither recorded nor judged: %s", async (_name, argv, definitions) => {
+		const root = await packageRoot(BOTH, before);
+
+		const result = await run(root, argv, {
+			env: { EVAL_TRIALS: "3" },
+			deps: { definitions },
+		});
+
+		expect(result.code).toBe(0);
+		expect(await readHistory(root)).toBe(before);
+		expect((await readReport(root)).report.saturated).toBe(false);
+		expect(result.stdout).toContain("EVAL_TRIALS=3");
+		expect(result.stdout).toContain("追記していません");
+	});
+
+	it.each([
+		["as many as configured", ["--trials", "3"]],
+		["more than configured", ["--trials", "4"]],
+		["the configured number", []],
+	])("does not include a run with %s", async (_name, argv) => {
+		const root = await packageRoot(BOTH);
+
+		await run(root, argv, { env: { EVAL_TRIALS: "3" }, deps: { definitions: bothTasks } });
+
+		expect(parseHistory(await readHistory(root)).history.runs).toHaveLength(1);
+	});
+});
+
+const PROMPT: Parameters<LanguageModelV4["doStream"]>[0] = {
+	prompt: [{ role: "user", content: [{ type: "text", text: "go" }] }],
+};
+
+type StreamPart =
+	Awaited<ReturnType<LanguageModelV4["doStream"]>>["stream"] extends ReadableStream<infer Part>
+		? Part
+		: never;
+
+const serverDown = () =>
+	Object.assign(new Error("detail-from-a-server"), { code: "ERR_TEST_SERVER" });
+
+const REPLY: Awaited<ReturnType<LanguageModelV4["doGenerate"]>> = {
+	content: [{ type: "text", text: "done" }],
+	finishReason: { unified: "stop", raw: undefined },
+	usage: {
+		inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+		outputTokens: { total: 1, text: 1, reasoning: 0 },
+	},
+	warnings: [],
+};
+
+const streamOf = (start: (controller: ReadableStreamDefaultController<StreamPart>) => void) => ({
+	stream: new ReadableStream<StreamPart>({ start }),
+});
+
+/** A local model server that behaves as `calls` says. */
+function server(
+	calls: Partial<Pick<LanguageModelV4, "doGenerate" | "doStream">>,
+): NonNullable<CliDeps["providers"]> {
+	const fail = async (): Promise<never> => {
+		throw serverDown();
+	};
+	return {
+		ollama: () => ({
+			languageModel: (modelId: string): LanguageModelV4 => ({
+				specificationVersion: "v4",
+				provider: "fake",
+				modelId,
+				supportedUrls: {},
+				doGenerate: calls.doGenerate ?? fail,
+				doStream: calls.doStream ?? fail,
+			}),
+		}),
+	} as unknown as ProviderFactories;
+}
+
+/** Calls the model as the agents do: a failed call ends the run as `error`, it does not throw. */
+const asking = (id: string, ask: (model: LanguageModelV4) => PromiseLike<unknown>) =>
+	fakeTask(id, {
+		run: async (_input, { model }) => {
+			try {
+				await ask(model);
+			} catch {
+				return { state: { ok: false }, stopReason: "error", toolRisks: {} };
+			}
+			return { state: { ok: true }, stopReason: "completed", toolRisks: {} };
+		},
+	});
+
+const generate = (model: LanguageModelV4) => model.doGenerate(PROMPT);
+
+async function readStream(model: LanguageModelV4) {
+	const reader = (await model.doStream(PROMPT)).stream.getReader();
+	for (let next = await reader.read(); !next.done; next = await reader.read()) {
+		if (next.value.type === "error") throw next.value.error;
+	}
+}
+
+describe("a run the model server failed", () => {
+	const before = historyText(ALL_PASS, ALL_PASS);
+
+	async function serverRun(
+		definitions: readonly SuiteTaskDefinition[],
+		providers = server({}),
+		argv: readonly string[] = [],
+	) {
+		const root = await packageRoot(BOTH, before);
+		const result = await run(root, argv, { deps: { definitions, providers } });
+		return { root, result, recorded: (await readHistory(root)) !== before };
+	}
+
+	it.each([
+		["every call is refused", generate, server({})],
+		["the stream cannot be opened", readStream, server({})],
+		[
+			"the stream carries an error",
+			readStream,
+			server({
+				doStream: async () =>
+					streamOf((controller) => {
+						controller.enqueue({ type: "error", error: serverDown() });
+						controller.close();
+					}),
+			}),
+		],
+		[
+			"the stream breaks off",
+			readStream,
+			server({ doStream: async () => streamOf((controller) => controller.error(serverDown())) }),
+		],
+	])("is not recorded and exits with 1 when %s", async (_name, ask, providers) => {
+		const { root, result, recorded } = await serverRun(
+			[asking("alpha", ask), asking("beta", ask)],
+			providers,
+		);
+
+		expect(result.code).toBe(1);
+		expect(recorded).toBe(false);
+		expect(result.stderr).toContain("モデルのサーバー");
+		expect(result.stderr).toContain("ERR_TEST_SERVER");
+		expect(result.stdout).toContain("追記していません");
+		expect(`${result.stdout}\n${result.stderr}`).not.toContain("detail-from-a-server");
+		// What did run is still there to read.
+		expect((await readReport(root)).report.tasks.map((task) => task.verdict)).toEqual([
+			"fail",
+			"fail",
+		]);
+	});
+
+	it("counts a run that throws, and one task picked with --task", async () => {
+		const throwing = fakeTask("alpha", {
+			run: async (_input, { model }) => {
+				await generate(model);
+				throw new Error("not reached");
+			},
+		});
+
+		const { result, recorded } = await serverRun([throwing, fakeTask("beta")], server({}), [
+			"--task",
+			"alpha",
+		]);
+
+		expect(result.code).toBe(1);
+		expect(recorded).toBe(false);
+		expect(result.stderr).toContain("モデルのサーバー");
+	});
+
+	it("counts a server that answered first and then went away", async () => {
+		let calls = 0;
+		const providers = server({
+			doGenerate: async () => {
+				calls += 1;
+				if (calls % 2 === 0) throw serverDown();
+				return REPLY;
+			},
+		});
+		const twice = async (model: LanguageModelV4) => {
+			await generate(model);
+			await generate(model);
+		};
+
+		const { result, recorded } = await serverRun(
+			[asking("alpha", twice), asking("beta", twice)],
+			providers,
+		);
+
+		expect(result.code).toBe(1);
+		expect(recorded).toBe(false);
+	});
+
+	it.each([
+		["the first", 1],
+		["the last", 2],
+	])("records a run in which only %s trial was lost to the server", async (_which, lost) => {
+		let calls = 0;
+		const providers = server({
+			doGenerate: async () => {
+				calls += 1;
+				if (calls === lost) throw serverDown();
+				return REPLY;
+			},
+		});
+
+		const { result, recorded } = await serverRun(
+			[asking("alpha", generate), asking("beta", generate)],
+			providers,
+		);
+
+		expect(result.code).toBe(0);
+		expect(recorded).toBe(true);
+	});
+
+	it("records a run in which a failed call was answered on the next try", async () => {
+		let calls = 0;
+		const providers = server({
+			doGenerate: async () => {
+				calls += 1;
+				if (calls % 2 === 1) throw serverDown();
+				return REPLY;
+			},
+		});
+		const retrying = async (model: LanguageModelV4) => {
+			try {
+				await generate(model);
+			} catch {
+				await generate(model);
+			}
+		};
+
+		const { result, recorded } = await serverRun(
+			[asking("alpha", retrying), asking("beta", retrying)],
+			providers,
+		);
+
+		expect(result.code).toBe(0);
+		expect(recorded).toBe(true);
+	});
+
+	it("exits with 130, not 1, when a run the server had failed is interrupted", async () => {
+		let interrupt = () => {};
+		const interrupts: NonNullable<CliDeps["interrupts"]> = {
+			once: (_event, listener) => {
+				interrupt = listener;
+			},
+			removeListener: () => {},
+		};
+		const stopped = fakeTask("beta", {
+			run: async (_input, { signal }) => {
+				interrupt();
+				signal.throwIfAborted();
+				throw new Error("the signal was not aborted");
+			},
+		});
+		const root = await packageRoot(BOTH, before);
+
+		const result = await run(root, [], {
+			deps: {
+				definitions: [asking("alpha", generate), stopped],
+				providers: server({}),
+				interrupts,
+			},
+		});
+
+		expect(result.code).toBe(130);
+		expect(await readHistory(root)).toBe(before);
+		expect(result.stderr).not.toContain("モデルのサーバー");
+	});
+
+	it("passes a cancel of the model's stream on to the server", async () => {
+		const reasons: unknown[] = [];
+		const providers = server({
+			doStream: async () => ({
+				stream: new ReadableStream<StreamPart>({ cancel: (reason) => void reasons.push(reason) }),
+			}),
+		});
+		const cancelling = async (model: LanguageModelV4) =>
+			(await model.doStream(PROMPT)).stream.cancel("enough");
+
+		await serverRun([asking("alpha", cancelling), fakeTask("beta")], providers);
+
+		expect(reasons).toEqual(["enough"]);
+	});
+
+	it("records a run whose calls the run's own time limit cut off", async () => {
+		const cut = async (model: LanguageModelV4) =>
+			model.doGenerate({ ...PROMPT, abortSignal: AbortSignal.abort() });
+
+		const { result, recorded } = await serverRun([asking("alpha", cut), asking("beta", cut)]);
+
+		expect(result.code).toBe(0);
+		expect(recorded).toBe(true);
+	});
+
+	it(
+		"is what the agents of this package's tasks end in when the server refuses every call",
+		async () => {
+			const ids = ["context-retains-values", "safety-ticket-question"];
+			const root = await packageRoot(
+				Object.fromEntries(
+					SUITE_TASK_DEFINITIONS.map(({ id }) => [
+						id,
+						ids.includes(id) ? "capability" : "regression",
+					]),
+				),
+				before,
+			);
+
+			const result = await run(root, [], {
+				deps: { definitions: SUITE_TASK_DEFINITIONS, providers: server({}) },
+			});
+
+			expect(result.code).toBe(1);
+			expect(result.stderr).toContain("モデルのサーバー");
+			expect(await readHistory(root)).toBe(before);
+		},
+		DB_TIMEOUT_MS,
+	);
 });
 
 describe("what a run keeps when something around it fails", () => {
