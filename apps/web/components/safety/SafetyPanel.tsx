@@ -10,7 +10,14 @@ import {
 	type UIMessageChunk,
 	uiMessageChunkSchema,
 } from "ai";
-import { type FormEvent, type RefObject, useEffect, useRef, useState } from "react";
+import {
+	type FormEvent,
+	type RefObject,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { isRecord } from "@/components/agent/cards/shared";
 import { InjectionWarnings, latestInjectionWarnings } from "@/components/agent/ToolAgentPanel";
 import { isToolPart, type ToolPartLike, ToolPartView } from "@/components/agent/ToolPartView";
@@ -48,6 +55,9 @@ type Failure = StreamError & { readonly note?: string | undefined };
 const UNEXPECTED: Failure = { code: "unexpected", message: UNEXPECTED_ERROR_MESSAGE };
 const ENDED_EARLY: Failure = { code: "unexpected", message: "応答が途中で終わりました。" };
 const DECIDED_NOTE = "送った判断は取り消せません。承認した操作は実行されている可能性があります。";
+const MAY_HAVE_RUN = "承認した操作は実行されている可能性があります。";
+const EARLIER_DECISION_STANDS =
+	"前に送った判断が有効なままの可能性があります。この実行は続けずに中止してください。";
 const FINISHED = "実行が終わりました。";
 const STOPPED = "停止しました。停止の前に始まった操作は、実行されていることがあります。";
 
@@ -163,6 +173,12 @@ function withDecision(message: UIMessage, approvalId: string, approved: boolean)
 	};
 }
 
+/** Whether the server has taken an approval of a call that has no result yet. */
+const hasApprovedCall = (message: UIMessage) =>
+	message.parts.some(
+		(part) => isToolUIPart(part) && part.state === "approval-responded" && part.approval.approved,
+	);
+
 function PartView({ part }: { readonly part: UIMessage["parts"][number] }) {
 	if (part.type === "text") {
 		return <p className="whitespace-pre-wrap break-words">{part.text}</p>;
@@ -190,6 +206,10 @@ export function SafetyPanel({ models, defaultModelId, promptMaxLength }: SafetyP
 	const [notice, setNotice] = useState<string>();
 	/** Approval requests the server will not take an answer for. */
 	const [refused, setRefused] = useState<ReadonlySet<string>>(new Set<string>());
+	/** Decisions sent without learning whether the server has them, by approval ID. */
+	const [unconfirmed, setUnconfirmed] = useState<ReadonlyMap<string, boolean>>(new Map());
+	/** Set when an earlier decision may stand against the latest one: the run must not go on. */
+	const [mustEnd, setMustEnd] = useState(false);
 	/** The request in flight. Only one at a time. */
 	const requestRef = useRef<AbortController>(undefined);
 	/** The ID of the run while the server may still hold it. */
@@ -200,7 +220,7 @@ export function SafetyPanel({ models, defaultModelId, promptMaxLength }: SafetyP
 	// a reload or a closed tab only hides the page, which may still come back from the cache.
 	useEffect(() => {
 		const hide = () => {
-			if (openRunRef.current === undefined) return;
+			if (openRunRef.current === undefined && requestRef.current === undefined) return;
 			requestRef.current?.abort();
 			requestRef.current = undefined;
 			releaseRun(openRunRef);
@@ -223,9 +243,10 @@ export function SafetyPanel({ models, defaultModelId, promptMaxLength }: SafetyP
 	const busy = phase === "running" || phase === "answering";
 	const tooLong = [...prompt.trim()].length > promptMaxLength;
 	const canSend = !busy && prompt.trim() !== "" && !tooLong;
-	const pending = run?.message ? nextRequest(run.message, refused) : undefined;
+	const pending = run?.message && !mustEnd ? nextRequest(run.message, refused) : undefined;
 	const asking = phase === "awaiting" ? pending : undefined;
 	const held = phase === "held" || (phase === "awaiting" && pending === undefined);
+	const doubtful = mustEnd || (pending !== undefined && unconfirmed.has(pending.approvalId));
 	const warnings = latestInjectionWarnings(run?.message ? [run.message] : []);
 	const status =
 		phase === "running"
@@ -235,8 +256,23 @@ export function SafetyPanel({ models, defaultModelId, promptMaxLength }: SafetyP
 				: asking
 					? "承認を待っています"
 					: held
-						? "この実行は承認を待ったままです。"
+						? doubtful
+							? "判断が届いたかどうかを確かめられません。"
+							: "この実行は承認を待ったままです。"
 						: notice;
+
+	// A key held down since the last dialog would answer this one before it is read. On the window,
+	// ahead of the dialog's own listener for Escape, which leaves a prevented key press alone.
+	const askingFor = asking?.approvalId;
+	useLayoutEffect(() => {
+		if (askingFor === undefined) return;
+		const ignoreHeldKey = (event: KeyboardEvent) => {
+			if (!event.repeat || !["Enter", "Escape", " "].includes(event.key)) return;
+			event.preventDefault();
+		};
+		window.addEventListener("keydown", ignoreHeldKey, true);
+		return () => window.removeEventListener("keydown", ignoreHeldKey, true);
+	}, [askingFor]);
 
 	function showMessage(message: UIMessage) {
 		setRun((current) => current && { ...current, message });
@@ -297,6 +333,8 @@ export function SafetyPanel({ models, defaultModelId, promptMaxLength }: SafetyP
 		setFailure(undefined);
 		setNotice(undefined);
 		setRefused(new Set());
+		setUnconfirmed(new Map());
+		setMustEnd(false);
 		try {
 			const body = { prompt: text, modelId, readOnly };
 			const response = await postJson("/api/safety/runs", body, request.signal);
@@ -320,6 +358,20 @@ export function SafetyPanel({ models, defaultModelId, promptMaxLength }: SafetyP
 		requestRef.current = request;
 		setPhase("answering");
 		setFailure(undefined);
+		const earlier = unconfirmed.get(approvalId);
+		// The last decision of a step also starts the calls approved before it.
+		const approvedBefore = hasApprovedCall(run.message);
+		/** The server may or may not have the decision: its answer to the next one tells. */
+		const doubt = (error: Failure) => {
+			setUnconfirmed((current) =>
+				new Map(current).set(approvalId, approved || current.get(approvalId) === true),
+			);
+			setFailure({
+				...error,
+				note: approved || earlier || approvedBefore ? MAY_HAVE_RUN : undefined,
+			});
+			setPhase("held");
+		};
 		/** Set once the server has taken the decision. */
 		let decided: UIMessage | undefined;
 		try {
@@ -329,7 +381,13 @@ export function SafetyPanel({ models, defaultModelId, promptMaxLength }: SafetyP
 			if (!response.ok) {
 				const error = await readFailure(response);
 				if (request.signal.aborted) return;
-				setFailure(error);
+				// A failure the server cannot name can come after the decision was taken.
+				if (error.code === UNEXPECTED.code) {
+					doubt(error);
+					return;
+				}
+				const mayHaveRun = earlier || (earlier === false && approvedBefore);
+				setFailure({ ...error, note: mayHaveRun ? MAY_HAVE_RUN : undefined });
 				if (response.status === 410) {
 					// The run is gone; there is nothing to give up.
 					openRunRef.current = undefined;
@@ -338,7 +396,11 @@ export function SafetyPanel({ models, defaultModelId, promptMaxLength }: SafetyP
 				}
 				// 409: the server will not take an answer for this request, now or later.
 				if (response.status === 409) {
-					setRefused((current) => new Set(current).add(approvalId));
+					if (earlier === undefined) setRefused((current) => new Set(current).add(approvalId));
+					else {
+						setFailure({ ...error, note: EARLIER_DECISION_STANDS });
+						setMustEnd(true);
+					}
 				}
 				setPhase("held");
 				return;
@@ -355,11 +417,7 @@ export function SafetyPanel({ models, defaultModelId, promptMaxLength }: SafetyP
 		} catch {
 			if (request.signal.aborted) return;
 			if (decided) fail({ ...UNEXPECTED, note: DECIDED_NOTE });
-			else {
-				// The server may or may not have the decision: its answer to the next one tells.
-				setFailure(UNEXPECTED);
-				setPhase("held");
-			}
+			else doubt(UNEXPECTED);
 		} finally {
 			finishRequest(request);
 		}
@@ -372,6 +430,8 @@ export function SafetyPanel({ models, defaultModelId, promptMaxLength }: SafetyP
 		setPhase("idle");
 		setFailure(undefined);
 		setNotice(STOPPED);
+		// The button that was pressed goes away.
+		progressRef.current?.focus();
 	}
 
 	function handleSubmit(event: FormEvent<HTMLFormElement>) {

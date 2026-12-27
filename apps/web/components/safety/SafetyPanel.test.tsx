@@ -773,6 +773,214 @@ describe("SafetyPanel: answering an approval request", () => {
 		expect(screen.queryByRole("alert")?.textContent).not.toContain("予期しないエラー");
 	});
 
+	describe("when it is not known whether a decision arrived", () => {
+		const lost = () => Promise.reject(new TypeError("fetch failed"));
+		const MAY_HAVE_RUN = "承認した操作は実行されている可能性があります。";
+
+		/** Approves the first of two requests, and the answer to that is lost. */
+		async function approveAndLoseTheReply(...later: readonly (Response | Reply)[]) {
+			reply(eventStream(TWO_REQUESTS), lost, ...later);
+			renderPanel();
+			send();
+			await dialog();
+			approve();
+			await screen.findByRole("button", { name: "承認の判断に戻る" });
+		}
+
+		it("does not claim that the run still waits, and says an approved call may have run", async () => {
+			await approveAndLoseTheReply();
+
+			expect(screen.getByRole("status").textContent).toBe(
+				"判断が届いたかどうかを確かめられません。",
+			);
+			expect(screen.getByText(MAY_HAVE_RUN, { exact: false })).toBeTruthy();
+		});
+
+		// The server also fails this way after it has taken the decision and dropped the run.
+		it("doubts the decision after a failure the server does not explain", async () => {
+			reply(eventStream(TWO_REQUESTS), refusal(500, "unexpected", "予期しないエラーです。"));
+			renderPanel();
+			send();
+			await dialog();
+			approve();
+
+			await screen.findByText("予期しないエラーです。");
+			expect(screen.getByRole("status").textContent).toBe(
+				"判断が届いたかどうかを確かめられません。",
+			);
+			expect(screen.getByText(MAY_HAVE_RUN, { exact: false })).toBeTruthy();
+		});
+
+		it("keeps warning about a lost approval after a lost denial", async () => {
+			await approveAndLoseTheReply(lost);
+
+			fireEvent.click(screen.getByRole("button", { name: "承認の判断に戻る" }));
+			await dialog();
+			deny();
+			await screen.findByRole("button", { name: "承認の判断に戻る" });
+			expect(screen.getByText(MAY_HAVE_RUN, { exact: false })).toBeTruthy();
+
+			reply(refusal(410, "approval-expired", "失効しました。"));
+			fireEvent.click(screen.getByRole("button", { name: "承認の判断に戻る" }));
+			await dialog();
+			deny();
+
+			await screen.findByText("失効しました。");
+			expect(screen.getByText(MAY_HAVE_RUN, { exact: false })).toBeTruthy();
+		});
+
+		it("does not warn about a run call when the lost decision was a denial", async () => {
+			reply(eventStream(TWO_REQUESTS), lost);
+			renderPanel();
+			send();
+			await dialog();
+			deny();
+			await screen.findByRole("button", { name: "承認の判断に戻る" });
+
+			expect(screen.getByRole("status").textContent).toBe(
+				"判断が届いたかどうかを確かめられません。",
+			);
+			expect(screen.queryByText(MAY_HAVE_RUN, { exact: false })).toBeNull();
+		});
+
+		/** Approves the first request, which the server takes, then denies the second. */
+		async function approveThenDeny(...answers: readonly (Response | Reply)[]) {
+			reply(eventStream(TWO_REQUESTS), stillWaiting(), ...answers);
+			renderPanel();
+			send();
+			await dialog();
+			approve();
+			await waitFor(() => expect(screen.getByRole("dialog").textContent).toContain("writeFile"));
+			deny();
+		}
+
+		// The last decision starts the run again, and with it the call approved before.
+		it("warns about the approved call when the last decision, a denial, is lost", async () => {
+			await approveThenDeny(lost, refusal(410, "approval-expired", "失効しました。"));
+
+			fireEvent.click(await screen.findByRole("button", { name: "承認の判断に戻る" }));
+			await dialog();
+			deny();
+
+			await screen.findByText("失効しました。");
+			expect(screen.getByText(MAY_HAVE_RUN, { exact: false })).toBeTruthy();
+		});
+
+		it("warns about the approved call as soon as the last denial is lost", async () => {
+			await approveThenDeny(lost);
+
+			await screen.findByRole("button", { name: "承認の判断に戻る" });
+			expect(screen.getByText(MAY_HAVE_RUN, { exact: false })).toBeTruthy();
+		});
+
+		it("does not warn about the approved call when the run expired before the last decision", async () => {
+			await approveThenDeny(refusal(410, "approval-expired", "失効しました。"));
+
+			await screen.findByText("失効しました。");
+			expect(screen.queryByText(MAY_HAVE_RUN, { exact: false })).toBeNull();
+		});
+
+		// The server kept the first answer: going on would run a call the learner has just denied.
+		it("only lets the learner end the run when the server refuses the repeated decision", async () => {
+			await approveAndLoseTheReply(refusal(409, "approval-rejected", "受け付けませんでした。"));
+
+			fireEvent.click(screen.getByRole("button", { name: "承認の判断に戻る" }));
+			await dialog();
+			deny();
+
+			await screen.findByText("前に送った判断が有効なままの可能性があります。", { exact: false });
+			expect(screen.queryByRole("dialog")).toBeNull();
+			expect(screen.queryByRole("button", { name: "承認の判断に戻る" })).toBeNull();
+			expect(screen.getByRole("status").textContent).toBe(
+				"判断が届いたかどうかを確かめられません。",
+			);
+			fireEvent.click(screen.getByRole("button", { name: "この実行を中止する" }));
+			expect(deletes().map((each) => each.url)).toEqual([RUN_URL]);
+			expect(posts()).toHaveLength(3);
+		});
+
+		it("keeps the warning when the run turns out to be gone", async () => {
+			await approveAndLoseTheReply(refusal(410, "approval-expired", "失効しました。"));
+
+			fireEvent.click(screen.getByRole("button", { name: "承認の判断に戻る" }));
+			await dialog();
+			deny();
+
+			await screen.findByText("失効しました。");
+			expect(screen.getByText(MAY_HAVE_RUN, { exact: false })).toBeTruthy();
+		});
+
+		it("goes on to the next request once the repeated decision is taken", async () => {
+			await approveAndLoseTheReply(
+				stillWaiting(),
+				refusal(409, "approval-rejected", "受け付けませんでした。"),
+			);
+
+			fireEvent.click(screen.getByRole("button", { name: "承認の判断に戻る" }));
+			await dialog();
+			deny();
+			await waitFor(() => expect(screen.getByRole("dialog").textContent).toContain("writeFile"));
+			approve();
+
+			// This request was refused on its own account; no earlier decision on it is in doubt.
+			await screen.findByText("受け付けませんでした。");
+			expect(screen.queryByText("前に送った判断", { exact: false })).toBeNull();
+		});
+
+		it("starts the next run without the doubt of the last one", async () => {
+			await approveAndLoseTheReply(
+				refusal(409, "approval-rejected", "受け付けませんでした。"),
+				eventStream(TWO_REQUESTS),
+				refusal(409, "approval-rejected", "受け付けませんでした。"),
+			);
+			fireEvent.click(screen.getByRole("button", { name: "承認の判断に戻る" }));
+			await dialog();
+			deny();
+			await screen.findByText("前に送った判断", { exact: false });
+
+			send();
+			await dialog();
+			approve();
+
+			await screen.findByRole("button", { name: "承認の判断に戻る" });
+			expect(screen.queryByText("前に送った判断", { exact: false })).toBeNull();
+		});
+
+		it("still says that the run waits when the server says it did not take the decision", async () => {
+			reply(eventStream(TWO_REQUESTS), refusal(503, "provider-unavailable", "接続できません。"));
+			renderPanel();
+			send();
+			await dialog();
+			approve();
+
+			await screen.findByText("接続できません。");
+			expect(screen.getByRole("status").textContent).toBe("この実行は承認を待ったままです。");
+			expect(screen.queryByText(MAY_HAVE_RUN, { exact: false })).toBeNull();
+		});
+	});
+
+	it.each(["Enter", "Escape", " "])(
+		"ignores a held key (%j) that lands on the next request",
+		async (key) => {
+			reply(eventStream(TWO_REQUESTS), stillWaiting());
+			renderPanel();
+			send();
+			await dialog();
+			approve();
+			await waitFor(() => expect(screen.getByRole("dialog").textContent).toContain("writeFile"));
+
+			const button = screen.getByRole("button", { name: "拒否する" });
+			// `false`: the browser is told not to turn the key press into a click.
+			expect(fireEvent.keyDown(button, { key, repeat: true })).toBe(false);
+			await settle();
+			expect(posts()).toHaveLength(2);
+			expect(screen.getByRole("dialog").textContent).toContain("writeFile");
+
+			// Other repeated keys still work, for scrolling and moving the focus.
+			expect(fireEvent.keyDown(button, { key: "ArrowDown", repeat: true })).toBe(true);
+		},
+	);
+
 	it("does not offer to repeat a decision when the resumed run fails", async () => {
 		const stream = live();
 		reply(eventStream(recorded("safety-awaiting")), stream.reply);
@@ -1020,6 +1228,37 @@ describe("SafetyPanel: stopping and leaving", () => {
 		expect(deletes()[0]?.init.keepalive).toBe(true);
 		expect(screen.queryByRole("dialog")).toBeNull();
 		expect(screen.getByRole("status").textContent).toContain("停止しました。");
+	});
+
+	it("cancels a request that has no run ID yet when the page is hidden", async () => {
+		reply(deferred().reply);
+		renderPanel();
+		send();
+
+		act(() => {
+			window.dispatchEvent(new Event("pagehide"));
+		});
+
+		expect(posts()[0]?.init.signal?.aborted).toBe(true);
+		expect(deletes()).toHaveLength(0);
+		expect(screen.getByRole("status").textContent).toContain("停止しました。");
+	});
+
+	it.each(["停止", "この実行を中止する"])("keeps the focus on the page after %s", async (name) => {
+		reply(
+			eventStream(recorded("safety-awaiting")),
+			name === "停止" ? deferred().reply : refusal(503, "provider-unavailable", "接続できません。"),
+		);
+		renderPanel();
+		send();
+		await dialog();
+		approve();
+		const button = await screen.findByRole("button", { name });
+		button.focus();
+
+		fireEvent.click(button);
+
+		expect(document.activeElement).toBe(screen.getByRole("region", { name: "実行の経過" }));
 	});
 
 	it("changes nothing when a page without an open run is hidden", async () => {
