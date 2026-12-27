@@ -33,6 +33,9 @@ export const FIXTURE_NAMES = [
 	"marketing-recommend",
 	"mcp-chat",
 	"mcp-chat-error",
+	"safety-awaiting",
+	"safety-approved",
+	"safety-denied",
 ] as const;
 export type FixtureName = (typeof FIXTURE_NAMES)[number];
 
@@ -70,7 +73,10 @@ export type ApiPath =
 	| "/api/marketing/recommend"
 	| "/api/mcp/servers"
 	| "/api/mcp/compare"
-	| "/api/mcp/chat";
+	| "/api/mcp/chat"
+	| "/api/safety/runs"
+	| "/api/safety/runs/[id]"
+	| "/api/safety/runs/[id]/approvals";
 
 // A path with a dynamic segment is configured under its `[id]` form; the request's real path is
 // matched exactly first (so a test can still single out one id), then in this normalised form.
@@ -81,6 +87,8 @@ const DYNAMIC_PATHS: readonly (readonly [RegExp, string])[] = [
 	],
 	[/^\/api\/analysis\/sessions\/[^/]+$/, "/api/analysis/sessions/[id]"],
 	[/^\/api\/helpdesk\/tickets\/[^/]+$/, "/api/helpdesk/tickets/[id]"],
+	[/^\/api\/safety\/runs\/[^/]+\/approvals$/, "/api/safety/runs/[id]/approvals"],
+	[/^\/api\/safety\/runs\/[^/]+$/, "/api/safety/runs/[id]"],
 ];
 
 /** The `ApiPath` form of a request path: the id segment of a dynamic route becomes `[id]`. */
@@ -121,6 +129,7 @@ export type Reply =
 			readonly plan: StreamPlan;
 	  }
 	| { readonly kind: "json"; readonly status: number; readonly body: unknown }
+	| { readonly kind: "no-content" }
 	| {
 			readonly kind: "error";
 			readonly status: number;
@@ -153,6 +162,11 @@ export function jsonReply(body: JsonFixtureName | unknown, status = 200): Reply 
 			? loadJsonFixture(body as JsonFixtureName)
 			: body;
 	return { kind: "json", status, body: loaded };
+}
+
+/** Reply 204 with no body, as a request that only gives something up does. */
+export function noContentReply(): Reply {
+	return { kind: "no-content" };
 }
 
 /** Reply with a failure before the stream starts: `{ error: { code, message } }` and a status. */
@@ -385,6 +399,10 @@ export async function mockApi(
 		const index = seen.get(key) ?? 0;
 		seen.set(key, index + 1);
 		const reply = list[Math.min(index, list.length - 1)] as Reply;
+		if (reply.kind === "no-content") {
+			await route.fulfill({ status: 204 });
+			return;
+		}
 		if (reply.kind === "json") {
 			await route.fulfill({
 				status: reply.status,
