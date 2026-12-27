@@ -74,6 +74,11 @@ const MODULES: readonly {
 		title: "マーケティング",
 		description: "ペルソナの合議で文案を磨き、好みに合う商品をおすすめします。",
 	},
+	{
+		href: "/safety" as Route,
+		title: "安全設計",
+		description: "破壊的な操作の前に止まるエージェントに、承認か拒否を返して動きを確かめます。",
+	},
 ];
 
 export default async function HomePage() {
