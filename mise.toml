@@ -81,6 +81,51 @@ description = "Seed the sample data for the M3 modules (help-desk FAQ and ticket
 # local / live seed the Compose Postgres (run services:up:db first); mock seeds a throwaway in-memory database.
 run = "node --env-file-if-exists=.env.local scripts/seed-samples.ts"
 
+# The commands below run in the directory mise was called from (`dir`), so that a relative path
+# given as an argument means what was typed. Their script and .env.local are therefore named from
+# the project root. mise appends the arguments to the command.
+#
+# `raw` is for the commands that clean up on Ctrl-C and end at once on a second one. Without it, a
+# SIGINT sent to the process group where there is no terminal reaches them twice (mise passes it on
+# as well), so they end before the cleanup, which for harness:run leaves the container behind.
+[tasks."context:compact"]
+description = "Replay a conversation log and compact its history: --log <file.json> --memory <short-term,semantic,state> [--model <id>] [--ratio <0..1>]"
+dir = "{{cwd}}"
+run = 'node --env-file-if-exists="$MISE_CONFIG_ROOT/.env.local" "$MISE_CONFIG_ROOT/scripts/context/compact-log.ts"'
+
+[tasks."harness:run"]
+description = "Have agents build a requirements file inside Docker (needs harness:build): --requirements <file> --export <absolute dir> [--max-sessions <n>]"
+raw = true
+dir = "{{cwd}}"
+run = 'node --env-file-if-exists="$MISE_CONFIG_ROOT/.env.local" "$MISE_CONFIG_ROOT/scripts/harness/run.ts"'
+
+[tasks."eval:capability"]
+description = "Run the capability evaluation with the configured model, outside the gate: [--trials <n>] [--task <id>]"
+raw = true
+dir = "{{cwd}}"
+run = 'node --env-file-if-exists="$MISE_CONFIG_ROOT/.env.local" "$MISE_CONFIG_ROOT/packages/eval-suite/src/cli/capability.ts"'
+
+[tasks."eval:review"]
+description = "Print the sheet a subject-matter expert fills in for one evaluation report: --report <file.json>"
+dir = "{{cwd}}"
+run = 'node --env-file-if-exists="$MISE_CONFIG_ROOT/.env.local" "$MISE_CONFIG_ROOT/packages/eval-suite/src/cli/review.ts"'
+
+[tasks."eval:graduate"]
+description = "Move a stable capability task to the regression set that the gate runs: --task <id>"
+dir = "{{cwd}}"
+run = 'node --env-file-if-exists="$MISE_CONFIG_ROOT/.env.local" "$MISE_CONFIG_ROOT/packages/eval-suite/src/cli/graduate.ts"'
+
+[tasks."eval:synthesize"]
+description = "Generate candidate evaluation tasks for a person to review: --brief <file> --count <n>"
+raw = true
+dir = "{{cwd}}"
+run = 'node --env-file-if-exists="$MISE_CONFIG_ROOT/.env.local" "$MISE_CONFIG_ROOT/packages/eval-suite/src/cli/synthesize.ts"'
+
+[tasks."eval:accept"]
+description = "Move reviewed candidates into the task data: --candidates <file> --ids <id,...>"
+dir = "{{cwd}}"
+run = 'node --env-file-if-exists="$MISE_CONFIG_ROOT/.env.local" "$MISE_CONFIG_ROOT/packages/eval-suite/src/cli/accept.ts"'
+
 [tasks."e2e:fixtures"]
 description = "Regenerate the E2E SSE fixtures from the Route Handlers in mock mode"
 env = { SSE_FIXTURES = "write", AI_TEST_RUN_MODE = "mock", AI_TEST_SUITE = "gate" }
@@ -233,7 +278,7 @@ run = "node scripts/check-docs.mjs"
 # the refused run must print its reason (on stderr) too. The runs get a clean environment: a model
 # or recording chosen in the shell for `local` would be refused in `mock`.
 [tasks."check:cli-start"]
-description = "Start the context:compact command as a real process in mock mode and check its exit codes"
+description = "Start the context:compact and harness:run commands as real processes in mock mode and check their exit codes"
 run = '''
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT HUP INT TERM
@@ -259,7 +304,20 @@ if [ "$status" -ne 1 ] || ! grep -q -e '--ratio は' "$work_dir/stderr"; then
   echo "check:cli-start: context:compact must refuse --ratio 5 with its reason and exit code 1 (got $status)" >&2
   exit 1
 fi
-echo "check:cli-start: 2 runs of context:compact passed"
+
+# Only a refused run: this check needs no Docker. Were the arguments no longer checked, the run
+# would go on to Docker, where an image that does not exist keeps it from starting a container.
+status=0
+env -i PATH="$PATH" HOME="$HOME" AI_RUN_MODE=mock TRACE_ENABLED=false \
+  HARNESS_IMAGE=cli-start-check-no-such-image \
+  node scripts/harness/run.ts --requirements "$work_dir/log.json" --export "$work_dir" \
+  --max-sessions 0 > "$work_dir/stdout" 2> "$work_dir/stderr" || status=$?
+if [ "$status" -ne 1 ] || ! grep -q -e '--max-sessions は' "$work_dir/stderr"; then
+  cat "$work_dir/stdout" "$work_dir/stderr"
+  echo "check:cli-start: harness:run must refuse --max-sessions 0 with its reason and exit code 1 (got $status)" >&2
+  exit 1
+fi
+echo "check:cli-start: 2 runs of context:compact and 1 of harness:run passed"
 '''
 
 [tasks."check:model-ids"]
@@ -268,10 +326,10 @@ run = "node scripts/check-model-ids.mjs"
 
 [tasks."check:client-bundle"]
 description = "Build the web app with sentinel secrets and check the client bundle for them"
-env = { AI_RUN_MODE = "mock", NODE_ENV = "production", ANTHROPIC_API_KEY = "changeme-bundle-sentinel-anthropic", TAVILY_API_KEY = "changeme-bundle-sentinel-tavily", COHERE_API_KEY = "changeme-bundle-sentinel-cohere", E2B_API_KEY = "changeme-bundle-sentinel-e2b", GITHUB_TOKEN = "changeme-bundle-sentinel-github" }
+env = { AI_RUN_MODE = "mock", NODE_ENV = "production", ANTHROPIC_API_KEY = "changeme-bundle-sentinel-anthropic", TAVILY_API_KEY = "changeme-bundle-sentinel-tavily", COHERE_API_KEY = "changeme-bundle-sentinel-cohere", E2B_API_KEY = "changeme-bundle-sentinel-e2b", GITHUB_TOKEN = "changeme-bundle-sentinel-github", LANGFUSE_SECRET_KEY = "changeme-bundle-sentinel-langfuse" }
 run = """
 pnpm --filter web exec next build
-node scripts/check-client-bundle.mjs --dir apps/web/.next/static --sentinel changeme-bundle-sentinel-anthropic --sentinel changeme-bundle-sentinel-tavily --sentinel changeme-bundle-sentinel-cohere --sentinel changeme-bundle-sentinel-e2b --sentinel changeme-bundle-sentinel-github
+node scripts/check-client-bundle.mjs --dir apps/web/.next/static --sentinel changeme-bundle-sentinel-anthropic --sentinel changeme-bundle-sentinel-tavily --sentinel changeme-bundle-sentinel-cohere --sentinel changeme-bundle-sentinel-e2b --sentinel changeme-bundle-sentinel-github --sentinel changeme-bundle-sentinel-langfuse
 """
 
 [tasks."check:repo-rules"]
