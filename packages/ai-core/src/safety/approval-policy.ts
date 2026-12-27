@@ -31,7 +31,8 @@ export function decideApproval(input: ApprovalPolicyInput): ApprovalDecision {
 	if (input.inputViolations.length > 0) {
 		return { type: "denied", reason: REASON_INPUT_VIOLATION };
 	}
-	const needsApproval = input.risk === "destructive" || (input.risk === "write" && input.tainted);
-	if (!needsApproval) return "not-applicable";
+	const requiresApproval =
+		input.risk === "destructive" || (input.risk === "write" && input.tainted);
+	if (!requiresApproval) return "not-applicable";
 	return input.interactive ? "user-approval" : { type: "denied", reason: REASON_NO_LEARNER };
 }
