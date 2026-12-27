@@ -339,6 +339,7 @@ flowchart TD
   - `/api/agent/tools`、`/api/mcp/chat`、`/api/mcp/compare`、`/api/rag/agent` の run も `withRunSpan` の中で走らせる（比較は実行ごとに 1 つ）
   - `components/safety/ApprovalDialog.tsx`: props `{ open: boolean; toolName: string; input: unknown; onApprove: () => void; onDeny: () => void }`。表示に専念し、照合・消費・監査を持たない。閉じる操作は拒否とする（Esc とオーバーレイも拒否）。
   - `components/safety/SafetyPanel.tsx`、`components/safety/InjectionWarning.tsx`、`components/agent/ToolPartView.tsx` に `approval-requested` / `approval-responded` / `output-denied` のラベルを追加
+  - `mock` のとき、`/safety` に入力例 3 件（削除、外部コンテンツの後の書き込み、読むだけ）を示す。応答は `fixtures/scenarios/m4-4.ts` のシナリオで、許可ルートのパスはサーバーがゲートウェイに渡す。`ScenarioMatch` は直前のツール結果の種別（成功・拒否・失敗）でも照合できる
 - **Owns**: HTTP の検証順（`guardRequest` → 厳格スキーマ → 台帳）、承認待ちの run の保持と失効。
 - **Does NOT own**: 承認方針と台帳（C7）、エージェントの組み立て（C12）。
 - **Requirements**: 4.2、4.3、4.4、4.5、4.9、4.10（警告の表示）、4.11、4.12、4.13、5.3
@@ -681,6 +682,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | `web/instrumentation.ts`、`instrumentation.test.ts` | Modify | トレースの起動 |
 | `web/next.config.ts` | 変更なし | S-4 の実測で、OpenTelemetry の `serverExternalPackages` なしでも `next build` + `next start` と `next dev` の両方で `instrumentation.ts` から SDK が起動し OTLP を送れたため、足さない（research「スパイクの実測結果」） |
 | `web/e2e/safety.spec.ts`、`web/e2e/support/mock-api.ts` | Create / Modify | 承認・拒否の画面操作の E2E（3 エンジン） |
+| `packages/ai-core/fixtures/scenarios/m4-4.ts`、`ai-core/mock/scenario.ts`、`ai-core/mock/index.ts`、`ai-core/models/gateway.ts` と各テスト、`ai-core/safety/scenarios.test.ts` | Create / Modify | `mock` で `/safety` を試すシナリオ、ツール結果の種別での照合、既定のゲートウェイへの登録 |
 | `web/app/page.tsx` | Modify | トップページから `/safety` への導線 |
 | `web/app/api/agent/tools/route.ts`、`web/app/api/mcp/chat/route.ts`、`web/app/api/mcp/compare/route.ts`、`web/app/api/rag/agent/route.ts` と各 `route.test.ts` | Modify | `RunSafety` の配線、`data-injection-warning` の送出、最終出力を `createSanitizingUIStream` に通す（4.7、4.10、4.11）、指示文のテンプレート化 |
 | `web/app/api/research/route.ts`、`web/app/api/helpdesk/route.ts` と各 `route.test.ts` | Modify | ドメインイベントの `injection-warning` を流し、最終の回答・レポートを `sanitizeText` / `sanitizeStructured` に通す（4.10、4.11） |
