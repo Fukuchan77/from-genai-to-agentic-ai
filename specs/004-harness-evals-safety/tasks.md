@@ -75,6 +75,8 @@
   `workflow-no-agent-loop` は、23.1 で足した 4 ファイルに限り、`agents/` からの `import type` と `agents/stop-reason` からの import を許す。`workflows/` と `patterns/` の規則は変えない。
   `approval-config-scope` の (c) は、`generateText` / `streamText` にオブジェクトリテラル以外を渡す呼び出しも違反にする（plan の C22 に追記）。
   許可しない値による拒否を監査ログに記録する 7.5 を足し、25.2 をその後に置いた。
+- 第 21 波のチェックポイントで学習者が決めた変更（2026-12-27）: 20.14 の境界に `docs/modules/4-4-safety-and-observability.md` を加えた（`mock` のシナリオがないという記述が古くなるため）。
+  7.5 も同じ文書を変えるので、20.14 を 7.5 の後に置いた。
 - `zod` を依存に持つのは `packages/ai-core` だけ。`apps/web`、`packages/eval-suite`、`scripts/` が検証に使うスキーマは `ai-core` に置き、公開 API から使う。
 - 8.2 以降に書くテストは、`externalContent` を宣言したツールを含む集合を `buildToolSet` で組み立てるとき、20.13 より前でも `createRunSafety` を
   `runtime.safety` に渡す（20.13 で必須になる。渡さないテストを残すと、20.13 の境界の外のテストが落ちる）。
@@ -1176,11 +1178,11 @@ _Traces:_ REQ-004, REQ-005, C12, C19
   _Prove:_ `safety` の必須 → 検査を外す; 宣言のないツールには求めない → すべてのツールで `safety` を要求する（電卓だけの集合のテストが落ちる）
 
 - [ ] 20.14 (P) `mock` で `/safety` を試せるシナリオ
-  _Boundary:_ `packages/ai-core/fixtures/scenarios/m4-4.ts`, `ai-core/mock/scenario.ts`, `ai-core/mock/resolve.test.ts`, `ai-core/mock/index.ts`, `ai-core/mock/m3-scenarios.test.ts`, `ai-core/models/gateway.ts`, `ai-core/models/gateway.test.ts`, `ai-core/safety/scenarios.test.ts`, `web/lib/server/platform.ts`, `web/lib/server/platform.test.ts`, `web/app/api/safety/runs/[runId]/approvals/route.test.ts`, `web/components/safety/SafetyPanel.tsx`, `web/components/safety/SafetyPanel.test.tsx`, `web/app/safety/page.tsx`
-  _Depends:_ 20.4, 20.7
+  _Boundary:_ `packages/ai-core/fixtures/scenarios/m4-4.ts`, `ai-core/mock/scenario.ts`, `ai-core/mock/resolve.test.ts`, `ai-core/mock/index.ts`, `ai-core/mock/m3-scenarios.test.ts`, `ai-core/models/gateway.ts`, `ai-core/models/gateway.test.ts`, `ai-core/safety/scenarios.test.ts`, `web/lib/server/platform.ts`, `web/lib/server/platform.test.ts`, `web/app/api/safety/runs/[runId]/approvals/route.test.ts`, `web/components/safety/SafetyPanel.tsx`, `web/components/safety/SafetyPanel.test.tsx`, `web/app/safety/page.tsx`, `docs/modules/4-4-safety-and-observability.md`
+  _Depends:_ 7.5, 20.4, 20.7, 24.4
   _Requirements:_ 4.2, 4.3, 4.4, 4.6, 4.8
   _Traces:_ REQ-004, C12, C19
-  _Done when:_ `AI_RUN_MODE=mock` の既定のゲートウェイが、安全設計の入力例 3 件に応答する。(a) 削除: デモ用のファイルを自分で作ってから削除を求め、承認待ちになる。(b) 外部コンテンツの後の書き込み: ワークスペースのファイルを読んだ後の書き込みが承認待ちになる。(c) 読むだけ: 一覧だけで承認なしに終わる。(a) と (b) は、承認でも拒否でも最後の回答まで進み、回答は実際の結果（実行した、拒否された、ツールが失敗した）と一致する。そのため `ScenarioMatch` に直前のツール結果の種別（成功・拒否・失敗）の条件を足し、条件のない既存のシナリオの照合は変えない。読み取り専用で (a) か (b) を送ると、ファイルを変えず、実行したと答えずに終わる。ファイルのツールは絶対パスしか受け付けないので、パスはサーバーが解決した許可ルートから組み立て、利用者の環境のパスを fixture に書かない。書き込みと削除の対象はデモ用の固定の名前のファイルだけで、同じ入力例を繰り返し送れる。`/safety` は `mock` のとき 3 件を入力例として示す。テストは一時ディレクトリを許可ルートにし、本物のツール、承認ゲート、開始と承認のルートを通す。シナリオの重複の検査は M4 の分も対象にする
+  _Done when:_ `AI_RUN_MODE=mock` の既定のゲートウェイが、安全設計の入力例 3 件に応答する。(a) 削除: デモ用のファイルを自分で作ってから削除を求め、承認待ちになる。(b) 外部コンテンツの後の書き込み: ワークスペースのファイルを読んだ後の書き込みが承認待ちになる。(c) 読むだけ: 一覧だけで承認なしに終わる。(a) と (b) は、承認でも拒否でも最後の回答まで進み、回答は実際の結果（実行した、拒否された、ツールが失敗した）と一致する。そのため `ScenarioMatch` に直前のツール結果の種別（成功・拒否・失敗）の条件を足し、条件のない既存のシナリオの照合は変えない。読み取り専用で (a) か (b) を送ると、ファイルを変えず、実行したと答えずに終わる。ファイルのツールは絶対パスしか受け付けないので、パスはサーバーが解決した許可ルートから組み立て、利用者の環境のパスを fixture に書かない。書き込みと削除の対象はデモ用の固定の名前のファイルだけで、同じ入力例を繰り返し送れる。`/safety` は `mock` のとき 3 件を入力例として示す。テストは一時ディレクトリを許可ルートにし、本物のツール、承認ゲート、開始と承認のルートを通す。シナリオの重複の検査は M4 の分も対象にする。4-4 の「`mock` には、この画面向けの応答シナリオがありません」を、`mock` で試せる入力例の説明に直し、`mise run docs:check` が緑である
   _Prove:_ 既定のゲートウェイで応答する → 既定の一覧から M4 のシナリオを外す; 外部コンテンツの後の承認 → (b) の読み取りを外す（承認なしで書き込む）; 拒否と承認の区別 → 種別の条件を無視する（拒否したのに削除したと答える）; ツールの失敗 → 失敗を成功と同じ種別にする; 読み取り専用 → 使えないツールのエラーに成功の回答を返す; 許可ルートのパス → パスを相対パスにする; 重複の検出 → M4 の 2 つのシナリオに同じ文を使う; 入力例の表示 → 画面に入力例を渡さない
 
 ### Implementation Notes
@@ -1202,7 +1204,7 @@ _Traces:_ REQ-004, REQ-005, C12, C19
 - 20.4 / 20.5 の残り: `toResponseStream` と警告の写し方は開始のルートとほぼ同じ複製で、`RUN_ID_SHAPE` も 2 か所にある（`lib/server` に移せる）。台帳の失効済みの集合は `DELETE` のたびに増え、上限がない。拒んだ `approvalId`（200 文字まで）は制御文字を含みうるまま監査に残る。
 - 20.7: 判断の送信に返事がない（または理由の分からない 500 の）とき、画面は届いたかどうかを断定しない。その要求に 409 が返ったら、前の判断が有効なままかもしれないので、run の中止だけを選べるようにする。
 - 20.7 → 20.12: ラベルは「依頼」「送信」「承認する」「拒否する」。画面を離れると `DELETE /api/safety/runs/{runId}` を送るので、API の mock が受け付けるようにする。`/safety` は `a11y.spec.ts` の `PATHS` にまだない。
-- 20.7 → 20.14: 入力例を出すには `SafetyPanel` に新しい props が要る。4-4 の「`mock` には、この画面向けの応答シナリオがありません」は 20.14 で古くなるが、4-4 は 20.14 の境界にない。
+- 20.7 → 20.14: 入力例を出すには `SafetyPanel` に新しい props が要る。4-4 の「`mock` には、この画面向けの応答シナリオがありません」は 20.14 で直す。
 - 20.7 の残り: 停止、失効（410）の後も、ツールの部品は「承認待ち」や「実行しています」のまま。ステップの上限で終わった run も「実行が終わりました。」と出る（ルートが `finished` しか送らない）。WebKit でタブを閉じると `DELETE` が送られず、run は失効を待つ。
 
 ---
