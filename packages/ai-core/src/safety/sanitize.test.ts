@@ -2150,10 +2150,14 @@ describe("createSanitizingUIStream", () => {
 	});
 
 	describe("work and memory", () => {
-		function time(deltas: readonly string[]): Promise<number> {
+		// Processor time of this test process, not time on the clock: the other test files that run at
+		// the same time take turns on the processor, and on the clock their turns would count as well.
+		async function time(deltas: readonly string[]): Promise<number> {
 			const chunks = part(deltas);
-			const started = performance.now();
-			return run(chunks).then(() => performance.now() - started);
+			const started = process.cpuUsage();
+			await run(chunks);
+			const { user, system } = process.cpuUsage(started);
+			return (user + system) / 1000;
 		}
 
 		const SHAPES: Record<string, string> = {
