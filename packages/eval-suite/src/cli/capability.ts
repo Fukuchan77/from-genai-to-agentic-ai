@@ -6,8 +6,9 @@
 //
 // `local` / `live` run the tasks with the configured model. `mock` replays each task's script, which
 // checks the plumbing only, so such a run is not recorded. Neither is a run that says less than a
-// full one: one task picked with `--task`, fewer trials than `EVAL_TRIALS`, an interrupted run, or
-// one in which the model server failed every trial (exit code 1).
+// full one: one task picked with `--task`, fewer trials than `EVAL_TRIALS`, a used-up token budget,
+// an interrupted run, one in which the model server failed every trial, or one in which it turned a
+// trial away with 401 or 403 (the last two end with exit code 1).
 //
 // The other evaluation commands take their argument, file and process handling from this file.
 // Node strips the types and starts these files directly (no `tsx`). The package sources import each
@@ -378,24 +379,86 @@ async function configuredModel(
 	return { model, entry };
 }
 
-/** What the model calls of one trial came to. */
-interface ServerHealth {
-	/** The code of the failure of the last call; unset when that call was answered. */
-	failure: string | undefined;
+/** A failed model call that says something about the server or its set-up, not about the model. */
+interface ServerFault {
+	/** `HTTP <status>`, or the code of the error when no status says more. */
+	readonly code: string;
+	/** The server turned the caller away (401, 403). */
+	readonly setup: boolean;
 }
 
-/** Passes a model stream on, reporting an error part or a break to `failed`. */
-function watchStream<Part extends { readonly type: string; readonly error?: unknown }>(
-	stream: ReadableStream<Part>,
-	failed: (error: unknown) => void,
-): ReadableStream<Part> {
+/** What the model calls of one trial came to. */
+interface ServerHealth {
+	/** The fault of the last call; unset when the server answered it. */
+	fault: ServerFault | undefined;
+}
+
+// The SDK's names for a reply, or a request built from one, that it cannot work with.
+const MODEL_ERRORS: ReadonlySet<string> = new Set([
+	"AI_InvalidArgumentError",
+	"AI_InvalidPromptError",
+	"AI_InvalidResponseDataError",
+	"AI_UnsupportedFunctionalityError",
+]);
+
+/**
+ * Unset for a failure that the model or the agent caused, such as a context that is too long: the
+ * trial failed fairly. Connection errors, 408, 429 and 5xx are the server's.
+ */
+function serverFault(error: unknown): ServerFault | undefined {
+	const status = (error as { statusCode?: unknown } | null | undefined)?.statusCode;
+	if (typeof status === "number") {
+		const setup = status === 401 || status === 403;
+		const refused = status >= 400 && status < 500 && status !== 408 && status !== 429;
+		return refused && !setup ? undefined : { code: `HTTP ${status}`, setup };
+	}
+	if (error instanceof Error && MODEL_ERRORS.has(error.name)) return undefined;
+	return { code: errorCode(error), setup: false };
+}
+
+/**
+ * Ollama answers 500, or breaks the reply off, for output of the model that it cannot read, such as
+ * a tool call. Only free text tells that from a fault of the server, so it stays the server's.
+ */
+function outputNote({ code }: ServerFault): string {
+	return code === "HTTP 500" || code === "stream-cut-short"
+		? "サーバーが読めないツール呼び出しなど、モデルの出力が原因のこともあります。"
+		: "";
+}
+
+type ModelStream = Awaited<ReturnType<LanguageModelV4["doStream"]>>["stream"];
+type StreamPart = ModelStream extends ReadableStream<infer Part> ? Part : never;
+
+/**
+ * Whether a closing part says that the reply broke off. The Ollama provider drops a line it cannot
+ * read, an `{"error": …}` line among them, and closes the stream all the same: what is left is a
+ * finish with no reason from the server and no token counts at all. A finished answer without counts
+ * says 0 there, and another provider names its reason.
+ */
+function cutShort(part: StreamPart): boolean {
+	if (part.type !== "finish") return false;
+	const { unified } = part.finishReason;
+	if (unified === "error") return true;
+	if (unified !== "other" && unified !== "tool-calls") return false;
+	return part.usage.inputTokens.total === undefined && part.usage.outputTokens.total === undefined;
+}
+
+/** Passes a model stream on, reporting an error part, a reply cut short or a break to `failed`. */
+function watchStream(stream: ModelStream, failed: (error: unknown) => void): ModelStream {
 	const reader = stream.getReader();
-	return new ReadableStream<Part>({
+	// An error part says more than the closing part that follows it.
+	let reported = false;
+	return new ReadableStream<StreamPart>({
 		async pull(controller) {
 			try {
 				const next = await reader.read();
 				if (next.done) return controller.close();
-				if (next.value.type === "error") failed(next.value.error);
+				if (next.value.type === "error") {
+					reported = true;
+					failed(next.value.error);
+				} else if (!reported && cutShort(next.value)) {
+					failed({ code: "stream-cut-short" });
+				}
 				controller.enqueue(next.value);
 			} catch (error) {
 				failed(error);
@@ -414,12 +477,12 @@ function watchStream<Part extends { readonly type: string; readonly error?: unkn
 function watchServer(model: LanguageModelV4, health: ServerHealth): LanguageModelV4 {
 	type Options = Parameters<LanguageModelV4["doStream"]>[0];
 	const failedIn = (options: Options) => (error: unknown) => {
-		if (!options.abortSignal?.aborted) health.failure = errorCode(error);
+		if (!options.abortSignal?.aborted) health.fault = serverFault(error);
 	};
 	const call = async <T>(options: Options, run: () => PromiseLike<T>): Promise<T> => {
 		try {
 			const result = await run();
-			health.failure = undefined;
+			health.fault = undefined;
 			return result;
 		} catch (error) {
 			failedIn(options)(error);
@@ -485,8 +548,8 @@ async function evaluate(
 	const record = await reportTrials();
 	const ran: Trial<unknown>[] = [];
 	const notRun: TrialNotRun[] = [];
-	// One entry per trial that was run: the server's failure it ended on, if it did.
-	const serverFailures: (string | undefined)[] = [];
+	// One entry per trial that was run: the server's fault it ended on, if it did.
+	const faults: (ServerFault | undefined)[] = [];
 	io.stdout(
 		chosen
 			? `モデル: ${chosen.entry.id}`
@@ -499,7 +562,7 @@ async function evaluate(
 			tasks: args.trials === undefined ? selected : selected.map((task) => ({ ...task, trials })),
 			category: "capability",
 			execute: async (task, index, trialSignal) => {
-				const health: ServerHealth = { failure: undefined };
+				const health: ServerHealth = { fault: undefined };
 				const execute = createTaskExecutor({
 					clock,
 					modelFor:
@@ -515,7 +578,7 @@ async function evaluate(
 					}
 					throw error;
 				} finally {
-					serverFailures.push(health.failure);
+					faults.push(health.fault);
 				}
 			},
 			trials,
@@ -525,23 +588,27 @@ async function evaluate(
 		}),
 	);
 
-	// An outage is not a result: recorded as failed tasks, it would end every streak.
-	const serverFailure =
-		report.status !== "aborted" && serverFailures.every((failure) => failure !== undefined)
-			? serverFailures.at(-1)
-			: undefined;
+	// Neither a wrong set-up nor an outage is a result: recorded as failed tasks, it would end every
+	// streak.
+	const finished = report.status !== "aborted";
+	const turnedAway = finished ? faults.find((fault) => fault?.setup) : undefined;
+	const outage =
+		finished && faults.every((fault) => fault !== undefined) ? faults.at(-1) : undefined;
 	const fewerTrials = selected.some(
 		(task) => (args.trials ?? task.trials ?? config.evals.trials) < config.evals.trials,
 	);
 
 	// Only a full run over the whole set says something about saturation: one task, scripted
-	// replies, fewer trials, an outage and an interrupted run do not.
+	// replies, fewer trials, a used-up budget, a failing server and an interrupted run do not.
 	let unrecorded: string | undefined;
-	if (serverFailure !== undefined) unrecorded = "モデルのサーバーの失敗で全試行が終わった";
+	if (turnedAway !== undefined) unrecorded = "モデルのサーバーが認証を拒否した";
+	else if (outage !== undefined) unrecorded = "モデルのサーバーの失敗で全試行が終わった";
 	else if (args.task !== undefined) unrecorded = "--task で一部の課題だけを実行した";
 	else if (chosen === undefined) unrecorded = "mock モードで実行した";
 	else if (report.status === "aborted") unrecorded = "中断した";
-	else if (fewerTrials) {
+	else if (report.status === "budget-exhausted") {
+		unrecorded = `トークン上限（EVAL_BUDGET_TOKENS=${budgetTokens}）を使い切って途中で終わった`;
+	} else if (fewerTrials) {
 		unrecorded = `設定（EVAL_TRIALS=${config.evals.trials}）より少ない試行回数で実行した`;
 	}
 
@@ -591,14 +658,23 @@ async function evaluate(
 	} else if (unrecorded !== undefined) {
 		io.stdout(`${unrecorded}ため、ベースラインには追記していません。飽和も判定していません。`);
 	}
+	if (report.status === "budget-exhausted") {
+		io.stdout("全試行を実行するには、EVAL_BUDGET_TOKENS を上げて、もう一度実行してください。");
+	}
 	if (saturated) {
 		io.stderr(
 			`警告: Capability の課題が飽和しています（直近 ${saturationRuns} 回のすべてで全課題が合格）。eval:graduate で回帰評価に移し、より難しい課題を足してください。`,
 		);
 	}
-	if (serverFailure !== undefined) {
+	if (turnedAway !== undefined) {
 		io.stderr(
-			`モデルのサーバーの失敗で、すべての試行が終わりました（${serverFailure}）。サーバーの状態を確かめて、もう一度実行してください。`,
+			`モデルのサーバーが認証を拒否しました（${turnedAway.code}）。設定の誤りです。API キーと接続先を確かめて、もう一度実行してください。`,
+		);
+		return 1;
+	}
+	if (outage !== undefined) {
+		io.stderr(
+			`モデルのサーバーの失敗で、すべての試行が終わりました（${outage.code}）。サーバーの状態を確かめて、もう一度実行してください。${outputNote(outage)}`,
 		);
 		return 1;
 	}
