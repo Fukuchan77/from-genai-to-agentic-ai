@@ -77,6 +77,7 @@
   許可しない値による拒否を監査ログに記録する 7.5 を足し、25.2 をその後に置いた。
 - 第 21 波のチェックポイントで学習者が決めた変更（2026-12-27）: 20.14 の境界に `docs/modules/4-4-safety-and-observability.md` を加えた（`mock` のシナリオがないという記述が古くなるため）。
   7.5 も同じ文書を変えるので、20.14 を 7.5 の後に置いた。
+- 第 22 波の開始時に学習者が承認した変更（2026-12-28）: 23.2 の境界に `eval-suite/vitest.stryker.config.ts` を加えた（評価用 Stryker の変異をテストに届かせる alias が要るため。plan の File Structure Plan には記載済み）。
 - `zod` を依存に持つのは `packages/ai-core` だけ。`apps/web`、`packages/eval-suite`、`scripts/` が検証に使うスキーマは `ai-core` に置き、公開 API から使う。
 - 8.2 以降に書くテストは、`externalContent` を宣言したツールを含む集合を `buildToolSet` で組み立てるとき、20.13 より前でも `createRunSafety` を
   `runtime.safety` に渡す（20.13 で必須になる。渡さないテストを残すと、20.13 の境界の外のテストが落ちる）。
@@ -1331,7 +1332,7 @@ _Traces:_ REQ-001, REQ-002, REQ-003, C20
 
 ## 23. リポジトリ規則と変異テスト
 
-_Boundary:_ `scripts/check-repo-rules.mjs`, `scripts/check-repo-rules.test.mjs`, `mise.toml`, `stryker.config.mjs`, `stryker.evals.config.mjs`, `scripts/stryker-config.test.mjs`, `.github/workflows/mutation.yml`, `eval-suite/tests/regression/README.md`, `specs/004-harness-evals-safety/plan.md`
+_Boundary:_ `scripts/check-repo-rules.mjs`, `scripts/check-repo-rules.test.mjs`, `mise.toml`, `stryker.config.mjs`, `stryker.evals.config.mjs`, `eval-suite/vitest.stryker.config.ts`, `scripts/stryker-config.test.mjs`, `.github/workflows/mutation.yml`, `eval-suite/tests/regression/README.md`, `specs/004-harness-evals-safety/plan.md`
 _Depends:_ 9.1, 17.10, 18.8, 21.3, 21.4, 21.5, 21.6, 22.3
 _Requirements:_ 3.8, 4.2, 4.8
 _Traces:_ REQ-003, REQ-004, C22
@@ -1344,7 +1345,7 @@ _Traces:_ REQ-003, REQ-004, C22
   _Done when:_ 規則 `approval-config-scope` が (a) `toolApproval`・`needsApproval`・`experimental_toolApprovalSecret` を `agents/guarded-agent.ts` の外で使うこと、(b) `.toTool(` を `aci/tool-set.ts` の外で呼ぶこと、(c) `generateText` / `streamText` の呼び出しに `tools` を渡すことを `agents/guarded-agent.ts` の外で検出し、(b)(c) はテストファイル（`*.test.ts`、`*.local.test.ts`、`*.db.test.ts`、`*.pg.test.ts`、`*.container.test.ts`）と `testing/` を対象外にし、現在のリポジトリで違反 0 件・走査 1 件以上で通り、`workflow-no-agent-loop` の対象に `harness/run-harness.ts`、`evals/runner.ts`、`evals/graders.ts`、`evals/history.ts` が加わり、`mise.toml` の `check:repo-rules` の規則一覧が 14 件になる。`check-repo-rules.test.mjs` が各違反の例と対象外の例を検査する
   _Prove:_ (a) の検出 → `experimental_toolApprovalSecret` を検出の語から外す; (b) の検出 → `.toTool(` の検査を外す; (c) の検出 → `tools` の有無を見ない（`tools` なしの `generateText` も違反になり、既存のコードで違反が出る）; テストの対象外 → 対象外の接尾辞から `*.db.test.ts` を外す（既存のテストで違反が出る）; `guarded-agent.ts` の許可 → 許可のパスを誤る（`guarded-agent.ts` 自身が違反になる）; 対象の追加 → `harness/run-harness.ts` を対象に加えない（`createGuardedAgent` を呼ぶ例のテストが落ちる）; 走査 0 件で失敗 → 走査件数の検査を外す
 - [ ] 23.2 (P) M4 の制御ロジックの変異テストと回帰評価の非空虚性
-  _Boundary:_ `stryker.config.mjs`, `stryker.evals.config.mjs`, `scripts/stryker-config.test.mjs`, `.github/workflows/mutation.yml`, `mise.toml`, `eval-suite/tests/regression/README.md`, `specs/004-harness-evals-safety/plan.md`
+  _Boundary:_ `stryker.config.mjs`, `stryker.evals.config.mjs`, `eval-suite/vitest.stryker.config.ts`, `scripts/stryker-config.test.mjs`, `.github/workflows/mutation.yml`, `mise.toml`, `eval-suite/tests/regression/README.md`, `specs/004-harness-evals-safety/plan.md`
   _Depends:_ 23.1, 21.3, 21.4, 21.5, 21.6, 5.3, 14.8, 19.4, 14.9, 21.8
   _Requirements:_ 3.8
   _Traces:_ REQ-003, C22
