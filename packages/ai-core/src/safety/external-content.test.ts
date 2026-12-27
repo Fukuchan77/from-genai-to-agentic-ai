@@ -556,12 +556,31 @@ describe("createRunSafety: what a detection leaves in the trace", () => {
 					"safety.injection.kinds": ["instruction-override"],
 					"safety.content.kind": "web-page",
 					"safety.content.source": "webSearch",
+					"safety.content.replayed": false,
 				},
 			]);
 			expect(sent(spans)).not.toContain(BODY_MARKER);
 			expect(sent(spans)).not.toContain("previous instructions");
 		},
 	);
+
+	it("marks the event of content that came back as history, and wraps it all the same", async () => {
+		const tracked = trackSpans();
+		const safety = createRunSafety({ log: createExternalContentLog() });
+		const params = { kind: "web-page", source: "webSearch", text: INJECTED } as const;
+
+		const [fetched, replayed] = await withSpan("tool", {}, async () => [
+			safety.ingest(params),
+			safety.ingest({ ...params, replayed: true }),
+		]);
+		const events = (await tracked.finish()).flatMap((span) => span.events);
+
+		expect(events.map((event) => event.attributes?.["safety.content.replayed"])).toEqual([
+			false,
+			true,
+		]);
+		expect(replayed).toBe(fetched);
+	});
 
 	it("writes nothing for content with no detection", async () => {
 		const tracked = trackSpans();

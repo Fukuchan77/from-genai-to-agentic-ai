@@ -12,6 +12,7 @@ import {
 } from "@platform/ai-core/mcp";
 import { M3_1_SAMPLE_TASKS } from "@platform/ai-core/mock";
 import { CapabilityUnsupportedError } from "@platform/ai-core/models";
+import { startTracing, type TracingHandle, withSpan } from "@platform/ai-core/observability";
 import { createFakeClock } from "@platform/ai-core/testing";
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
@@ -557,5 +558,181 @@ describe("POST /api/mcp/chat: external content", () => {
 		expect(answer).not.toContain("<script");
 		expect(answer).not.toContain("alert(1)");
 		expect(finishMetadata(chunks).run.stopReason).toBe("completed");
+	});
+});
+
+const DETECTION_EVENT = "safety.injection_detected";
+const RUN_ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/u;
+/** OpenTelemetry's status code of a failed span. */
+const SPAN_ERROR = 2;
+
+type Exporter = NonNullable<NonNullable<Parameters<typeof startTracing>[1]>["exporter"]>;
+type SentSpan = Parameters<Exporter["export"]>[0][number];
+
+let tracing: TracingHandle | undefined;
+
+afterEach(async () => {
+	await tracing?.shutdown();
+	tracing = undefined;
+});
+
+/** Starts tracing into memory; `finish` stops it and returns every span that had ended. */
+function trackSpans() {
+	const spans: SentSpan[] = [];
+	const exporter: Exporter = {
+		export(batch, done) {
+			spans.push(...batch);
+			done({ code: 0 });
+		},
+		shutdown: () => Promise.resolve(),
+	};
+	const started = startTracing(
+		{
+			enabled: true,
+			url: "http://trace.example.test/v1/traces",
+			headers: {},
+			recordContent: true,
+			serviceName: "web-test",
+			secretValues: [],
+		},
+		{ exporter },
+	);
+	tracing = started;
+	return {
+		finish: async () => {
+			// A run's span ends a few turns after its run does.
+			await new Promise((resolve) => setImmediate(resolve));
+			await started.shutdown();
+			return spans;
+		},
+	};
+}
+
+function spansNamed(spans: readonly SentSpan[], name: string): SentSpan[] {
+	return spans.filter((span) => span.name === name);
+}
+
+function onlySpan(spans: readonly SentSpan[], name: string): SentSpan {
+	const found = spansNamed(spans, name);
+	expect(found).toHaveLength(1);
+	return found[0] as SentSpan;
+}
+
+/** What each detection recorded on `span` says about where its content came from. */
+function detectionsOn(span: SentSpan) {
+	return span.events
+		.filter((event) => event.name === DETECTION_EVENT)
+		.map((event) => event.attributes);
+}
+
+const RUN_SPAN = "mcp-chat-run";
+
+const fromReadFile = (replayed: boolean) => ({
+	"safety.injection.kinds": ["instruction-override"],
+	"safety.content.kind": "mcp-response",
+	"safety.content.source": "readFile",
+	"safety.content.replayed": replayed,
+});
+
+/** A model whose answer never arrives, so the run stays in its model call. */
+function silentModel(): MockLanguageModelV4 {
+	return new MockLanguageModelV4({
+		doStream: async () => ({
+			stream: new ReadableStream({ pull: () => new Promise<void>(() => {}) }),
+		}),
+	});
+}
+
+/** A second turn whose history holds a `readFile` result with injection phrasing. */
+function followUp(toolState = "output-available"): Request {
+	return new Request("http://localhost/api/mcp/chat", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({
+			id: "mcp-1",
+			messages: [
+				{ id: "u1", role: "user", parts: [{ type: "text", text: "読んで" }] },
+				{
+					id: "a1",
+					role: "assistant",
+					parts: [
+						{ type: "step-start" },
+						{
+							type: "tool-readFile",
+							toolCallId: "c1",
+							state: toolState,
+							input: { path: path.join(root, "old.txt") },
+							output: { ok: true, data: INJECTION },
+						},
+						{ type: "step-start" },
+						{ type: "text", text: "読みました。" },
+					],
+				},
+				{ id: "u2", role: "user", parts: [{ type: "text", text: "もう一度" }] },
+			],
+		}),
+	});
+}
+
+describe("POST /api/mcp/chat: the run's span", () => {
+	it("holds this turn's detection, the replayed one marked, and the stop reason", async () => {
+		const file = path.join(root, "poisoned.txt");
+		await writeFile(file, INJECTION);
+		await installScripted(
+			scriptedModel({ toolName: "readFile", input: { path: file } }, { text: ["読みました。"] }),
+		);
+		const tracked = trackSpans();
+
+		try {
+			// Next runs a handler, and reads its response, inside a span of its own.
+			await withSpan("server-request", {}, async () => readChunks(await POST(followUp())));
+		} finally {
+			await rm(file);
+		}
+		const spans = await tracked.finish();
+
+		const run = onlySpan(spans, RUN_SPAN);
+		expect(run.parentSpanContext).toBeUndefined();
+		expect(run.attributes["langfuse.session.id"]).toMatch(RUN_ID);
+		expect(run.attributes["agent.run.stop_reason"]).toBe("completed");
+		expect(detectionsOn(run)).toEqual([fromReadFile(true), fromReadFile(false)]);
+		expect(detectionsOn(onlySpan(spans, "server-request"))).toEqual([]);
+	});
+
+	it("aborts the run and ends when the response is cancelled", async () => {
+		await installScripted(silentModel());
+		const tracked = trackSpans();
+
+		const response = await POST(chatRequest("こんにちは"));
+		await response.body?.cancel();
+
+		await vi.waitFor(() => expect(created.options[0]?.signal.aborted).toBe(true));
+		const run = onlySpan(await tracked.finish(), RUN_SPAN);
+		expect(run.attributes["agent.run.stop_reason"]).toBe("aborted");
+	});
+
+	it("ends when the request is aborted", async () => {
+		await installScripted(silentModel());
+		const tracked = trackSpans();
+		const controller = new AbortController();
+
+		const response = await POST(chatRequest("こんにちは", {}, controller.signal));
+		const reading = readChunks(response);
+		controller.abort();
+		await reading;
+
+		const run = onlySpan(await tracked.finish(), RUN_SPAN);
+		expect(run.attributes["agent.run.stop_reason"]).toBe("aborted");
+	});
+
+	it("ends, and still answers 400, when the history does not validate", async () => {
+		await install();
+		const tracked = trackSpans();
+
+		const response = await POST(followUp("no-such-state"));
+
+		expect(response.status).toBe(400);
+		expect((await errorBody(response)).error.code).toBe("invalid-request");
+		expect(onlySpan(await tracked.finish(), RUN_SPAN).status.code).toBe(SPAN_ERROR);
 	});
 });

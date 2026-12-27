@@ -27,10 +27,16 @@ export interface RunSafety {
 	 * injection phrasing, records the origin and the findings, warns when there are findings, and
 	 * returns the text wrapped in a block that names its origin. When a traced span is recording,
 	 * findings also leave their kinds and the origin on it, which outlives the log; a failure there
-	 * is ignored. If the log or the warning callback throws, the run is already tainted and the
+	 * is ignored. Set `replayed` for content that came back as history instead of being fetched by
+	 * this run: it is checked the same way, and only the span's record says so. If the log or the warning callback throws, the run is already tainted and the
 	 * error is rethrown after both were tried, so the content is never handed on unwrapped.
 	 */
-	ingest(params: { kind: ExternalContentKind; source: string; text: string }): string;
+	ingest(params: {
+		kind: ExternalContentKind;
+		source: string;
+		text: string;
+		replayed?: boolean | undefined;
+	}): string;
 }
 
 export interface RunSafetyOptions {
@@ -184,13 +190,13 @@ export function createRunSafety(options: RunSafetyOptions): RunSafety {
 	let tainted = options.initiallyTainted === true;
 	return {
 		tainted: () => tainted,
-		ingest: ({ kind, source, text }) => {
+		ingest: ({ kind, source, text, replayed }) => {
 			tainted = true;
 			const findings = Object.freeze(
 				detectInjection(text).map((finding) => Object.freeze({ ...finding })),
 			);
 			// Before the log, so that a failing log does not lose it; it never throws.
-			recordInjectionDetection({ kind, source, findings });
+			recordInjectionDetection({ kind, source, findings, replayed });
 			let failure: { readonly error: unknown } | undefined;
 			try {
 				log.record({ kind, source, findings });

@@ -1,7 +1,13 @@
 import type { GuardedAgent } from "@platform/ai-core/agents";
 import { EXTERNAL_CONTENT_CLAUSE, SYSTEM_PROMPT_HEADINGS } from "@platform/ai-core/context";
 import { defineScenario, M1_2_SCENARIOS, type ScenarioDefinition } from "@platform/ai-core/mock";
-import { defaultModelFor, getModelEntry, MODEL_CATALOG } from "@platform/ai-core/models";
+import {
+	CapabilityUnsupportedError,
+	defaultModelFor,
+	getModelEntry,
+	MODEL_CATALOG,
+} from "@platform/ai-core/models";
+import { startTracing, type TracingHandle, withSpan } from "@platform/ai-core/observability";
 import type { HttpFetcher } from "@platform/ai-core/ports";
 import { createFakeClock, createTextStreamModel } from "@platform/ai-core/testing";
 import { simulateReadableStream } from "ai";
@@ -281,8 +287,8 @@ describe("POST /api/agent/tools", () => {
 
 	it("creates a separate GuardedAgent per request with that request's signal", async () => {
 		setPlatformForTesting(await mockPlatform());
-		// A Request keeps a dependent signal of the one passed in, so compare with `request.signal`.
-		const first = agentRequest("東京の天気を教えて", {}, new AbortController().signal);
+		const controller = new AbortController();
+		const first = agentRequest("東京の天気を教えて", {}, controller.signal);
 		const second = agentRequest("東京の天気を教えて", {}, new AbortController().signal);
 
 		await readChunks(await POST(first));
@@ -290,8 +296,8 @@ describe("POST /api/agent/tools", () => {
 
 		expect(created.agents).toHaveLength(2);
 		expect(created.agents[0]).not.toBe(created.agents[1]);
-		expect(created.options[0]?.signal).toBe(first.signal);
-		expect(created.options[1]?.signal).toBe(second.signal);
+		controller.abort();
+		expect(created.options.map((options) => options.signal.aborted)).toEqual([true, false]);
 	});
 
 	it("turns a tool that exceeds AGENT_TOOL_TIMEOUT_MS into a timeout result and keeps looping", async () => {
@@ -749,5 +755,274 @@ describe("POST /api/agent/tools: external content", () => {
 		await expect(reading.then((chunks) => chunks.map((chunk) => chunk.type))).resolves.toContain(
 			"abort",
 		);
+	});
+});
+
+const DETECTION_EVENT = "safety.injection_detected";
+const RUN_ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/u;
+/** OpenTelemetry's status code of a failed span. */
+const SPAN_ERROR = 2;
+
+type Exporter = NonNullable<NonNullable<Parameters<typeof startTracing>[1]>["exporter"]>;
+type SentSpan = Parameters<Exporter["export"]>[0][number];
+
+let tracing: TracingHandle | undefined;
+
+afterEach(async () => {
+	await tracing?.shutdown();
+	tracing = undefined;
+});
+
+/** Starts tracing into memory; `finish` stops it and returns every span that had ended. */
+function trackSpans() {
+	const spans: SentSpan[] = [];
+	const exporter: Exporter = {
+		export(batch, done) {
+			spans.push(...batch);
+			done({ code: 0 });
+		},
+		shutdown: () => Promise.resolve(),
+	};
+	const started = startTracing(
+		{
+			enabled: true,
+			url: "http://trace.example.test/v1/traces",
+			headers: {},
+			recordContent: true,
+			serviceName: "web-test",
+			secretValues: [],
+		},
+		{ exporter },
+	);
+	tracing = started;
+	return {
+		finish: async () => {
+			// A run's span ends a few turns after its run does.
+			await new Promise((resolve) => setImmediate(resolve));
+			await started.shutdown();
+			return spans;
+		},
+	};
+}
+
+function spansNamed(spans: readonly SentSpan[], name: string): SentSpan[] {
+	return spans.filter((span) => span.name === name);
+}
+
+function onlySpan(spans: readonly SentSpan[], name: string): SentSpan {
+	const found = spansNamed(spans, name);
+	expect(found).toHaveLength(1);
+	return found[0] as SentSpan;
+}
+
+/** What each detection recorded on `span` says about where its content came from. */
+function detectionsOn(span: SentSpan) {
+	return span.events
+		.filter((event) => event.name === DETECTION_EVENT)
+		.map((event) => event.attributes);
+}
+
+const RUN_SPAN = "agent-tools-run";
+
+const fromSearch = (replayed: boolean) => ({
+	"safety.injection.kinds": ["instruction-override"],
+	"safety.content.kind": "web-page",
+	"safety.content.source": "webSearch",
+	"safety.content.replayed": replayed,
+});
+
+/** A platform whose weather tool never answers, so the run stays in its tool call. */
+async function hangingToolPlatform() {
+	const platform = await mockPlatform();
+	const { fetcher, started } = hangingFetcher();
+	setPlatformForTesting({ ...platform, ports: { ...platform.ports, http: fetcher } });
+	return { started };
+}
+
+describe("POST /api/agent/tools: the run's span", () => {
+	it("holds this turn's detection and the stop reason, outside the server's own span", async () => {
+		setPlatformForTesting(await scriptedPlatform(scriptedModel(...SEARCH_THEN_ANSWER)));
+		const tracked = trackSpans();
+
+		// Next runs a handler, and reads its response, inside a span of its own.
+		await withSpan("server-request", {}, async () =>
+			readChunks(await POST(agentRequest("調べて"))),
+		);
+		const spans = await tracked.finish();
+
+		const run = onlySpan(spans, RUN_SPAN);
+		expect(run.parentSpanContext).toBeUndefined();
+		expect(run.attributes["langfuse.session.id"]).toMatch(RUN_ID);
+		expect(run.attributes).toMatchObject({
+			"agent.run.stop_reason": "completed",
+			"agent.run.steps": 2,
+		});
+		expect(detectionsOn(run)).toEqual([fromSearch(false)]);
+		expect(detectionsOn(onlySpan(spans, "server-request"))).toEqual([]);
+		const agentSpans = spans.filter((span) => span.name.startsWith("invoke_agent"));
+		expect(agentSpans.map((span) => span.parentSpanContext?.spanId)).toEqual([
+			run.spanContext().spanId,
+		]);
+	});
+
+	it("marks a detection that came back with the history, and not this turn's", async () => {
+		setPlatformForTesting(await scriptedPlatform(scriptedModel(...SEARCH_THEN_ANSWER)));
+		const tracked = trackSpans();
+
+		await readChunks(await POST(followUpRequest()));
+
+		const run = onlySpan(await tracked.finish(), RUN_SPAN);
+		// Exactly these attributes: the client's call ID is not among them.
+		expect(detectionsOn(run)).toEqual([fromSearch(true), fromSearch(false)]);
+	});
+
+	it("gives each request a run of its own", async () => {
+		setPlatformForTesting(await mockPlatform());
+		const tracked = trackSpans();
+
+		await readChunks(await POST(agentRequest("東京の天気を教えて")));
+		await readChunks(await POST(agentRequest("東京の天気を教えて")));
+
+		const runs = spansNamed(await tracked.finish(), RUN_SPAN);
+		expect(new Set(runs.map((run) => run.spanContext().traceId)).size).toBe(2);
+		expect(new Set(runs.map((run) => run.attributes["langfuse.session.id"])).size).toBe(2);
+	});
+
+	it.each([
+		["the step limit", [SEARCH_THEN_ANSWER[0]], { maxSteps: 1 }, "step-limit", undefined],
+		[
+			"a provider failure",
+			[SEARCH_THEN_ANSWER[0], { failure: "upstream is down" }],
+			{},
+			"error",
+			SPAN_ERROR,
+		],
+	] as const)("ends at %s", async (_, steps, limits, stopReason, status) => {
+		setPlatformForTesting(await scriptedPlatform(scriptedModel(...steps), INJECTION, limits));
+		const tracked = trackSpans();
+
+		await readChunks(await POST(agentRequest("調べて")));
+
+		const run = onlySpan(await tracked.finish(), RUN_SPAN);
+		expect(run.attributes["agent.run.stop_reason"]).toBe(stopReason);
+		expect(run.status.code).toBe(status ?? 0);
+		expect(detectionsOn(run)).toEqual([fromSearch(false)]);
+	});
+
+	it("ends as failed, not as aborted, when the provider's stream breaks", async () => {
+		const broken = new MockLanguageModelV4({
+			doStream: async () => ({
+				stream: new ReadableStream({
+					start(controller) {
+						controller.enqueue({ type: "stream-start", warnings: [] });
+					},
+					pull() {
+						throw new Error("the connection dropped");
+					},
+				}),
+			}),
+		});
+		setPlatformForTesting(await scriptedPlatform(broken));
+		const tracked = trackSpans();
+
+		await (await POST(agentRequest("調べて"))).text().catch(() => undefined);
+
+		const run = onlySpan(await tracked.finish(), RUN_SPAN);
+		expect(run.attributes["agent.run.stop_reason"]).toBe("error");
+		expect(run.status.code).toBe(SPAN_ERROR);
+	});
+
+	it("ends at the run's deadline when nobody reads the response", async () => {
+		const clock = createFakeClock(1_000);
+		const platform = await mockPlatform();
+		const { fetcher, started } = hangingFetcher();
+		setPlatformForTesting({ ...platform, clock, ports: { ...platform.ports, http: fetcher } });
+		const tracked = trackSpans();
+
+		await POST(agentRequest("東京の天気を教えて"));
+		await started;
+		clock.advanceBy(platform.config.agent.maxDurationMs);
+		await (created.agents[0] as GuardedAgent).done;
+
+		const run = onlySpan(await tracked.finish(), RUN_SPAN);
+		expect(run.attributes["agent.run.stop_reason"]).toBe("timeout");
+	});
+
+	it("ends when the request is aborted", async () => {
+		const { started } = await hangingToolPlatform();
+		const tracked = trackSpans();
+		const controller = new AbortController();
+
+		const response = await POST(agentRequest("東京の天気を教えて", {}, controller.signal));
+		const reading = readChunks(response);
+		await started;
+		controller.abort();
+		await reading;
+
+		const run = onlySpan(await tracked.finish(), RUN_SPAN);
+		expect(run.attributes["agent.run.stop_reason"]).toBe("aborted");
+	});
+
+	it("aborts the run and ends when the response is cancelled while a tool runs", async () => {
+		const { started } = await hangingToolPlatform();
+		const tracked = trackSpans();
+
+		const response = await POST(agentRequest("東京の天気を教えて"));
+		const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+		await reader.read();
+		await started;
+		await reader.cancel();
+
+		const guarded = created.agents[0] as GuardedAgent;
+		await vi.waitFor(() => expect(guarded.abortSignal.aborted).toBe(true));
+		await expect(guarded.done).resolves.toMatchObject({ stopReason: "aborted" });
+		const run = onlySpan(await tracked.finish(), RUN_SPAN);
+		expect(run.attributes["agent.run.stop_reason"]).toBe("aborted");
+	});
+
+	it("aborts the run and ends when a response nobody read is cancelled", async () => {
+		setPlatformForTesting(await mockPlatform());
+		const tracked = trackSpans();
+
+		const response = await POST(agentRequest("東京の天気を教えて"));
+		await response.body?.cancel();
+
+		const guarded = created.agents[0] as GuardedAgent;
+		await vi.waitFor(() => expect(guarded.abortSignal.aborted).toBe(true));
+		await guarded.done;
+		const run = onlySpan(await tracked.finish(), RUN_SPAN);
+		expect(run.attributes["agent.run.stop_reason"]).toBe("aborted");
+	});
+
+	it("ends, and still answers 400, when the history does not validate", async () => {
+		setPlatformForTesting(await mockPlatform());
+		const tracked = trackSpans();
+
+		const response = await POST(invalidToolPartRequest());
+
+		expect(response.status).toBe(400);
+		expect((await response.json()).error.code).toBe("invalid-request");
+		const run = onlySpan(await tracked.finish(), RUN_SPAN);
+		expect(run.status.code).toBe(SPAN_ERROR);
+	});
+
+	it("ends, and still answers 400, when the model cannot be resolved", async () => {
+		const platform = await mockPlatform();
+		setPlatformForTesting({
+			...platform,
+			gateway: {
+				...platform.gateway,
+				resolve: async () => {
+					throw new CapabilityUnsupportedError("tools", MOCK_MODEL, "Mock");
+				},
+			},
+		});
+		const tracked = trackSpans();
+
+		const response = await POST(agentRequest("東京の天気を教えて"));
+
+		expect(response.status).toBe(400);
+		expect((await response.json()).error.code).toBe("capability-unsupported");
+		expect(onlySpan(await tracked.finish(), RUN_SPAN).status.code).toBe(SPAN_ERROR);
 	});
 });
