@@ -200,8 +200,12 @@ export function createApprovalGate(deps: ApprovalGateDeps): ApprovalGate {
 				tryRecord(toolName, input, "denied", REASON_AUDIT_UNAVAILABLE);
 				return { type: "denied", reason: REASON_AUDIT_UNAVAILABLE };
 			}
-			if (typeof decision === "object" && violations.length === 0) {
-				tryRecord(toolName, input, "auto-denied", decision.reason);
+			if (typeof decision === "object") {
+				// A denial comes before any approval request, so the SDK does not ask about the call
+				// again when a run resumes. `auto-denied` is only for the lack of a learner, because
+				// those denials are counted on their own.
+				const recorded = violations.length > 0 ? "denied" : "auto-denied";
+				tryRecord(toolName, input, recorded, decision.reason);
 			}
 			return decision;
 		}

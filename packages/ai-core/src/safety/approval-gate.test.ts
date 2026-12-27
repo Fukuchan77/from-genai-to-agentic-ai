@@ -1,10 +1,20 @@
+import type { ModelMessage } from "ai";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { defineAciTool } from "../aci/define-tool";
+import { asRiskAware, buildToolSet } from "../aci/tool-set";
 import type { ToolRisk } from "../aci/types";
+import { createGuardedAgent } from "../agents/guarded-agent";
+import { createExternalContentLog } from "../agents/observer";
+import { defineSystemPrompt } from "../context/system-prompt";
 import { PlatformError } from "../errors";
+import { defineScenario } from "../mock/scenario";
+import { createScenarioModel } from "../mock/scenario-model";
 import { createFakeClock } from "../ports/clock";
+import { describeTool } from "../testing/tool-description";
 import { type ApprovalGate, type ApprovalToolSet, createApprovalGate } from "./approval-gate";
 import { type ApprovalAuditEntry, type AuditLog, createMemoryAuditLog } from "./audit-log";
-import type { RunSafety } from "./external-content";
+import { createRunSafety, type RunSafety } from "./external-content";
 import type { RemovedKind } from "./sanitize";
 
 const RISKS: Readonly<Record<string, ToolRisk>> = {
@@ -217,7 +227,7 @@ describe("automatic denial in the audit log", () => {
 		const { tools } = standInTools({ writeFile: ["script"] });
 		const binding = g.bind({ runId: "r", tools, safety: safetyOf(false), interactive: false });
 		expect(binding.policy("writeFile", { body: "x" })).toMatchObject({ type: "denied" });
-		expect(audit.entries()).toEqual([]);
+		expect(audit.entries().map((entry) => entry.decision)).toEqual(["denied"]);
 	});
 
 	it("still denies when the audit log cannot be written, and does not throw", () => {
@@ -227,6 +237,261 @@ describe("automatic denial in the audit log", () => {
 		const { tools } = standInTools();
 		const binding = gate.bind({ runId: "r", tools, safety: safetyOf(false), interactive: false });
 		expect(binding.policy("deleteFile", {})).toMatchObject({ type: "denied" });
+	});
+});
+
+/** The decision for a call whose outbound text holds a disallowed value. */
+function violatingBinding(
+	options: { interactive?: boolean; tainted?: boolean; audit?: AuditLog } = {},
+) {
+	const memory = createMemoryAuditLog();
+	const gate = createApprovalGate({
+		clock: createFakeClock(Date.UTC(2026, 11, 17, 9, 30, 0, 123)),
+		audit: options.audit ?? memory,
+	});
+	const violations: readonly RemovedKind[] = ["script"];
+	const { tools } = standInTools({
+		readFile: violations,
+		writeFile: violations,
+		deleteFile: violations,
+	});
+	const binding = gate.bind({
+		runId: "run-1",
+		tools,
+		safety: safetyOf(options.tainted ?? false),
+		interactive: options.interactive ?? true,
+	});
+	return { gate, binding, audit: memory };
+}
+
+function reasonOf(decision: unknown): string {
+	const { reason } = decision as { reason?: unknown };
+	if (typeof reason !== "string") throw new Error("the decision is not a denial with a reason");
+	return reason;
+}
+
+describe("a denial for a disallowed value in the audit log", () => {
+	const cases = ["readFile", "writeFile", "deleteFile"].flatMap((toolName) =>
+		[true, false].flatMap((interactive) =>
+			[true, false].map((tainted) => ({ toolName, interactive, tainted })),
+		),
+	);
+
+	it.each(cases)(
+		"records one denied entry with the reason ($toolName, interactive $interactive, tainted $tainted)",
+		({ toolName, interactive, tainted }) => {
+			const { binding, audit } = violatingBinding({ interactive, tainted });
+			const input = { body: "<script>x()</script>" };
+
+			const decision = binding.policy(toolName, input);
+
+			expect(decision).toMatchObject({ type: "denied" });
+			expect(audit.entries()).toEqual([
+				{
+					at: "2026-12-17T09:30:00.123Z",
+					runId: "run-1",
+					approvalId: "",
+					toolName,
+					input,
+					decision: "denied",
+					reason: reasonOf(decision),
+				},
+			]);
+			expect(reasonOf(decision)).toContain("not allowed in an outbound text field");
+			expect(reasonOf(decision)).not.toContain("x()");
+		},
+	);
+
+	it("records each denied call on its own", () => {
+		const { binding, audit } = violatingBinding();
+		binding.policy("writeFile", { body: "a" });
+		binding.policy("writeFile", { body: "a" });
+		expect(audit.entries().map((entry) => entry.decision)).toEqual(["denied", "denied"]);
+	});
+
+	it("redacts credential shapes in the arguments", () => {
+		const token = ["ghp", "FAKE0000000000000000000000000000000000"].join("_");
+		const { binding, audit } = violatingBinding();
+
+		binding.policy("writeFile", { body: `<script>${token}</script>`, meta: { list: [token] } });
+
+		const [entry] = audit.entries();
+		expect(JSON.stringify(entry)).not.toContain(token);
+		expect(entry?.input).toEqual({
+			body: "<script>[REDACTED]</script>",
+			meta: { list: ["[REDACTED]"] },
+		});
+	});
+
+	it.each([true, false])(
+		"still denies with the same reason when the write fails (interactive %s)",
+		(interactive) => {
+			const { audit, state } = flakyAudit();
+			state.failing = true;
+			const { binding } = violatingBinding({ audit, interactive });
+			const written = violatingBinding({ interactive }).binding.policy("deleteFile", {});
+
+			const decision = binding.policy("deleteFile", {});
+
+			expect(decision).toEqual(written);
+			expect(decision).toMatchObject({ type: "denied" });
+			expect(state.attempts).toBe(1);
+		},
+	);
+
+	it("still denies, without throwing, an input the audit log cannot hold", () => {
+		const { binding, audit } = violatingBinding();
+		const circular: Record<string, unknown> = { body: "<script></script>" };
+		circular.self = circular;
+
+		expect(binding.policy("writeFile", circular)).toMatchObject({ type: "denied" });
+		expect(audit.entries()).toEqual([]);
+	});
+
+	it("stops new approvals after its record could not be written", () => {
+		const { audit, state } = flakyAudit();
+		const gate = createApprovalGate({ clock: createFakeClock(0), audit });
+		const violating = standInTools({ writeFile: ["script"] });
+		const safety = safetyOf(false);
+		const binding = gate.bind({ runId: "r", tools: violating.tools, safety, interactive: true });
+
+		state.failing = true;
+		binding.policy("writeFile", { body: "x" });
+
+		expect(binding.policy("deleteFile", {})).toMatchObject({ type: "denied" });
+	});
+});
+
+const AGENT_PROMPT = defineSystemPrompt({
+	id: "test-agent",
+	version: "1.0.0",
+	goal: "Send the notes the learner asks for.",
+	boundaries: ["Do not call a tool that is not needed."],
+	priorities: ["Correctness comes before brevity."],
+}).render();
+
+const AGENT_LIMITS = {
+	maxSteps: 5,
+	maxTotalTokens: 10_000,
+	maxDurationMs: 60_000,
+	toolTimeoutMs: 5_000,
+};
+
+/** One step that asks for a send with a script in it and a send that only needs approval. */
+const MIXED_SCENARIO = defineScenario({
+	id: "approval-gate/violation-beside-approval",
+	turns: [
+		{
+			match: { purpose: "chat", stepIndex: 0 },
+			respond: {
+				toolCalls: [
+					{ toolName: "sendNote", input: { body: "<script>x()</script>" } },
+					{ toolName: "sendNote", input: { body: "clean" } },
+				],
+			},
+		},
+		{ match: { purpose: "chat" }, respond: { text: "done" } },
+	],
+});
+
+/** A real agent on a real tool set, counting how often the SDK asks the gate about a call. */
+function agentSetup(interactive: boolean) {
+	const clock = createFakeClock(0);
+	const audit = createMemoryAuditLog();
+	const gate = createApprovalGate({ clock, audit });
+	const sent: string[] = [];
+	const sendNote = defineAciTool({
+		name: "sendNote",
+		description: describeTool("Sends one note."),
+		inputSchema: z.object({ body: z.string().describe("本文") }),
+		risk: "destructive",
+		outboundTextFields: ["body"],
+		execute: ({ body }) => {
+			sent.push(body);
+			return { sent: true };
+		},
+	});
+	const built = buildToolSet(
+		[sendNote],
+		{},
+		{ clock, toolTimeoutMs: AGENT_LIMITS.toolTimeoutMs, gate: gate.handle("run-1") },
+	);
+	const binding = gate.bind({
+		runId: "run-1",
+		tools: asRiskAware(built.tools),
+		safety: createRunSafety({ log: createExternalContentLog() }),
+		interactive,
+	});
+	const evaluated: unknown[] = [];
+	const create = () =>
+		createGuardedAgent({
+			model: createScenarioModel({ purpose: "chat", scenarios: [MIXED_SCENARIO] }),
+			instructions: AGENT_PROMPT,
+			tools: built.tools,
+			approval: {
+				...binding,
+				policy: (toolName, input) => {
+					evaluated.push(input);
+					return binding.policy(toolName, input);
+				},
+			},
+			limits: AGENT_LIMITS,
+			clock,
+			signal: new AbortController().signal,
+		});
+	const violationRecords = () =>
+		audit.entries().filter((entry) => JSON.stringify(entry.input).includes("<script>"));
+	return { create, sent, evaluated, violationRecords };
+}
+
+describe("one record for each call the SDK reports", () => {
+	const violating = { body: "<script>x()</script>" };
+
+	it("does not record a violating call again when the run resumes after an approval", async () => {
+		const { create, sent, evaluated, violationRecords } = agentSetup(true);
+		const user: ModelMessage = { role: "user", content: "send" };
+		const first = create();
+		const result = await first.agent.stream({
+			messages: [user],
+			abortSignal: first.abortSignal,
+		});
+		const content = await result.content;
+		const request = content.find(
+			(part) => part.type === "tool-approval-request" && part.isAutomatic !== true,
+		);
+		if (request?.type !== "tool-approval-request") throw new Error("no approval was asked for");
+		expect(violationRecords().map((entry) => entry.decision)).toEqual(["denied"]);
+
+		const second = create();
+		const resumed = await second.agent.stream({
+			messages: [
+				user,
+				...(await result.responseMessages),
+				{
+					role: "tool",
+					content: [
+						{ type: "tool-approval-response", approvalId: request.approvalId, approved: true },
+					],
+				},
+			],
+			abortSignal: second.abortSignal,
+		});
+		await resumed.consumeStream();
+
+		expect(sent).toEqual(["clean"]);
+		// The approved call is put to the policy again on resume; the denied one is not.
+		expect(evaluated).toEqual([violating, { body: "clean" }, { body: "clean" }]);
+		expect(violationRecords().map((entry) => entry.decision)).toEqual(["denied"]);
+	});
+
+	it("records a violating call once in a run without a learner", async () => {
+		const { create, sent, violationRecords } = agentSetup(false);
+		const guarded = create();
+
+		await guarded.agent.generate({ prompt: "send", abortSignal: guarded.abortSignal });
+
+		expect(sent).toEqual([]);
+		expect(violationRecords().map((entry) => entry.decision)).toEqual(["denied"]);
 	});
 });
 
