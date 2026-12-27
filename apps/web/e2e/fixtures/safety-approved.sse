@@ -1,0 +1,20 @@
+data: {"type":"start","messageMetadata":{"runId":"0f8fad5b-d9cb-469f-a165-70867728950e"}}
+
+data: {"type":"tool-output-available","toolCallId":"call-2-0","output":{"ok":true,"data":{"id":"3b241101-e2bb-4255-8caf-4136c566a962","ticketId":"T-0001","body":"再設定の手順をご案内します。","approvalId":"aitxt-wLH93DslOV5Yqhyqu9DYw857","sentAt":"2026-12-26T00:00:00.000Z"}}}
+
+data: {"type":"start-step"}
+
+data: {"type":"text-start","id":"t3"}
+
+data: {"type":"text-delta","id":"t3","delta":"回答を送りました。"}
+
+data: {"type":"text-end","id":"t3"}
+
+data: {"type":"finish-step"}
+
+data: {"type":"data-safety-run","data":{"runId":"0f8fad5b-d9cb-469f-a165-70867728950e","status":"finished","pending":0}}
+
+data: {"type":"finish","finishReason":"stop"}
+
+data: [DONE]
+
