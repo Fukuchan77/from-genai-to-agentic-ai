@@ -340,6 +340,7 @@ flowchart TD
   - `components/safety/ApprovalDialog.tsx`: props `{ open: boolean; toolName: string; input: unknown; onApprove: () => void; onDeny: () => void }`。表示に専念し、照合・消費・監査を持たない。閉じる操作は拒否とする（Esc とオーバーレイも拒否）。
   - `components/safety/SafetyPanel.tsx`、`components/safety/InjectionWarning.tsx`、`components/agent/ToolPartView.tsx` に `approval-requested` / `approval-responded` / `output-denied` のラベルを追加
   - `mock` のとき、`/safety` に入力例 3 件（削除、外部コンテンツの後の書き込み、読むだけ）を示す。応答は `fixtures/scenarios/m4-4.ts` のシナリオで、許可ルートのパスはサーバーがゲートウェイに渡す。`ScenarioMatch` は直前のツール結果の種別（成功・拒否・失敗）でも照合できる
+  - `SafetyPanel` は、判断の送信に返事がないか、理由の分からない失敗のとき、届いたかどうかを断定しない。承認した操作が実行されている可能性があれば、そう表示する。その要求に 409 が返ったら、run の中止だけを選べるようにする。画面を離れるときは、ストリームを取り消し `DELETE` を送る
 - **Owns**: HTTP の検証順（`guardRequest` → 厳格スキーマ → 台帳）、承認待ちの run の保持と失効。
 - **Does NOT own**: 承認方針と台帳（C7）、エージェントの組み立て（C12）。
 - **Requirements**: 4.2、4.3、4.4、4.5、4.9、4.10（警告の表示）、4.11、4.12、4.13、5.3
@@ -364,7 +365,7 @@ flowchart TD
 ### C22 Repo rules, mutation, governance — `scripts/check-repo-rules.mjs`、`stryker*.mjs`、`.sdd/`
 
 - **Responsibility**: 承認の設定の迂回を機械的に禁じ、M4 の制御ロジックを変異テストの対象にし、憲章と steering を更新する。
-- **Public interface**: 規則 `approval-config-scope`（(a) `toolApproval`、`needsApproval`、`experimental_toolApprovalSecret` を `agents/guarded-agent.ts` の外で使わない、(b) `.toTool(` を `aci/tool-set.ts` の外で呼ばない、(c) `generateText` / `streamText` の呼び出しに `tools` を渡すのは `agents/guarded-agent.ts` だけ。(b)(c) はテストファイル（`*.test.ts`、`*.local.test.ts`、`*.db.test.ts`、`*.pg.test.ts`、`*.container.test.ts`）と `testing/` を対象外にする。テストは `.toTool(` と `generateText({ tools })` を直接使う（2026-12-14 時点で 18 ファイル）ためで、対象外を除いた違反は 0 件）。加えて `AciTool.toTool` は、`buildToolSet` が持つモジュール内の印なしに write / destructive のツールを変換しない（実行時の多重防御）。この印を外から渡す手段（テスト用の抜け道を含む）は作らない。write / destructive のツールを実行するテストは、`createApprovalGate`（`createMemoryAuditLog`）を持つ runtime で `buildToolSet` を通し、できたツール集合の `execute` を直接呼ぶ。read-only のツールのテストは従来どおり `toTool` を直接呼べる、`stryker.config.mjs` の `mutate` 追加、`stryker.evals.config.mjs`、憲章の MINOR 改正 1.4.0（評価のしきい値・頻度・予算の確定と、原則 7 の例外 2 件: (a) 承認の監査記録は、gitignore 済みのローカルファイル・権限 0600・認証情報の形を伏せる条件で、ツール引数を記録してよい、(b) ローカル学習用のトレースは、設定で切り替えられ認証情報を常に除く条件で、プロンプト・ツール引数・出力の本文を記録してよい。Sync Impact Report に記録）、`tech.md` / `structure.md` / `product.md` の M4 反映。
+- **Public interface**: 規則 `approval-config-scope`（(a) `toolApproval`、`needsApproval`、`experimental_toolApprovalSecret` を `agents/guarded-agent.ts` の外で使わない、(b) `.toTool(` を `aci/tool-set.ts` の外で呼ばない、(c) `generateText` / `streamText` / `experimental_streamTextLowMemory` の呼び出しに `tools` を渡すのは `agents/guarded-agent.ts` だけ。引数がオブジェクトリテラルでない呼び出しも、`tools` を隠せるので違反にする。検出しない形は規則のコメントに書く。(b)(c) はテストファイル（`*.test.ts`、`*.local.test.ts`、`*.db.test.ts`、`*.pg.test.ts`、`*.container.test.ts`）と `testing/` を対象外にする。テストは `.toTool(` と `generateText({ tools })` を直接使う（2026-12-14 時点で 18 ファイル）ためで、対象外を除いた違反は 0 件）。加えて `AciTool.toTool` は、`buildToolSet` が持つモジュール内の印なしに write / destructive のツールを変換しない（実行時の多重防御）。この印を外から渡す手段（テスト用の抜け道を含む）は作らない。write / destructive のツールを実行するテストは、`createApprovalGate`（`createMemoryAuditLog`）を持つ runtime で `buildToolSet` を通し、できたツール集合の `execute` を直接呼ぶ。read-only のツールのテストは従来どおり `toTool` を直接呼べる、`stryker.config.mjs` の `mutate` 追加、`stryker.evals.config.mjs`、憲章の MINOR 改正 1.4.0（評価のしきい値・頻度・予算の確定と、原則 7 の例外 2 件: (a) 承認の監査記録は、gitignore 済みのローカルファイル・権限 0600・認証情報の形を伏せる条件で、ツール引数を記録してよい、(b) ローカル学習用のトレースは、設定で切り替えられ認証情報を常に除く条件で、プロンプト・ツール引数・出力の本文を記録してよい。Sync Impact Report に記録）、`tech.md` / `structure.md` / `product.md` の M4 反映。
 - **Requirements**: 3.8、4.2（迂回の禁止）、4.8
 
 ## Data Model
@@ -703,7 +704,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | `stryker.evals.config.mjs` | Create | eval-suite の回帰評価を M4 の制御ロジックの変異に対して走らせる |
 | `eval-suite/vitest.stryker.config.ts` | Create | 評価用 Stryker が使う vitest 構成。`@platform/ai-core/*` を `ai-core/package.json` の `exports` から `packages/ai-core/src/` へ alias する。eval-suite はワークスペースのシンボリックリンクで ai-core を読むため、alias がないと Stryker のサンドボックスの変異がテストに届かない（S-5 の実測） |
 | `.github/workflows/mutation.yml` | Modify | 評価用 Stryker の実行 |
-| `scripts/check-repo-rules.mjs`、`check-repo-rules.test.mjs` | Modify | 規則 `approval-config-scope`、`workflow-no-agent-loop` の対象に `harness/run-harness.ts`、`evals/runner.ts`、`evals/graders.ts`、`evals/history.ts` を追加（エージェントを作るのは `harness/initializer.ts`・`worker.ts` と評価課題の実行関数だけ） |
+| `scripts/check-repo-rules.mjs`、`check-repo-rules.test.mjs` | Modify | 規則 `approval-config-scope`、`workflow-no-agent-loop` の対象に `harness/run-harness.ts`、`evals/runner.ts`、`evals/graders.ts`、`evals/history.ts` を追加（エージェントを作るのは `harness/initializer.ts`・`worker.ts` と評価課題の実行関数だけ）。この 4 ファイルに限り、`agents/` からの `import type` と `agents/stop-reason` からの import を許す |
 | `scripts/check-docs.mjs`、`check-docs.test.mjs` | Modify | 4-2・4-5 の必須トピック、4-5 のシナリオ構造の検査 |
 | `docs/modules/4-1-context-engineering.md` | Create | 4-1 の解説 |
 | `docs/modules/4-2-long-running-harness.md` | Create | 4-2 の解説（Docker が必須であることを含む） |

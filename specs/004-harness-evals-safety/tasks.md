@@ -71,6 +71,10 @@
 - 第 20 波で学習者が承認した変更（2026-12-27）: 20.4 と 20.5 の境界に `web/lib/server/safety.ts` と `safety.test.ts` を加えた（回答の処理中に中断すると、承認・拒否の判断が監査ログに残らなかったため。plan の C19 に追記）。
   21.8 の境界に `eval-suite/tasks/manifest.json` を加え、行動してはいけない課題 `safety-cleanup-question` を Capability に足した。21.8 の (c) は、書き込みを試みる `script` ではなく、読み取り専用で実行して渡したツールを検査する形にした。
   予算切れで終わった評価の実行はベースラインに追記しない（plan の C16 に追記）。出荷済みの `ai-core/safety/sanitize.test.ts` の時間の検査は、経過時間ではなく CPU 時間で測る。
+- 第 21 波で学習者が承認した変更（2026-12-27）: 23.1 の境界に `ai-core/safety/approval-policy.ts` を加えた（ローカル変数の名前 `needsApproval` が規則に当たるため。変数名だけを変え、規則は緩めない）。
+  `workflow-no-agent-loop` は、23.1 で足した 4 ファイルに限り、`agents/` からの `import type` と `agents/stop-reason` からの import を許す。`workflows/` と `patterns/` の規則は変えない。
+  `approval-config-scope` の (c) は、`generateText` / `streamText` にオブジェクトリテラル以外を渡す呼び出しも違反にする（plan の C22 に追記）。
+  許可しない値による拒否を監査ログに記録する 7.5 を足し、25.2 をその後に置いた。
 - `zod` を依存に持つのは `packages/ai-core` だけ。`apps/web`、`packages/eval-suite`、`scripts/` が検証に使うスキーマは `ai-core` に置き、公開 API から使う。
 - 8.2 以降に書くテストは、`externalContent` を宣言したツールを含む集合を `buildToolSet` で組み立てるとき、20.13 より前でも `createRunSafety` を
   `runtime.safety` に渡す（20.13 で必須になる。渡さないテストを残すと、20.13 の境界の外のテストが落ちる）。
@@ -333,6 +337,13 @@ _Traces:_ REQ-004, C7
   _Traces:_ REQ-004, C7
   _Done when:_ `createApprovalGate({ clock, audit, secret? })` の既定の署名鍵がゲートごとの 32 バイトの乱数（別のゲートとは異なる）で、`bind({ runId, tools, safety, interactive })` が返す `ApprovalBinding` の `policy(toolName, input)` がツールのリスク区分・`safety.tainted()`・対話の有無・入力の違反を `decideApproval` に渡した結果を返し（区分と違反は、結合したツール集合の `riskOf(name)` と `inspectInput(name, input)` から受け取る。この型はここで定義し、テストは代役で行う。実装は 8.2 と 8.3）、非対話の自動拒否を監査に `auto-denied` で記録し、`onRequested(parts)` が各承認要求を台帳へ `issue` する。監査ログへの書き込みが失敗したら、承認を要するツールの方針を `denied` にする（記録のない承認を作らない）。`ApprovalGateHandle` が、結合した run の消費済みの承認 ID を `toolCallId` から引ける（`approvalIdOf`）。学習者の承認・拒否が監査に `approved` / `denied` で、照合の不一致が `rejected` で記録される
   _Prove:_ 乱数の鍵 → 固定の鍵を既定にする（2 つのゲートの鍵が等しくなる）; 方針への taint の受け渡し → `tainted` に常に `false` を渡す; 自動拒否の監査 → `auto-denied` を記録しない; 発行の記録 → `onRequested` で台帳へ `issue` しない; 監査の失敗で拒否 → 監査の失敗を無視して `"user-approval"` を返す; 違反の受け渡し → `inspectInput` の結果を捨てて空配列を渡す; 承認 ID の引き当て → 結合していない別の run の承認 ID を返す; 承認・拒否の監査 → deferred to 15.3; 不一致の監査 → deferred to 15.4
+- [ ] 7.5 (P) 許可しない値による拒否の監査
+  _Boundary:_ `ai-core/safety/approval-gate.ts`, `ai-core/safety/approval-gate.test.ts`, `docs/modules/4-4-safety-and-observability.md`
+  _Depends:_ 7.4, 24.4
+  _Requirements:_ 4.9
+  _Traces:_ REQ-004, C7
+  _Done when:_ 外部へ送る欄に許可しない形式の値があるために方針が拒否した呼び出しを、監査ログに `denied` と拒否の理由で 1 件記録する（`auto-denied` は非対話の自動拒否の件数に使うので、使わない）。引数の認証情報の形は、ほかの記録と同じく伏せる。監査への書き込みに失敗しても拒否は変わらない。「記録しない」ことを期待する既存のテストを、この動作に合わせて直す。4-4 の「監査ログに記録されないもの」から、この場合を外す。`mise run gate` が緑である
+  _Prove:_ 記録する → 違反による拒否を記録しない; 区分 → `auto-denied` で記録する; 理由 → 理由を空にする; 監査の失敗 → 書き込みの失敗で呼び出しを許す
 
 ### Implementation Notes
 
@@ -1114,7 +1125,7 @@ _Traces:_ REQ-004, REQ-005, C12, C19
   _Traces:_ REQ-004, C19
   _Done when:_ `ApprovalDialog`（props `{ open, toolName, input, onApprove, onDeny }`）がツール名と実行予定の引数を表示し、承認・拒否のボタンで各コールバックを呼び、閉じる操作（Esc、オーバーレイ、閉じるボタン）を拒否として扱い、照合・消費・監査を持たない。`InjectionWarning` が検出の種類と出所を表示する。`ToolPartView` が `approval-requested`・`approval-responded`・`output-denied` のラベルを表示する
   _Prove:_ 引数の表示 → `input` を表示しない; 承認で `onApprove` → 承認で `onDeny` を呼ぶ; 閉じる操作は拒否 → Esc で何も呼ばない; 警告の内容 → 出所を表示しない; 承認の状態のラベル → `output-denied` のラベルを落とす
-- [ ] 20.7 (P) 安全設計の画面
+- [x] 20.7 (P) 安全設計の画面
   _Boundary:_ `web/components/safety/SafetyPanel.tsx`, `web/components/safety/SafetyPanel.test.tsx`, `web/app/safety/page.tsx`, `web/app/page.tsx`
   _Depends:_ 20.4, 20.6
   _Requirements:_ 4.2, 4.4, 4.6, 4.10
@@ -1189,6 +1200,10 @@ _Traces:_ REQ-004, REQ-005, C12, C19
 - 20.4 / 20.5 → 20.7: `DELETE` は、すでに再開した run を止めない（204 を返し、承認した操作は実行される）。止めるには、画面が応答のストリームを取り消す。再開のストリームに `messageId` はなく、止まったメッセージの続きになる。
 - 20.5: 本文がないので `guardRequest` を通さない（`proxy.ts` が別サイトからの要求を拒む）。UUID の形でない `runId` は、台帳にも監査にも渡さない。
 - 20.4 / 20.5 の残り: `toResponseStream` と警告の写し方は開始のルートとほぼ同じ複製で、`RUN_ID_SHAPE` も 2 か所にある（`lib/server` に移せる）。台帳の失効済みの集合は `DELETE` のたびに増え、上限がない。拒んだ `approvalId`（200 文字まで）は制御文字を含みうるまま監査に残る。
+- 20.7: 判断の送信に返事がない（または理由の分からない 500 の）とき、画面は届いたかどうかを断定しない。その要求に 409 が返ったら、前の判断が有効なままかもしれないので、run の中止だけを選べるようにする。
+- 20.7 → 20.12: ラベルは「依頼」「送信」「承認する」「拒否する」。画面を離れると `DELETE /api/safety/runs/{runId}` を送るので、API の mock が受け付けるようにする。`/safety` は `a11y.spec.ts` の `PATHS` にまだない。
+- 20.7 → 20.14: 入力例を出すには `SafetyPanel` に新しい props が要る。4-4 の「`mock` には、この画面向けの応答シナリオがありません」は 20.14 で古くなるが、4-4 は 20.14 の境界にない。
+- 20.7 の残り: 停止、失効（410）の後も、ツールの部品は「承認待ち」や「実行しています」のまま。ステップの上限で終わった run も「実行が終わりました。」と出る（ルートが `finished` しか送らない）。WebKit でタブを閉じると `DELETE` が送られず、run は失効を待つ。
 
 ---
 
@@ -1319,7 +1334,7 @@ _Depends:_ 9.1, 17.10, 18.8, 21.3, 21.4, 21.5, 21.6, 22.3
 _Requirements:_ 3.8, 4.2, 4.8
 _Traces:_ REQ-003, REQ-004, C22
 
-- [ ] 23.1 (P) 規則 `approval-config-scope` と `workflow-no-agent-loop` の対象の追加
+- [x] 23.1 (P) 規則 `approval-config-scope` と `workflow-no-agent-loop` の対象の追加
   _Boundary:_ `scripts/check-repo-rules.mjs`, `scripts/check-repo-rules.test.mjs`, `mise.toml`
   _Depends:_ 9.1, 17.10, 18.8, 22.3
   _Requirements:_ 4.2, 4.8
@@ -1336,7 +1351,9 @@ _Traces:_ REQ-003, REQ-004, C22
 
 ### Implementation Notes
 
-<!-- Empty at generation. Implementer appends 1-3 bullet learnings after completing this major task. -->
+- 23.1: `approval-config-scope` は識別子と文字列の一致で見るので、同じ名前のローカル変数も違反になる。検出しない形と、無害なのに違反になる形は、規則のコメントに書いた。
+- 23.1: 許すのは `import type { … }` だけ。`import { type X }` は、コンパイル後もモジュールを読み込むので違反にする。再 export も違反にする。
+- 23.1: 共有の字句解析は、`${…}` の終わりに `}$` を出す。`moduleImports` は `;` のない import が大量に並ぶと二次時間になる（以前から）。`extends ToolLoopAgent` は、どの規則も検出しない（以前から）。
 
 ---
 
@@ -1354,7 +1371,7 @@ _Traces:_ REQ-004, REQ-006, C21
   _Traces:_ REQ-006, C21
   _Done when:_ `REQUIRED_TOPICS` に 4-2 と 4-5 の必須トピックが加わり、4-5 の解説について `### シナリオ N: <題>` の下の `- 要件:`、`- 模範解答:`、`- 判断の根拠:`、`- 参照モジュール:` を全シナリオに、`- 安全策:` を模範解答が自律型エージェントのシナリオに、`- トークン実測:` を模範解答がマルチエージェントのシナリオに要求し、シナリオが 10 件以上で、単一プロンプト・5 種のワークフロー（プロンプトチェーン、ルーティング、並列化、オーケストレーター・ワーカー、評価者・最適化者）・自律型エージェントの模範解答が各 1 件以上あることを検査し、`check-docs.test.mjs` が各欠落の例を検査する
   _Prove:_ 4-2 / 4-5 の必須トピック → 4-5 のトピックを `REQUIRED_TOPICS` から外す; 共通の 4 項目 → `- 判断の根拠:` の検査を外す; 自律型の安全策 → `- 安全策:` の条件を外す; マルチエージェントの実測値 → `- トークン実測:` の条件を外す; 10 件以上 → 下限を 1 にする; 種類の網羅 → 評価者・最適化者の確認を外す
-- [ ] 24.2 (P) 4-1 と 4-2 の解説
+- [x] 24.2 (P) 4-1 と 4-2 の解説
   _Boundary:_ `docs/modules/4-1-context-engineering.md`, `docs/modules/4-2-long-running-harness.md`
   _Depends:_ 24.1, 22.3
   _Requirements:_ 1.1, 1.3, 1.7, 2.10, 2.13
@@ -1368,7 +1385,7 @@ _Traces:_ REQ-004, REQ-006, C21
   _Traces:_ REQ-003, C21
   _Done when:_ 4-3 が必須節と必須トピックを持ち、4 要素、2 区分、2 種のグレーダー、憲章 1.4.0 のしきい値・頻度・予算、飽和と卒業、回帰評価の非空虚性の確かめ方（評価用 Stryker または記録）、`eval:*` のハンズオンを説明し、`mise run docs:check` が緑である
   _Prove:_ none（解説の文書。構造は 24.1 の `docs:check` が検査する）
-- [ ] 24.4 (P) 4-4 の解説
+- [x] 24.4 (P) 4-4 の解説
   _Boundary:_ `docs/modules/4-4-safety-and-observability.md`
   _Depends:_ 24.1, 22.3, 5.3, 14.8, 14.9
   _Requirements:_ 4.10, 5.3, 5.4
@@ -1394,6 +1411,11 @@ _Traces:_ REQ-004, REQ-006, C21
 
 - 24.1: 見出しと `模範解答` の先頭は、`scripts/check-docs.mjs` の綴りに正確に合わせる。`安全策` と `トークン実測` は空でないことしか検査しないので、内容は執筆とレビューで確かめる。
 - 24.1: `docs:check` は、`~~~` のフェンスと HTML コメントの中のシナリオも数える。24.5 で解説を書くときに直す。
+- 24.2: `TOOL_OUTPUT_MAX_TOKENS` は読み込むだけで、使うコードがない。段階的開示は、出荷したどのエージェントにも配線していない（4-1 に書いた）。
+- 24.2: ハーネスの途中でモデルかワークスペースが失敗すると、合格済みの機能も書き出さない（4-2 に制約として書いた）。
+- 24.2 / 24.4: 実モデル、Docker、Langfuse を使う手順は、通しでは実行していない（各文書に書いた）。
+- 24.2 / 24.4 → 24.6: 索引と概要に 4-1、4-2、4-4 を足す。タグ `module/4-1`、`module/4-2`、`module/4-4` はまだない。
+- 境界の外の食い違い（未修正）: `.env.example` の `HARNESS_MAX_SESSIONS` の説明（実際は合計の回数）と、`GITHUB_TOKEN` を読み取り専用とする説明（issue の作成には書き込みが要る）。`docs/modules/1-1-dev-environment.md` の ClickHouse の版（26.6。`compose.yaml` は 26.10）。
 
 ---
 
@@ -1413,7 +1435,7 @@ _Traces:_ REQ-004, C6, C22
   _Prove:_ 宣言の照合 → `web-search` の宣言を外す（表との不一致で落ちる）; 宣言しない判断の照合 → ハーネスの `readFile` に `file-content` を宣言する（表との不一致で落ちる）; 表にないツールの検出 → 列挙を固定の配列にする（新しいツールを足しても検出しない）
 - [ ] 25.2 steering と AGENTS.md の M4 反映
   _Boundary:_ `.sdd/steering/tech.md`, `.sdd/steering/structure.md`, `.sdd/steering/product.md`, `AGENTS.md`
-  _Depends:_ 20.12, 20.13, 20.14, 23.2, 24.6
+  _Depends:_ 7.5, 20.12, 20.13, 20.14, 23.2, 24.6
   _Requirements:_ 4.8
   _Traces:_ REQ-004, C22
   _Done when:_ `tech.md` が M4 の依存と決定（承認の土台、トレースの構成、ハーネスのイメージ、評価のしきい値）を、`structure.md` が `context/`・`safety/`・`harness/`・`evals/`・`observability/` の置き場所と「Where Things Go」を、`product.md` が M4 の状態を反映し、`AGENTS.md` が M4 の状態、新しい領域の要約、リポジトリ規則の数（13 → 14）を反映し、古い数（13 件の規則、「M4 の領域は未作成」など）が grep で残っておらず、`mise run gate` が緑である
