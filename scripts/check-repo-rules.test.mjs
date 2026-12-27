@@ -1498,6 +1498,7 @@ describe("approval-config-scope", () => {
 	const SETTING = "approval settings may appear only in";
 	const CONVERSION = "toTool may be called only in";
 	const TOOLS = "tools may be passed to generateText or streamText only in";
+	const OPAQUE = "a model call must be given its options as an object literal outside";
 
 	async function expectClean(files) {
 		const root = await fixture(files);
@@ -1633,6 +1634,11 @@ describe("approval-config-scope", () => {
 			["a call inside a template", `const s = \`\${generateText({ tools })}\`;\n`],
 			["a key after brackets held in strings", 'generateText({ stop: "}", end: ")", tools });\n'],
 			["a call in a test-named source file", "generateText({ tools });\n"],
+			["the low-memory stream", "experimental_streamTextLowMemory({ model, tools });\n"],
+			[
+				"an aliased import of the low-memory stream",
+				'import { experimental_streamTextLowMemory as run } from "ai";\nrun({ tools });\n',
+			],
 		])("detects %s", async (_name, source) => {
 			await expectViolation(RULE, { [SOURCE]: source }, TOOLS);
 		});
@@ -1656,6 +1662,15 @@ describe("approval-config-scope", () => {
 			});
 		});
 
+		test("does not take the value of an injected function for a model call", async () => {
+			await expectClean({
+				[SOURCE]: [
+					"const deps = { generateText: async (options) => fake(options) };",
+					"const build = async ({ model, tools }) => createGuardedAgent({ model, tools });",
+				].join("\n"),
+			});
+		});
+
 		test("reports the line of the tools key", async () => {
 			await expect(
 				violationsOf({ [SOURCE]: "generateText({\n\tmodel,\n\ttools,\n});\n" }),
@@ -1665,6 +1680,47 @@ describe("approval-config-scope", () => {
 		test("allows the guarded agent only", async () => {
 			await expectClean({ [GUARDED]: "streamText({ model, tools });\n" });
 			await expectViolation(RULE, { [TOOL_SET]: "streamText({ model, tools });\n" }, TOOLS);
+		});
+	});
+
+	describe("options a model call hides", () => {
+		test.each([
+			["a variable", "const options = { model, tools };\nawait generateText(options);\n"],
+			["a wrapper's parameter", "const ask = (options) => streamText(options);\n"],
+			["a member", "generateText(deps.options);\n"],
+			["the result of a call", "generateText(build({ model }));\n"],
+			["a ternary", "generateText(flag ? first : second);\n"],
+			["the branch of a ternary", "const r = flag ? generateText(first) : undefined;\n"],
+			["type arguments", "generateText<Tools>(options);\n"],
+			["an optional call", "deps.generateText?.(options);\n"],
+			["an alias", "const run = streamText;\nrun(options);\n"],
+			["the low-memory stream", "experimental_streamTextLowMemory(options);\n"],
+		])("detects %s", async (_name, source) => {
+			await expectViolation(RULE, { [SOURCE]: source }, OPAQUE);
+		});
+
+		test("reports the line of the call", async () => {
+			await expect(violationsOf({ [SOURCE]: "\nawait generateText(options);\n" })).resolves.toEqual(
+				[`${SOURCE}:2: ${OPAQUE} ${GUARDED}`],
+			);
+		});
+
+		test("allows literals, declarations, the guarded agent and test code", async () => {
+			const opaque = "generateText(options);\n";
+			await expectClean({
+				[GUARDED]: opaque,
+				"packages/ai-core/src/models/a.test.ts": opaque,
+				"packages/ai-core/src/testing/helpers.ts": opaque,
+				[SOURCE]: [
+					"generateText({ model, prompt });",
+					"generateText(\n\t{ model, prompt },\n);",
+					"generateText({ model, ...options });",
+					"function generateText(options) { return options; }",
+					"const fake = { generateText(options) { return options; } };",
+					"interface Sdk { generateText(options: Options): Result; streamText(options?: Options): Result }",
+					"// generateText(options)",
+				].join("\n"),
+			});
 		});
 	});
 
@@ -1705,9 +1761,13 @@ describe("approval-config-scope", () => {
 				"generateText<".repeat(20_000),
 				"generateText({ a: ".repeat(20_000),
 				"const { toTool, ".repeat(20_000),
+				"generateText(a, ".repeat(20_000),
 			].join("\n"),
 		});
-		await expect(run(root, RULE)).resolves.toMatchObject({ reports: [{ violations: [] }] });
+		const error = await run(root, RULE).catch((rejection) => rejection);
+		// Only the calls with a variable are violations, all on the last line.
+		const [{ violations }] = error.result.reports;
+		expect(violations).toEqual([`${SOURCE}:4: ${OPAQUE} ${GUARDED}`]);
 	});
 
 	// Reads every source file while the other suites share the machine, so it gets more than 5 s.

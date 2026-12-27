@@ -685,7 +685,8 @@ const APPROVAL_SETTINGS = new Set([
 	"needsApproval",
 	"experimental_toolApprovalSecret",
 ]);
-const MODEL_CALLS = new Set(["generateText", "streamText"]);
+/** Every function of `ai` that calls a model and runs the `tools` it is given. */
+const MODEL_CALLS = new Set(["generateText", "streamText", "experimental_streamTextLowMemory"]);
 const TESTING_DIRECTORY = "packages/ai-core/src/testing/";
 const TEST_SUFFIXES = new Set([
 	".test.ts",
@@ -730,7 +731,7 @@ function toToolUses(tokens) {
 	return [...lines];
 }
 
-/** `generateText`, `streamText`, and the other names a file gives them. */
+/** The model calls, and the other names a file gives them. */
 function modelCallNames(tokens) {
 	const names = new Set(MODEL_CALLS);
 	for (const { bindings } of moduleImports(tokens)) {
@@ -742,8 +743,9 @@ function modelCallNames(tokens) {
 		if (!MODEL_CALLS.has(tokens[index].value)) continue;
 		const previous = tokens[index - 1].value;
 		const next = tokens[index + 1]?.value;
-		// `{ generateText: run } = sdk`
-		if ((previous === "{" || previous === ",") && next === ":") {
+		// `{ generateText: run } = sdk`, not the value of an object's key (`generateText: async () =>`).
+		const renamed = [",", "}", "="].includes(tokens[index + 3]?.value);
+		if ((previous === "{" || previous === ",") && next === ":" && renamed) {
 			names.add(tokens[index + 2]?.value);
 		}
 		// `const run = generateText;` and `const run = ai.generateText;`
@@ -770,6 +772,55 @@ function typeArgumentEnds(tokens) {
 	return ends;
 }
 
+/** The model calls of a file: the line of its name, and its opening parenthesis. */
+function modelCalls(tokens) {
+	const names = modelCallNames(tokens);
+	const ends = typeArgumentEnds(tokens);
+	const calls = [];
+	for (const [index, { type, value, line }] of tokens.entries()) {
+		if (!names.has(value)) continue;
+		const indexed = type === "string" && tokens[index - 1]?.value === "[";
+		if (type !== "identifier" && !indexed) continue;
+		let open = index + (indexed ? 2 : 1);
+		if (tokens[open]?.value === "?.") open += 1;
+		if (tokens[open]?.value === "<") open = ends.get(open);
+		if (tokens[open]?.value === "(") calls.push({ open, line });
+	}
+	return calls;
+}
+
+/** Maps each `(` to the index of its `)`. */
+function parenthesisEnds(tokens) {
+	const ends = new Map();
+	const open = [];
+	for (const [index, { type, value }] of tokens.entries()) {
+		if (type !== "punctuator") continue;
+		if (value === "(") open.push(index);
+		if (value === ")" && open.length > 0) ends.set(open.pop(), index);
+	}
+	return ends;
+}
+
+/**
+ * Lines where a model call is given something other than an object literal, so that its options
+ * (and a `tools` among them) cannot be read here. Declaring a function of that name is not a call.
+ */
+function opaqueModelCalls(tokens) {
+	const ends = parenthesisEnds(tokens);
+	const lines = new Set();
+	for (const { open, line } of modelCalls(tokens)) {
+		const first = tokens[open + 1];
+		if (first === undefined || first.value === "{" || first.value === ")") continue;
+		// `function generateText(options) {`, a method `generateText(options) {`, and the parameter
+		// of a signature: `generateText(options: Options)`, `generateText(options?: Options)`.
+		if (tokens[ends.get(open) + 1]?.value === "{") continue;
+		const second = tokens[open + 2]?.value;
+		if (second === ":" || (second === "?" && tokens[open + 3]?.value === ":")) continue;
+		lines.add(line);
+	}
+	return [...lines];
+}
+
 /** True when the token names a `tools` key: `tools`, `"tools"`, or `["tools"]` in an object. */
 function isToolsKey(tokens, index) {
 	const { type, value } = tokens[index];
@@ -783,14 +834,12 @@ function isToolsKey(tokens, index) {
 }
 
 /**
- * Lines where a `generateText` / `streamText` call is given a `tools` option: a key of an object
+ * Lines where a model call is given a `tools` option: a key of an object
  * literal passed as the argument, or of one spread into it. A `tools` key below a property value
  * belongs to that property and is not reported.
  */
 function toolsGivenToModelCalls(tokens) {
-	const names = modelCallNames(tokens);
-	const ends = typeArgumentEnds(tokens);
-	const callParentheses = new Set();
+	const callParentheses = new Set(modelCalls(tokens).map(({ open }) => open));
 	const frames = [];
 	const lines = new Set();
 	// Whether the keys of an object opened here reach a model call.
@@ -800,15 +849,6 @@ function toolsGivenToModelCalls(tokens) {
 		return parent.forwards && (parent.bracket !== "{" || parent.slot === "spread");
 	};
 	for (const [index, { type, value, line }] of tokens.entries()) {
-		if (names.has(value)) {
-			const indexed = type === "string" && tokens[index - 1]?.value === "[";
-			if (type === "identifier" || indexed) {
-				let open = index + (indexed ? 2 : 1);
-				if (tokens[open]?.value === "?.") open += 1;
-				if (tokens[open]?.value === "<") open = ends.get(open);
-				if (tokens[open]?.value === "(") callParentheses.add(open);
-			}
-		}
 		if (isToolsKey(tokens, index)) {
 			// A computed key sits one bracket deeper than the object that owns it.
 			const owner = frames.at(tokens[index - 1].value === "[" ? -2 : -1);
@@ -1503,11 +1543,16 @@ const runners = {
 	 *
 	 * Test code is exempt from the two call checks, not from the approval settings.
 	 *
-	 * This reads tokens, not types or data flow, and does not detect: options built elsewhere and
-	 * passed as a variable (`generateText(options)`, `{ ...options }`, `options.tools = x`); a key
-	 * built at run time or written as a template literal; `generateText.call` / `.apply` / `.bind`;
-	 * one of these functions imported under a name that another module re-exported it as; or
-	 * `toTool` destructured through a nested pattern.
+	 * A model call must be given an object literal, because options passed as a variable could hold
+	 * `tools`. This reads tokens, not types or data flow, and does not detect: a variable spread into
+	 * the literal (`{ ...options }`); a key built at run time or written as a template literal;
+	 * `generateText.call` / `.apply` / `.bind`; a model call passed as a value
+	 * (`retry(generateText, options)`); one of these functions under a name that another
+	 * module re-exported it as, or that it got through a typed declaration, a ternary, `??` or an
+	 * object's property; or `toTool` destructured through a nested pattern, in the parameter of an
+	 * arrow function or in a `for…of`. It also reports two harmless forms: a call of a function that
+	 * is the value of a key with one of these names (`{ generateText: ask }`), and a declaration of
+	 * such a name with a rest parameter.
 	 */
 	async "approval-config-scope"(root) {
 		const { files, code } = await codeFiles(
@@ -1537,6 +1582,12 @@ const runners = {
 					report(
 						line,
 						`tools may be passed to generateText or streamText only in ${GUARDED_AGENT_FILE}`,
+					);
+				}
+				for (const line of opaqueModelCalls(tokens)) {
+					report(
+						line,
+						`a model call must be given its options as an object literal outside ${GUARDED_AGENT_FILE}`,
 					);
 				}
 			}
