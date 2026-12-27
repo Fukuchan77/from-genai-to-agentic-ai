@@ -26,6 +26,7 @@ import { getPendingRuns, setApprovalGateForTesting } from "@/lib/server/safety";
 import { resetSessionRegistriesForTesting } from "@/lib/server/sessions";
 import { verifyOrWriteFixture } from "../../../../../../../../scripts/e2e/generate-sse-fixtures.mjs";
 import { POST as startRun } from "../../route";
+import { DELETE as endRun } from "../route";
 import { POST } from "./route";
 
 // Passed through to the real code. The mailbox numbers its entries with `randomUUID`, which the
@@ -818,6 +819,87 @@ describe("POST /api/safety/runs/[runId]/approvals: an answer that cannot be carr
 	});
 });
 
+describe("POST /api/safety/runs/[runId]/approvals: the run is ended while it is being resumed", () => {
+	const unavailable = new PlatformError("provider-unavailable", "モデルに接続できません。");
+	const end = () =>
+		endRun(new Request(`http://localhost/api/safety/runs/${RUN_ID}`, { method: "DELETE" }), {
+			params: Promise.resolve({ runId: RUN_ID }),
+		});
+
+	/** Ends the run once the last answer has taken it, while the model is being resolved. */
+	function endWhileResolving(fails: boolean) {
+		const real = resolveSpy.getMockImplementation() as (request: unknown) => Promise<unknown>;
+		const ended: Promise<Response>[] = [];
+		resolveSpy.mockImplementationOnce(async (request: unknown) => {
+			ended.push(end());
+			await ended[0];
+			if (fails) throw unavailable;
+			return real(request);
+		});
+		return async () => (await Promise.all(ended)).map(({ status }) => status);
+	}
+
+	it.each([
+		["", false],
+		[" and the model could not be resolved", true],
+	])("runs nothing and records each decision as the learner made it%s", async (_label, fails) => {
+		const model = scripted(deleteBoth());
+		const { first, second } = await startWaiting(model);
+		await read(await deny(first));
+		const statuses = endWhileResolving(fails);
+
+		await expectGone(await approve(second));
+
+		expect(await statuses()).toEqual([204]);
+		expect(audit.entries()).toEqual([
+			expect.objectContaining({
+				approvalId: first,
+				toolName: "deleteFile",
+				input: { path: fileA() },
+				decision: "denied",
+			}),
+			expect.objectContaining({
+				approvalId: second,
+				toolName: "deleteFile",
+				input: { path: fileB() },
+				decision: "expired",
+				reason: expect.stringContaining("approved this action"),
+			}),
+		]);
+		expect(getPendingRuns().size()).toBe(0);
+		expect(resumeSafetyRun).not.toHaveBeenCalled();
+		expect(model.doStreamCalls).toHaveLength(1);
+		expect(await exists(fileA())).toBe(true);
+		expect(await exists(fileB())).toBe(true);
+	});
+
+	it("records the decision once when the sender leaves as well", async () => {
+		const { first } = await startWaiting(scripted(deleteA()));
+		const controller = new AbortController();
+		resolveSpy.mockImplementationOnce(async () => {
+			await end();
+			controller.abort();
+			throw unavailable;
+		});
+
+		await expectGone(await approve(first, { signal: controller.signal }));
+
+		expect(decisions()).toEqual([
+			{ decision: "expired", reason: expect.stringContaining("approved this action") },
+		]);
+	});
+
+	it("leaves a run that has been resumed out of reach, and records only the approval", async () => {
+		const { first } = await startWaiting(scripted(deleteA()));
+
+		const response = await approve(first);
+		await end();
+		await read(response);
+
+		expect(decided()).toEqual(["approved"]);
+	});
+});
+
 describe("POST /api/safety/runs/[runId]/approvals: a resumed run that is cut off", () => {
 	const again = () => scripted(deleteA(), { calls: [deletion(fileB())] });
 	const expiredAgain = [
@@ -924,6 +1006,19 @@ describe("POST /api/safety/runs/[runId]/approvals: a resumed run that is cut off
 
 		await vi.waitFor(() => expect(decisions()).toEqual(expiredAgain));
 		expect(getPendingRuns().size()).toBe(0);
+	});
+
+	it("hands the request's own signal to the resumed run", async () => {
+		const { first } = await startWaiting(scripted(deleteA()));
+		const controller = new AbortController();
+
+		const response = await approve(first, { signal: controller.signal });
+		const signal = vi.mocked(resumeSafetyRun).mock.calls[0]?.[0].signal;
+		const before = signal?.aborted;
+		controller.abort();
+
+		expect([before, signal?.aborted]).toEqual([false, true]);
+		await response.body?.cancel();
 	});
 
 	it("aborts the resumed run when the reader cancels", async () => {

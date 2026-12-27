@@ -11,9 +11,11 @@ import {
 } from "@platform/ai-core/safety";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	endAnsweredRun,
 	expirePendingRun,
 	getApprovalGate,
 	getPendingRuns,
+	holdAnsweredRun,
 	setApprovalGateForTesting,
 	type WaitingRun,
 } from "./safety";
@@ -328,5 +330,60 @@ describe("expirePendingRun", () => {
 
 		expect(consume(gate, pending, 0)).toEqual({ ok: false, reason: "expired" });
 		expect(await audited()).toMatchObject([{ approvalId: "run-1-approval-2" }]);
+	});
+});
+
+describe("holdAnsweredRun and endAnsweredRun", () => {
+	/** A run whose only request was approved, taken out of the registry as an answer does. */
+	function answered(runId: string): PendingRun {
+		const pending = pendingRun(runId);
+		park(pending);
+		getPendingRuns().take(runId);
+		return recordDecision(pending, `${runId}-approval-1`, true);
+	}
+
+	it("gives the run back to its holder when nobody ended it", async () => {
+		const release = holdAnsweredRun(answered("run-1"));
+
+		expect(release()).toBe(true);
+		expect(endAnsweredRun("run-1")).toBe(false);
+		expect(await audited()).toEqual([]);
+	});
+
+	it("ends a held run with its decisions, once, and tells the holder", async () => {
+		const pending = answered("run-1");
+		const release = holdAnsweredRun(pending);
+
+		expect(endAnsweredRun("run-1")).toBe(true);
+		expect(endAnsweredRun("run-1")).toBe(false);
+
+		expect(release()).toBe(false);
+		expect(consume(getApprovalGate(), pending)).toEqual({ ok: false, reason: "expired" });
+		expect(await audited()).toEqual([
+			expect.objectContaining({
+				approvalId: "run-1-approval-1",
+				toolName: "deleteFile",
+				decision: "expired",
+				reason: expect.stringContaining("the run ended first (aborted)"),
+			}),
+		]);
+	});
+
+	it("leaves the other held runs alone", () => {
+		const release = holdAnsweredRun(answered("run-1"));
+		holdAnsweredRun(answered("run-2"));
+
+		endAnsweredRun("run-2");
+
+		expect(release()).toBe(true);
+	});
+
+	it("finds a held run after a reload of the module, as another route's bundle would", async () => {
+		const release = holdAnsweredRun(answered("run-1"));
+		vi.resetModules();
+		const reloaded = await import("./safety");
+
+		expect(reloaded.endAnsweredRun("run-1")).toBe(true);
+		expect(release()).toBe(false);
 	});
 });

@@ -1,10 +1,16 @@
 import { toErrorResponse } from "@/lib/server/errors";
-import { expirePendingRun, getApprovalGate, getPendingRuns } from "@/lib/server/safety";
+import {
+	endAnsweredRun,
+	expirePendingRun,
+	getApprovalGate,
+	getPendingRuns,
+} from "@/lib/server/safety";
 
 // DELETE /api/safety/runs/[runId]: the learner gives up on a run that waits for approval. The run is
-// dropped, its approval requests can never be used, and the audit log says they expired. Asking
-// again, or for a run that never existed or already ended, is not an error. There is no body to
-// guard, and `proxy.ts` refuses a cross-site request before it gets here.
+// dropped, its approval requests can never be used, and the audit log says they expired. A run that
+// has already been resumed goes on: cancelling its response is what stops it. Asking again, or for a
+// run that never existed or already ended, is not an error. There is no body to guard, and
+// `proxy.ts` refuses a cross-site request before it gets here.
 
 export const dynamic = "force-dynamic";
 
@@ -12,9 +18,9 @@ export const dynamic = "force-dynamic";
 const RUN_ID_SHAPE = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/u;
 
 /**
- * Ends the approvals of a run that is not waiting here. An answer takes a run out while it prepares
- * to resume it, and a run that is still streaming has not been kept yet: expiring by ID stops both
- * from using an approval. The requests themselves are out of reach, so one entry stands for them.
+ * Ends the approvals of a run that nobody holds: one that is still streaming has not been kept yet.
+ * Expiring by ID stops it from using an approval. The requests themselves are out of reach, so one
+ * entry stands for them.
  */
 function expireUnheldRun(runId: string): void {
 	const gate = getApprovalGate();
@@ -43,7 +49,7 @@ export async function DELETE(
 			const taken = getPendingRuns().take(runId);
 			// Not `dispose`, which would record the run as one nobody answered in time.
 			if (taken) expirePendingRun(taken.value.pending, "aborted");
-			else expireUnheldRun(runId);
+			else if (!endAnsweredRun(runId)) expireUnheldRun(runId);
 		}
 		return new Response(null, { status: 204 });
 	} catch (error) {

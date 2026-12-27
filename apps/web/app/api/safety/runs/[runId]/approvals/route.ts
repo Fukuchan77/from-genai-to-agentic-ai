@@ -17,6 +17,7 @@ import {
 	expirePendingRun,
 	getApprovalGate,
 	getPendingRuns,
+	holdAnsweredRun,
 	type WaitingRun,
 } from "@/lib/server/safety";
 
@@ -230,8 +231,12 @@ export async function POST(
 			return Response.json({ waiting }, { status: 202 });
 		}
 
+		const release = holdAnsweredRun(answered);
 		const prepared = await prepareResume(platform, modelId).catch((error: unknown) => ({ error }));
-		// Nothing may be awaited from this check to the resume. A sender that has gone interrupted the
+		// Nothing may be awaited from here to the resume. A run the learner ended meanwhile is over,
+		// and its decisions are recorded.
+		if (!release()) return gone();
+		// A sender that has gone interrupted the
 		// run while it waited, so nothing runs, and its approvals expire.
 		if (request.signal.aborted) {
 			expirePendingRun(answered, "aborted");

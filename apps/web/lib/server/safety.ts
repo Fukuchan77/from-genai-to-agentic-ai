@@ -81,6 +81,40 @@ export function expirePendingRun(pending: PendingRun, reason: "aborted" | "idle"
 	}
 }
 
+const ANSWERED_RUNS_KEY = Symbol.for("from-genai-to-agentic-ai.answered-safety-runs");
+
+type AnsweredRunsHolder = { [ANSWERED_RUNS_KEY]?: Map<string, PendingRun> };
+
+/** Kept on `globalThis` like the gate: one route holds a run here and another one ends it. */
+function answeredRuns(): Map<string, PendingRun> {
+	const holder = globalThis as AnsweredRunsHolder;
+	holder[ANSWERED_RUNS_KEY] ??= new Map();
+	return holder[ANSWERED_RUNS_KEY];
+}
+
+/**
+ * Holds a run whose last answer is in while its resume is prepared. The run is out of the registry
+ * then, so without this nobody who ends it could see its requests or what the learner decided. The
+ * returned function gives the run back: `false` means it was ended meanwhile, its decisions are in
+ * the audit log already, and it must be neither resumed nor put back.
+ */
+export function holdAnsweredRun(answered: PendingRun): () => boolean {
+	const runs = answeredRuns();
+	const { runId } = answered;
+	runs.set(runId, answered);
+	return () => runs.get(runId) === answered && runs.delete(runId);
+}
+
+/** Ends a run held by `holdAnsweredRun` as one the learner cut off; `false` when none is held. */
+export function endAnsweredRun(runId: string): boolean {
+	const runs = answeredRuns();
+	const answered = runs.get(runId);
+	if (answered === undefined) return false;
+	runs.delete(runId);
+	expirePendingRun(answered, "aborted");
+	return true;
+}
+
 /**
  * The runs waiting for approval. One that waits longer than `APPROVAL_IDLE_TIMEOUT_MS` is expired;
  * no timer watches for that, so every call sweeps, and an abandoned run does not stay in memory

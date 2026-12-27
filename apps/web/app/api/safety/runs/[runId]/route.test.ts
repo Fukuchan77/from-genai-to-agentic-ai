@@ -304,8 +304,9 @@ describe("DELETE /api/safety/runs/[runId]: a run the server does not hold as wai
 		expect(record).not.toHaveBeenCalled();
 	});
 
-	// An answer takes the run out while it prepares to resume it.
-	it("stops a run that an answer has taken from being resumed", async () => {
+	// A run nobody holds: out of the registry, and not handed over by an answer that prepares to
+	// resume it. How an answer hands a run over is tested with the approvals route.
+	it("stops a run nobody holds from being resumed", async () => {
 		const pending = await waitingRun();
 		const taken = getPendingRuns().take(pending.runId);
 
@@ -318,7 +319,7 @@ describe("DELETE /api/safety/runs/[runId]: a run the server does not hold as wai
 		expect(model.doStreamCalls).toHaveLength(1);
 	});
 
-	it("records that the requests of a taken run expired", async () => {
+	it("records that the requests of a run nobody holds expired", async () => {
 		const pending = await waitingRun();
 		getPendingRuns().take(pending.runId);
 
@@ -337,7 +338,7 @@ describe("DELETE /api/safety/runs/[runId]: a run the server does not hold as wai
 		]);
 	});
 
-	it("leaves nothing usable in a run that an answer puts back afterwards", async () => {
+	it("leaves nothing usable in a run that is put back afterwards", async () => {
 		const pending = await waitingRun();
 		const taken = getPendingRuns().take(pending.runId);
 
@@ -347,7 +348,7 @@ describe("DELETE /api/safety/runs/[runId]: a run the server does not hold as wai
 		expect((await approve(pending)).status).toBe("expired");
 	});
 
-	it("still answers 204 for a taken run when the audit log cannot be written", async () => {
+	it("still answers 204 for a run nobody holds when the audit log cannot be written", async () => {
 		const pending = await waitingRun();
 		getPendingRuns().take(pending.runId);
 		vi.spyOn(gate, "record").mockImplementation(() => {
