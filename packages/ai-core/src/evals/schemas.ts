@@ -2,6 +2,7 @@ import { z } from "zod";
 import { TOOL_RISKS } from "../aci/types";
 import { STOP_REASONS } from "../agents/stop-reason";
 import { PlatformError } from "../errors";
+import { countJsonKeys } from "../json-keys";
 import { MAX_TRIALS, type RunStatus, type TrialFailureReason } from "./runner";
 import { MAX_SYNTHESIZE_COUNT } from "./synthesize";
 import { EVAL_CATEGORIES, type EvalReport, type TaskVerdict, type Trial } from "./types";
@@ -162,9 +163,6 @@ export const manifestSchema = manifestObject
 
 export type EvalManifest = z.output<typeof manifestSchema>;
 
-/** A JSON string literal, unrolled so that a long one is matched without backtracking. */
-const JSON_STRING = /"[^"\\]*(?:\\.[^"\\]*)*"/g;
-
 export function parseManifest(text: string): EvalManifest {
 	const label = "task manifest";
 	const json = readJson(text, label, MAX_MANIFEST_LENGTH);
@@ -173,8 +171,8 @@ export function parseManifest(text: string): EvalManifest {
 		invalidFile(label, "it must map task ids to capability or regression, within the task limit");
 	}
 	// `JSON.parse` keeps the last of two equal keys, which could move a regression task out of the
-	// gate unnoticed. A valid manifest has exactly one key and one value string per task.
-	if ((text.match(JSON_STRING)?.length ?? 0) > Object.keys(result.data).length * 2) {
+	// gate unnoticed. A valid manifest has exactly one key per task.
+	if (countJsonKeys(text) !== Object.keys(result.data).length) {
 		invalidFile(label, "a task is listed more than once");
 	}
 	return result.data;

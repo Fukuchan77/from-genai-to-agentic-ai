@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PlatformError } from "../errors";
+import { countJsonKeys } from "../json-keys";
 
 const FEATURE_ID_PATTERN = /^[a-z0-9-]{1,40}$/;
 
@@ -197,19 +198,14 @@ export class CanonicalFeatureList {
 	}
 }
 
-/** A JSON string, with the colon that follows it when it is an object key. */
-const JSON_STRING = /"(?:\\.|[^"\\])*"(\s*:)?/g;
-
 /**
  * Whether valid JSON text of a feature list names a key twice. `JSON.parse` keeps only the last
  * value, so forged text under the first one would reach a reader of the file but no comparison.
  * The schema allows no unknown keys, so the number of keys follows from the number of features.
  */
 function hasRepeatedKey(text: string, list: FeatureList): boolean {
-	let keys = 0;
-	for (const match of text.matchAll(JSON_STRING)) if (match[1] !== undefined) keys += 1;
 	const keysPerFeature = Object.keys(featureSchema.shape).length;
-	return keys !== 1 + list.features.length * keysPerFeature;
+	return countJsonKeys(text) !== 1 + list.features.length * keysPerFeature;
 }
 
 function parseCopy(text: string): FeatureList | undefined {
