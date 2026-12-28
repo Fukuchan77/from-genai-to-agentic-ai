@@ -15,19 +15,20 @@
 
 ## 現在の状態
 
-2026-12-06 時点で、Phase 1〜3(モジュール 1-0〜3-6、マイルストーン M1〜M3)の解説とリファレンス実装がそろっています。
-Phase 4(モジュール 4-1〜4-5、M4)は仕様のみで、解説は未提供です。
+2026-12-28 時点で、Phase 1〜4(モジュール 1-0〜4-5、マイルストーン M1〜M4)の解説とリファレンス実装がそろっています
+(1-0 と 4-5 は解説のみ)。モジュール 4-1〜4-4 の完成時点のタグは、まだ付けていません。
 pnpm workspaces + Turborepo のモノレポで、`apps/web`、`packages/ai-core`、`packages/eval-suite` があります。
 
 ## 学習の始め方
 
 1. [docs/README.md](docs/README.md) で読み方と実行モード(`mock` / `local` / `live`)を確認します。
-2. [docs/modules/index.md](docs/modules/index.md) で各モジュールの状態(提供済み / 未提供)を確認し、
+2. [docs/modules/index.md](docs/modules/index.md) で19 モジュールの一覧と完成時点のタグを確認し、
    [1-0 導入](docs/modules/1-0-intro.md) から順に進めます。
 3. 全体像と学習設計は [specs/curriculum/README.md](specs/curriculum/README.md) にあります。
 
 前提: Node(`mise install` が用意)。`mock` モードはキー・ネットワーク・Docker が不要で、
 `local` は Ollama、`live` は商用プロバイダの API キー、RAG(Phase 2 以降)は Postgres(Docker Compose)が必要です。
+長時間実行ハーネス(4-2)は、Docker とハーネス用のイメージ(`mise run harness:build`)がなければ動きません。
 
 確定済みの要件・設計・カリキュラムは次を参照してください。
 
@@ -70,7 +71,7 @@ mise run gate
 
 `.env.example`には変数名だけを収録しています。APIキーなしでも品質ゲートを`mock`モードで
 実行できます。`mise run gate`は、Biomeのlint・format、モデルID検査、リポジトリ規則、型検査、
-単体テスト（`mock`モード）、`check:cli-start`（`context:compact`の起動検査）、`docs:check`（モジュール解説の検査）を順に実行します。Postgresが必要な
+単体テスト（`mock`モード）、`check:cli-start`（`context:compact`と`harness:run`の起動検査）、`docs:check`（モジュール解説の検査）を順に実行します。Postgresが必要な
 `test:db`やOllamaが必要な`test:local`、E2Eの`test:e2e`は`gate`に含まれません。
 
 `mise run setup`はpre-commitフック（`.githooks/pre-commit`）を有効にします。フックは
@@ -82,7 +83,7 @@ commitしてください。miseを有効にしていないGitクライアント�
 
 `.env.local`（リポジトリのルート）は、`mise run dev`・`mise run record`（Nodeの`--env-file-if-exists`で
 読み込んでから`next dev`を起動する。Next.js自身は`apps/web`の中のenvファイルしか読まない）と
-`mise run services:*`（Composeへ`--env-file .env.local`として渡す）が読みます。シェルで設定済みの変数は
+`mise run services:*`（Composeへ`--env-file .env.local`として渡す）、`seed:samples`・`context:compact`・`harness:run`・`eval:*`が読みます。シェルで設定済みの変数は
 ファイルの値より優先されます。`mise run dev`では、Next.jsと違い値の中の`${VAR}`は展開されません。ファイルがなければComposeは`compose.yaml`の既定値で起動します。既定の秘密値は
 ローカル専用なので、共有環境では`.env.local`に独自の値を設定してください。
 
@@ -107,6 +108,9 @@ mise run typecheck      # Turborepo経由の型検査
 mise run test           # mockモードのテスト
 mise run test:local     # Ollamaを使う比較・品質テスト
 mise run services:up    # Postgres・Langfuseサービス（Docker Compose）
+mise run context:compact -- --log <file.json> --memory short-term   # 会話ログのCompaction（4-1）
+mise run harness:run -- --requirements <file> --export <dir>   # 長時間実行ハーネス（4-2。Dockerが必要。<dir>はリポジトリの外にある既存ディレクトリの絶対パス）
+mise run eval:capability  # 実モデルでの能力評価（4-3。gateとCIには含まれない）
 ```
 
 ツールは直接実行せず、原則として`mise run <task>`から起動します。
