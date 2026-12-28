@@ -1465,7 +1465,7 @@ _Traces:_ REQ-004, C6, C22
   _Traces:_ REQ-004, C6, C8
   _Done when:_ テストがリファレンス実装のすべての ACI ツール（`aci/tools`、`files`、`mcp` のアダプター、ヘルプデスク、メモリ、`readToolOutput`、リサーチ、分析、ハーネス）を列挙し、各ツールの `externalContent` の宣言、または宣言しない判断とその理由（例: ハーネスのツールはコンテナ内の自作の内容、分析のアップロードは学習者のファイル）を表で照合し、表にないツールが見つかったら失敗する
   _Prove:_ 宣言の照合 → `web-search` の宣言を外す（表との不一致で落ちる）; 宣言しない判断の照合 → ハーネスの `readFile` に `file-content` を宣言する（表との不一致で落ちる）; 表にないツールの検出 → 列挙を固定の配列にする（新しいツールを足しても検出しない）
-- [ ] 25.2 steering と AGENTS.md の M4 反映
+- [x] 25.2 steering と AGENTS.md の M4 反映
   _Boundary:_ `.sdd/steering/tech.md`, `.sdd/steering/structure.md`, `.sdd/steering/product.md`, `AGENTS.md`, `README.md`, `specs/README.md`
   _Depends:_ 7.5, 20.12, 20.13, 20.14, 23.2, 24.6
   _Requirements:_ 4.8
@@ -1476,3 +1476,7 @@ _Traces:_ REQ-004, C6, C22
 ### Implementation Notes
 
 - 25.1: `defineAciTool` の呼び出しをソースの構文木から数え、表と照合する。別名、受け渡し、AI SDK の `tool` の直接の利用は失敗にする。`apps/web` と `packages/eval-suite` は走査しない（今は ACI ツールの定義がない）。
+- 25.2: M4 より前から残っていた古い記述も、同じ文書の中で直した（E2E の「3 エンジン」→ Chromium と WebKit、`ci-status` に含まれない `mutation`、`@ai-sdk/mcp` の現在の版、AGENTS.md の「M3 は仕上げ中」）。
+- 25.2: steering には「まだないもの」も書いた。段階的開示はどのエージェントにも結線していない。トークンのハードな上限はない。タグ `module/4-1`〜`4-4` は付けていない。
+- 25.2 の残り: `tech.md` の M2 / M3 の決定に、参照を消した跡の「（M2、）」「（M3、）」が残っている。憲章の品質目標は Firefox を含むが、E2E は Chromium と WebKit だけで走る（憲章を改めるかは学習者の判断）。`product.md` の「001」「002〜004」と、`tech.md`・`structure.md`・`AGENTS.md` の、参照を消した跡の壊れた文も残っている。
+- 25.2 の審査: `/api/chat`、`/api/summarize`、`/api/workflows`、`/api/requirements/sessions`、要件の文書のダウンロードは、モデルの出力をサニタイズしない。`tech.md` にそう書いた。サニタイズを足すかは学習者の判断。

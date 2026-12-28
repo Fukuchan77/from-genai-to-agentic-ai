@@ -2,6 +2,17 @@
 
 ## 実装ログ
 
+### 2026-12-28 第 26 波の出荷の判定: **GO**（1 タスク: 25.2）
+
+- 審査: Codex は使えなかった（提供元が 525 のエラーページを返す）。`sdd-reviewer`（同じ系統のモデル）が審査した（`-ship-w26.md`）。**別系統のモデルの審査を受けていない**。APPROVE_WITH_NOTES で、MEDIUM 1 件、LOW 8 件。CRITICAL と HIGH はない。
+- MEDIUM: `tech.md` が、最終出力はすべてサニタイズを通ると読めた。通さないルートを名指しした。LOW は 6 件を直し、2 件（憲章の Firefox、参照を消した跡）は `tasks.md` に書いた。修正は再審査を受けていない。
+- 検証: 審査の修正の後に `mise run gate` が終了コード 0（`TURBO_CONCURRENCY=1`。root 885 件（想定内の失敗 1 を含む）、ai-core 7061 件・skipped 4、web 2150 件、eval-suite 411 件・skipped 15。4 つのうち 3 つは Turbo のキャッシュから再生）。文書だけの変更なので、E2E は走らせていない。`spec-refs.sh --base HEAD` の違反なし。
+
+### 2026-12-28 第 26 波の実装（`/sdd-autopilot` の wave、`/sdd-impl` で 1 タスク）
+
+- 25.2（`3354823`）: 文書だけで、RED と PROVE はない。境界には、学習者の指示でルートの `README.md` と `specs/README.md` を加えた。
+- 古い記述の残りを grep で確かめた（「13 規則」「thirteen」「未作成」「未提供」「3 engines」「3エンジン」など。残りは 0 件）。書いた内容は、コード、`mise.toml`、`package.json`、4-1〜4-4 の解説と突き合わせた。
+
 ### 2026-12-28 第 25 波の出荷の判定: **GO**（1 タスク: 24.6）
 
 - 審査: Codex は使えなかった（提供元が 525 のエラーページを返す）。`sdd-reviewer`（同じ系統のモデル）が審査した（`-ship-w25.md`）。**別系統のモデルの審査を受けていない**。APPROVE_WITH_NOTES で、MEDIUM 1 件、LOW 9 件。CRITICAL と HIGH はない。
