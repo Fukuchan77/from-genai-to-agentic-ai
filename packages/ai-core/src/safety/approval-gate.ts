@@ -202,8 +202,8 @@ export function createApprovalGate(deps: ApprovalGateDeps): ApprovalGate {
 			}
 			if (typeof decision === "object") {
 				// A denial comes before any approval request, so the SDK does not ask about the call
-				// again when a run resumes. `auto-denied` is only for the lack of a learner, because
-				// those denials are counted on their own.
+				// again when a run resumes. `auto-denied` tells a reader of the log that nobody was there
+				// to ask; a disallowed value is denied with a learner present too.
 				const recorded = violations.length > 0 ? "denied" : "auto-denied";
 				tryRecord(toolName, input, recorded, decision.reason);
 			}
