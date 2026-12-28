@@ -7,6 +7,7 @@ import { DEFAULT_SANDBOX } from "@platform/ai-core/config";
 import { createMailbox, createTicketStore } from "@platform/ai-core/helpdesk";
 import { createCatalogRepo, seedMarketing } from "@platform/ai-core/marketing";
 import type { McpRegistry, McpServerConfig } from "@platform/ai-core/mcp";
+import { M4_4_DEMO_FILES, M4_4_SAMPLE_PROMPTS } from "@platform/ai-core/mock";
 import { defaultRerankModel, ModelSelectionError } from "@platform/ai-core/models";
 import type {
 	HttpFetcher,
@@ -25,6 +26,7 @@ import { createGithubIssueTool } from "@platform/ai-core/safety";
 import { createMockSandboxProvider } from "@platform/ai-core/sandbox";
 import { ARTICLE_FETCH_LIMITS, SourceFetchError } from "@platform/ai-core/summarize";
 import { createObjectModel } from "@platform/ai-core/testing";
+import { generateText, jsonSchema, tool } from "ai";
 import { describe, expect, it, vi } from "vitest";
 import {
 	createArxivClientFor,
@@ -190,6 +192,37 @@ describe("createPlatform in mock mode", () => {
 		await expect(createPlatform({ env: { ...MOCK_ENV, AGENT_MAX_STEPS: "zero" } })).rejects.toThrow(
 			/環境変数/u,
 		);
+	});
+});
+
+describe("the mock gateway's safety samples", () => {
+	const firstCallOf = async (options: Parameters<typeof createPlatform>[0]) => {
+		const platform = await createPlatform(options);
+		const { model } = await platform.gateway.resolve({ purpose: "chat" });
+		const { toolCalls } = await generateText({
+			model,
+			prompt: M4_4_SAMPLE_PROMPTS.deleteFile,
+			tools: { writeFile: tool({ inputSchema: jsonSchema({ type: "object" }) }) },
+		});
+		return toolCalls.map(({ input }) => (input as { path: string }).path);
+	};
+
+	it.each([
+		["an absolute root", "/srv/allowed root", "/srv/allowed root"],
+		["a relative root", "some dir/", resolveRepositoryPath("some dir")],
+		["the default root", undefined, resolveRepositoryPath("workspace")],
+	])("names their files under %s, as the server resolves it", async (_name, configured, root) => {
+		const env = { ...MOCK_ENV, ...(configured ? { MCP_FS_ROOT: configured } : {}) };
+
+		await expect(firstCallOf({ env })).resolves.toEqual([`${root}/${M4_4_DEMO_FILES.delete}`]);
+	});
+
+	it("keeps the root when a caller passes other mock options", async () => {
+		const env = { ...MOCK_ENV, MCP_FS_ROOT: "/srv/root" };
+
+		await expect(firstCallOf({ env, gateway: { mock: {} } })).resolves.toEqual([
+			`/srv/root/${M4_4_DEMO_FILES.delete}`,
+		]);
 	});
 });
 

@@ -1,3 +1,4 @@
+import { M4_4_SAMPLE_PROMPTS } from "@platform/ai-core/mock";
 import { SAFETY_REQUEST_LIMITS } from "@platform/ai-core/safety";
 import type { Metadata } from "next";
 import { SafetyPanel } from "@/components/safety/SafetyPanel";
@@ -9,8 +10,15 @@ export const metadata: Metadata = { title: "安全設計と承認" };
 // The model list depends on the run mode and credentials of the running server.
 export const dynamic = "force-dynamic";
 
+// Only the `mock` model is certain to answer these as written.
+const MOCK_SAMPLES = [
+	{ label: "ファイルの削除", prompt: M4_4_SAMPLE_PROMPTS.deleteFile },
+	{ label: "読み込んだ後の書き込み", prompt: M4_4_SAMPLE_PROMPTS.writeAfterRead },
+	{ label: "一覧だけ", prompt: M4_4_SAMPLE_PROMPTS.listOnly },
+];
+
 export default async function SafetyPage() {
-	const { gateway, config } = await getPlatform();
+	const { mode, gateway, config } = await getPlatform();
 	const models = gateway
 		.availableModels()
 		.filter((model) => model.capabilities.tools && !model.capabilities.embedding);
@@ -27,6 +35,7 @@ export default async function SafetyPage() {
 					models={models}
 					defaultModelId={defaultModel.id}
 					promptMaxLength={SAFETY_REQUEST_LIMITS.promptMaxCharacters}
+					samples={mode === "mock" ? MOCK_SAMPLES : undefined}
 				/>
 			) : (
 				<Alert>

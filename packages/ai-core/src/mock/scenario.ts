@@ -2,10 +2,14 @@ import type { JSONValue } from "ai";
 import type { ModelPurpose } from "../models/types";
 import type { LanguageModelV4CallOptions } from "./request-key";
 
+/** How the call a request ends with came out: it ran, its approval was refused, or it failed. */
+export type ScenarioToolResultKind = "success" | "denied" | "failed";
+
 export interface ScenarioMatch {
 	readonly lastUserTextIncludes?: string;
 	readonly stepIndex?: number;
 	readonly toolResultFor?: string;
+	readonly toolResultKind?: ScenarioToolResultKind;
 	readonly purpose?: ModelPurpose;
 }
 
@@ -44,6 +48,7 @@ export interface ScenarioContext {
 	readonly lastUserText: string;
 	readonly stepIndex: number;
 	readonly toolResultFor?: string;
+	readonly toolResultKind?: ScenarioToolResultKind;
 	readonly purpose: ModelPurpose;
 }
 
@@ -52,6 +57,23 @@ export function defineScenario(scenario: ScenarioDefinition): ScenarioDefinition
 		...scenario,
 		turns: Object.freeze(scenario.turns.map((turn) => Object.freeze(turn))),
 	});
+}
+
+type PromptPart = Exclude<LanguageModelV4CallOptions["prompt"][number]["content"], string>[number];
+type ToolResultOutput = Extract<PromptPart, { type: "tool-result" }>["output"];
+
+/**
+ * The SDK marks a refused approval and a call it could not make (an unknown tool, a bad input) by
+ * the type of the output. A tool that ran and failed reports it in its own `{ ok: false }` outcome.
+ */
+function toolResultKindOf(output: ToolResultOutput): ScenarioToolResultKind {
+	if (output.type === "execution-denied") return "denied";
+	if (output.type === "error-text" || output.type === "error-json") return "failed";
+	if (output.type !== "json") return "success";
+	const { value } = output;
+	return typeof value === "object" && value !== null && "ok" in value && value.ok === false
+		? "failed"
+		: "success";
 }
 
 export function deriveScenarioContext(
@@ -73,14 +95,19 @@ export function deriveScenarioContext(
 		.slice(lastUserIndex + 1)
 		.filter((message) => message.role === "assistant").length;
 	const trailing = params.prompt.at(-1);
-	const toolResultFor =
+	const lastResult =
 		trailing?.role === "tool"
-			? [...trailing.content].reverse().find((part) => part.type === "tool-result")?.toolName
+			? [...trailing.content].reverse().find((part) => part.type === "tool-result")
 			: undefined;
 	return {
 		lastUserText,
 		stepIndex,
-		...(toolResultFor ? { toolResultFor } : {}),
+		...(lastResult
+			? {
+					toolResultFor: lastResult.toolName,
+					toolResultKind: toolResultKindOf(lastResult.output),
+				}
+			: {}),
 		purpose,
 	};
 }
@@ -91,6 +118,7 @@ export function scenarioMatches(match: ScenarioMatch, context: ScenarioContext):
 			context.lastUserText.includes(match.lastUserTextIncludes)) &&
 		(match.stepIndex === undefined || context.stepIndex === match.stepIndex) &&
 		(match.toolResultFor === undefined || context.toolResultFor === match.toolResultFor) &&
+		(match.toolResultKind === undefined || context.toolResultKind === match.toolResultKind) &&
 		(match.purpose === undefined || context.purpose === match.purpose)
 	);
 }

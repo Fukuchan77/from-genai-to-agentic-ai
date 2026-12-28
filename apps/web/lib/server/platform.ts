@@ -462,6 +462,8 @@ export async function createPlatform(options: PlatformOptions = {}): Promise<Pla
 			clock,
 			recording: { store, redactor },
 			...options.gateway,
+			// The `mock` safety samples name files under the root the file tools are limited to.
+			mock: { filesRoot: resolveRepositoryPath(config.mcpFsRoot), ...options.gateway?.mock },
 		}),
 		clock,
 		ports: { ...ports, rerank: createRerank(config) },

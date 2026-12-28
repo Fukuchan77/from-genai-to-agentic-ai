@@ -5,10 +5,18 @@ import { M2_1_SCENARIOS } from "../../fixtures/scenarios/m2-1";
 import { M2_2_SCENARIOS } from "../../fixtures/scenarios/m2-2";
 import { M2_3_SCENARIOS } from "../../fixtures/scenarios/m2-3";
 import { M2_4_SCENARIOS } from "../../fixtures/scenarios/m2-4";
+import { createM4_4Scenarios } from "../../fixtures/scenarios/m4-4";
 import { M3_SCENARIOS } from "./index";
 import type { LanguageModelV4CallOptions } from "./request-key";
 import { findAmbiguousScenarioMatches } from "./resolve";
 import { defineScenario, type ScenarioDefinition, type ScenarioMatch } from "./scenario";
+
+/** A tool result of the given kind, as the SDK puts it in a prompt. */
+function witnessOutput(kind: ScenarioMatch["toolResultKind"]) {
+	if (kind === "denied") return { type: "execution-denied" as const };
+	if (kind === "failed") return { type: "error-text" as const, value: "failed" };
+	return { type: "json" as const, value: null };
+}
 
 /** Builds the smallest request whose derived context satisfies `match`. */
 function minimalWitness(match: ScenarioMatch): LanguageModelV4CallOptions {
@@ -19,12 +27,18 @@ function minimalWitness(match: ScenarioMatch): LanguageModelV4CallOptions {
 	for (let step = 0; step < steps; step += 1) {
 		const toolCallId = `witness-${step}`;
 		const toolName = match.toolResultFor ?? "witness";
+		const last = step === steps - 1;
 		prompt.push(
 			{ role: "assistant", content: [{ type: "tool-call", toolCallId, toolName, input: {} }] },
 			{
 				role: "tool",
 				content: [
-					{ type: "tool-result", toolCallId, toolName, output: { type: "json", value: null } },
+					{
+						type: "tool-result",
+						toolCallId,
+						toolName,
+						output: witnessOutput(last ? match.toolResultKind : undefined),
+					},
 				],
 			},
 		);
@@ -225,5 +239,40 @@ describe("M3 scenarios: the real set", () => {
 
 	it("resolves every fixture: marker of the M3 scenarios to exactly one turn", () => {
 		expect(findUnresolvedFixtureMarkers(M3_SCENARIOS, ALL_SCENARIOS)).toEqual([]);
+	});
+});
+
+const M4_SCENARIOS = createM4_4Scenarios("/allowed/root");
+const EVERY_SCENARIO: readonly ScenarioDefinition[] = [...ALL_SCENARIOS, ...M4_SCENARIOS];
+
+describe("M4 scenarios", () => {
+	it("holds the three samples of the safety screen, with their turns", () => {
+		expect(M4_SCENARIOS).toHaveLength(3);
+		expect(turnsOf(M4_SCENARIOS)).toHaveLength(21);
+		for (const { id } of M4_SCENARIOS) expect(id).toMatch(/^m4-4\//u);
+		const ids = EVERY_SCENARIO.map(({ id }) => id);
+		expect(new Set(ids).size).toBe(ids.length);
+	});
+
+	it("answers each M4 turn alone, also next to the earlier scenarios", () => {
+		expect(findAmbiguousTurns(M4_SCENARIOS, EVERY_SCENARIO)).toEqual([]);
+	});
+
+	it("keeps every earlier turn unambiguous after the M4 scenarios are added", () => {
+		expect(findAmbiguousTurns(ALL_SCENARIOS, EVERY_SCENARIO)).toEqual([]);
+	});
+
+	it("tells turns apart by the kind of result alone", () => {
+		const step = { purpose: "chat", lastUserTextIncludes: "z", stepIndex: 1 } as const;
+		const scenarios = [
+			scenario(
+				"t/kinds",
+				{ ...step, toolResultKind: "success" },
+				{ ...step, toolResultKind: "denied" },
+				{ ...step, toolResultKind: "failed" },
+			),
+		];
+
+		expect(findAmbiguousTurns(scenarios)).toEqual([]);
 	});
 });

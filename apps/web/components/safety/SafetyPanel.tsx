@@ -30,12 +30,20 @@ import { Textarea } from "@/components/ui/textarea";
 import { type StreamError, UNEXPECTED_ERROR_MESSAGE } from "@/lib/server/errors";
 import { ApprovalDialog } from "./ApprovalDialog";
 
+/** A request the running server is known to answer. */
+export interface SafetySample {
+	readonly label: string;
+	readonly prompt: string;
+}
+
 export interface SafetyPanelProps {
 	/** Models that support tool calling. */
 	readonly models: readonly ModelOption[];
 	readonly defaultModelId: string;
 	/** The server's limit on a request, in characters (code points). */
 	readonly promptMaxLength: number;
+	/** Offered below the request box; choosing one fills the box and sends nothing. */
+	readonly samples?: readonly SafetySample[] | undefined;
 }
 
 /**
@@ -196,7 +204,12 @@ function PartView({ part }: { readonly part: UIMessage["parts"][number] }) {
  * run, so an answer names only the request and the decision. Leaving the screen cancels the stream
  * and gives up a run that waits.
  */
-export function SafetyPanel({ models, defaultModelId, promptMaxLength }: SafetyPanelProps) {
+export function SafetyPanel({
+	models,
+	defaultModelId,
+	promptMaxLength,
+	samples = [],
+}: SafetyPanelProps) {
 	const [modelId, setModelId] = useState(defaultModelId);
 	const [prompt, setPrompt] = useState("");
 	const [readOnly, setReadOnly] = useState(false);
@@ -458,6 +471,29 @@ export function SafetyPanel({ models, defaultModelId, promptMaxLength }: SafetyP
 					<p id="safety-prompt-error" className="text-sm text-destructive">
 						依頼は {promptMaxLength} 文字までです。
 					</p>
+				) : null}
+				{samples.length > 0 ? (
+					<fieldset className="flex flex-col gap-2">
+						<legend className="mb-2 text-sm font-medium">入力例</legend>
+						<p className="text-xs text-muted-foreground">
+							mock
+							モードで決まった応答が返る文です。選ぶと依頼欄に入ります。削除と書き込みの例は、許可ルートに練習用のファイル（safety-demo-*.txt）を作り、同じ名前のファイルがあれば上書きします。
+						</p>
+						<div className="flex flex-wrap gap-2">
+							{samples.map((sample) => (
+								<Button
+									key={sample.label}
+									type="button"
+									variant="outline"
+									size="sm"
+									disabled={busy}
+									onClick={() => setPrompt(sample.prompt)}
+								>
+									{sample.label}
+								</Button>
+							))}
+						</div>
+					</fieldset>
 				) : null}
 				<label className="flex items-center gap-2 text-sm">
 					<input
