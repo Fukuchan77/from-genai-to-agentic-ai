@@ -1,8 +1,7 @@
 # Technology
 
 技術上の判断と規約を記す永続知識。依存の網羅的な一覧ではない。
-版の実測値と ADR の詳細は、コンポーネントの契約は
-同 にある。
+Phase 4 の判断で採らなかった案と、残る課題は [docs/decisions.md](../../docs/decisions.md) にある。
 
 > **状態（2026-12-28）**: M1〜M4 は実装済み。完成タグは `module/3-6` まであり、`module/4-1`〜`4-4` はまだ付けていない。以下は設計時の決定と実測値で、実装で版などが変われば更新する。
 
@@ -13,7 +12,7 @@
 | Runtime | Node.js 26 | `mise.toml` で固定 |
 | Language | TypeScript 7.1（stable） | 全ワークスペースで完全一致の版に固定。型検査は `tsc --noEmit` |
 | Monorepo | pnpm workspaces + Turborepo | 入口は mise タスク。turbo は `typecheck` / `test` / `build` を依存順に実行 |
-| Web | Next.js（App Router、Turbopack、React Compiler、`typedRoutes`） | UI は shadcn/ui + Tailwind CSS v4 の基本部品と自前のチャット部品（ADR-11） |
+| Web | Next.js（App Router、Turbopack、React Compiler、`typedRoutes`） | UI は shadcn/ui + Tailwind CSS v4 の基本部品と自前のチャット部品 |
 | AI | Vercel AI SDK v7 + Zod | プロバイダ: Anthropic（`live` 既定）/ OpenAI / Azure / Google / Ollama |
 | Data store | 二層: PGlite + pgvector（インプロセス。gate と `mock` の Web アプリ）と Postgres 17 + pgvector（Docker Compose。`local` / `live` のハンズオンと `test:db`） | M2 から。型付きクエリは `drizzle-orm`。検索は pgvector（コサイン）+ 全文検索 + Reciprocal Rank Fusion（TypeScript の純関数）。ベクトルは 768 次元に統一 |
 | Rerank | Cohere（`@ai-sdk/cohere`）。`mock` は語の重なりによる疑似実装 | キー名 `COHERE_API_KEY`。キーが無い `local` / `live` では Rerank 段をスキップして記録する |
@@ -42,7 +41,7 @@
   プロバイダの推論パートと `providerMetadata` を除き、画像非対応モデルには画像をテキストに置き換える。
   変換はサーバーの送信時だけで、クライアントの表示用履歴は変えない。
 - **トークン数はローカルで推定する** — `gpt-tokenizer` の推定値に安全係数 1.2 を掛け、カタログの
-  コンテキスト上限の 80% を超えるなら分割して段階的に要約する。実測の `usage` も併記する（ADR-9）。
+  コンテキスト上限の 80% を超えるなら分割して段階的に要約する。実測の `usage` も併記する。
 - **ツールは `defineAciTool` で定義** — リスク区分（`read-only` / `write` / `destructive`）が必須。
   例外とタイムアウトは `ToolOutcome` としてツール結果に変換し、ループを継続させる。
 - **モデル解決はゲートウェイに集約** — 機能は `gateway.resolve({ purpose, modelId? })` だけを呼ぶ。
@@ -53,43 +52,43 @@
   しない。
 - **Biome の書式はタブ・ダブルクォート・行幅 100・セミコロンあり**。ドラフトの
   2スペース・シングルクォート案は採らない。
-- **データ層は二層で、SQL は 1 回だけ書く**（M2、）— ストアは Drizzle のクエリビルダーで書き、`PgDatabase` を受け取る。
+- **データ層は二層で、SQL は 1 回だけ書く**（M2）— ストアは Drizzle のクエリビルダーで書き、`PgDatabase` を受け取る。
   `*.db.test.ts`（gate）は PGlite、`*.pg.test.ts`（`mise run test:db`）は Compose の Postgres に同じストア関数を実行する。
   手書き SQL を使うのは `rag/db/migrate.ts` だけで、`sql.raw` はリポジトリ規則 `no-sql-raw` が他で禁止する。
-- **マイグレーションは手書き SQL + 自前のマイグレーター。`drizzle-kit` は採らない**（M2、）— `packages/ai-core/drizzle/NNNN_<name>.sql`
+- **マイグレーションは手書き SQL + 自前のマイグレーター。`drizzle-kit` は採らない**（M2）— `packages/ai-core/drizzle/NNNN_<name>.sql`
   を順に適用し、`rag_migrations` に記録する。`drizzle-kit` は `npm audit` の中程度 4 件を持ち込むため入れない。`schema.ts` との乖離は
   スキーマ照合テストが検出する。
-- **日本語の全文検索は `Intl.Segmenter` + `simple` + 助詞の除去**（M2、）— 取り込み時に分かち書きして `search_text` に保存し、
+- **日本語の全文検索は `Intl.Segmenter` + `simple` + 助詞の除去**（M2）— 取り込み時に分かち書きして `search_text` に保存し、
   生成列 `tsv` を GIN で引く。順位は `ts_rank`（BM25 ではない）。「該当なし」の判定はベクトル検索の閾値だけで行う。
-- **埋め込みは 768 次元に統一し、`rag_meta` にモデルを記録する**（M2、）— 別のモデルでの取り込み・検索は
-  `reset: true` で作り直すまで `invalid-request`。閾値の既定は 0.5 だが、`local` の日本語の埋め込みでは関連と無関係の類似度が重なる（research I-8）。
-- **引用は序数の脚注 `[n]`**（M2、）— サーバーが範囲外の序数を除去して記録し、取得した全チャンクを `cited` 付きで返す。
+- **埋め込みは 768 次元に統一し、`rag_meta` にモデルを記録する**（M2）— 別のモデルでの取り込み・検索は
+  `reset: true` で作り直すまで `invalid-request`。閾値の既定は 0.5 だが、`local` の日本語の埋め込みでは関連と無関係の類似度が重なる。
+- **引用は序数の脚注 `[n]`**（M2）— サーバーが範囲外の序数を除去して記録し、取得した全チャンクを `cited` 付きで返す。
   チャンク ID は内容ハッシュで、評価セットの正解 ID はそれに依存する。
-- **`structured/` の `generateValidated` が構造化出力の再生成を担う**（M2、）— Multi-Query、Judge、ルーター、評価器、パターンが使う。
-  M1 の `summarize/retry.ts`（ストリーム用）とは統合せず、重複を許容する（W6 27.3 の判断）。
+- **`structured/` の `generateValidated` が構造化出力の再生成を担う**（M2）— Multi-Query、Judge、ルーター、評価器、パターンが使う。
+  M1 の `summarize/retry.ts`（ストリーム用）とは統合せず、重複を許容する。
 - **`workflows/` と `patterns/` は `agents/` を import しない**（M2、憲章 原則 1）— 制御フローはコードで書く。規則 `workflow-no-agent-loop` が
   検査し、例外は `patterns/role-based-cooperation.ts`（`createGuardedAgent` で役割ごとのエージェントを作る）だけ。
 - **PGlite は `serverExternalPackages` に置く**（M2）— Server Component のページが `getKnowledgeBase()` を実行すると、
   SSR 層のバンドルでは pgvector の tarball を読めず失敗する（Route Handler では動く）。`next.config.ts` に
   `@electric-sql/pglite` と `@electric-sql/pglite-pgvector` を列挙し、全レイヤで `node_modules` から読む。Vitest では
   検出できないので、実サーバー E2E（`real-server.spec.ts`）が回帰を守る。
-- **MCP ツールのリスク区分は注釈から決める**（M3、）— `readOnlyHint === true`（`destructiveHint` が `true` でない）だけが `read-only`、
+- **MCP ツールのリスク区分は注釈から決める**（M3）— `readOnlyHint === true`（`destructiveHint` が `true` でない）だけが `read-only`、
   `destructiveHint === false` を明示したものだけが `write`。それ以外（注釈なし、`readOnlyHint: true` でないときの `destructiveHint` の欠落を含む）は
   `destructive`。レジストリは全区分を区分付きで登録するが、`toolsFor` は `risks`（既定 `read-only` だけ）の区分しか返さず、`write` / `destructive` は承認ゲートなしでは `buildToolSet` が登録を拒む。MCP ツールの返答は `externalContent: "mcp-response"` を宣言する。許可リスト（`schemas`）に載せた
   ツールだけをエージェントごとに渡し、ツール数は 20 個以下に数える。注釈はサーバーが提供する信頼できないヒントとして扱う。
   自作サーバーは `files/`（stdio、許可ルートの外に出ない）で、`trustErrorMeta` を真にするのはこれだけ。
-- **`child_process` を import しない**（M3、）— `no-dynamic-eval` に例外を作らず、stdio MCP は SDK の transport、E2B は SDK の HTTP、
+- **`child_process` を import しない**（M3）— `no-dynamic-eval` に例外を作らず、stdio MCP は SDK の transport、E2B は SDK の HTTP、
   Docker は Engine API（`node:http` の `socketPath`）で扱う。サンドボックスの提供者は `ports/sandbox.ts` の `SandboxProvider` で、
-  選択は `lib/server/platform.ts` の1か所。アイドルは `Clock` で数え（既定 10 分）、E2B 側の寿命は実装ではアイドル × 3（既定 30 分）。 も同じ値に直した（2026-10-29）。
-- **致命的ツールエラーは Run 単位のラッチで伝える**（M3、）— `FatalToolError` を `FatalLatch` に記録し、**abort ではなく停止条件（`stopWhen`）で**ループを止めて、停止理由を `error` にする（abort は `finish` パートと `onEnd` を落とす。spike S-1）。
+  選択は `lib/server/platform.ts` の1か所。アイドルは `Clock` で数え（既定 10 分）、E2B 側の寿命は実装ではアイドル × 3（既定 30 分）。
+- **致命的ツールエラーは Run 単位のラッチで伝える**（M3）— `FatalToolError` を `FatalLatch` に記録し、**abort ではなく停止条件（`stopWhen`）で**ループを止めて、停止理由を `error` にする（abort は `finish` パートと `onEnd` を落とすことを実測した）。
   停止理由の閉じた語彙は変えない。
 - **モジュールのコピーをまたぐ状態は `globalThis` のホルダーに置く**（M3）— Next.js ではページと Route Handler のバンドルが別のモジュール
   コピーになる。モジュール内の `WeakSet` に「`defineAciTool` で定義済み」を持つと、ページが作った MCP ツールを Route Handler の `buildToolSet` が
   拒否した（E2E が検出）。定義済みツールの記録と、セッションレジストリ（`sessions.ts`）、`platform.ts` の組み立て結果は `globalThis` に1つだけ置く。
-- **階層型リサーチは Agent-as-a-Tool、計画と面接はワークフロー**（M3、、9）— Supervisor が3つのサブエージェントをツールとして呼び、
+- **階層型リサーチは Agent-as-a-Tool、計画と面接はワークフロー**（M3）— Supervisor が3つのサブエージェントをツールとして呼び、
   呼び出し数に上限を置き、トークンは `agents/token-ledger.ts`（`RunObserver`）で役割別に集計する。ヘルプデスクの計画・Replanner は
   `generateValidated` の構造化出力と依存順の純粋なスケジューラ、要件インタビューは固定往復で、各タスクの実行だけが `createGuardedAgent`。
-- **チケットは rag の drizzle 基盤に置く**（M3、ADR-10）— `helpdesk_tickets` などを `rag/db/schema.ts` に定義し、`drizzle/0002_helpdesk.sql`・
+- **チケットは rag の drizzle 基盤に置く**（M3）— `helpdesk_tickets` などを `rag/db/schema.ts` に定義し、`drizzle/0002_helpdesk.sql`・
   `0003_marketing.sql` で作る。単一の学習者が前提で、認証と行の共有は扱わない。
 - **承認の土台は SDK の署名とサーバー側の台帳の二段**（M4）— AI SDK v7 の `toolApproval` がループを止め、HMAC の署名を検証する。SDK は同じ承認の
   2 回目の再開も実行するので（実測）、1 回限りの消費、失効、引数の照合は `safety/approval-ledger.ts`、監査は `safety/audit-log.ts` が担う（ファイルに残すのは `/safety` の run だけ。
@@ -129,7 +128,7 @@
   既定引数の1か所だけ。
 - **Testing**: TDD（RED → GREEN → REFACTOR）。テストは実装の隣に置く。M2 の評価は `packages/eval-suite/tests/` に置き、
   gate が保証するのは評価の配管（質問セットの検証、`mock` の埋め込みでの recall@1）まで。手法の効果の差と Judge の判定は
-  `*.local.test.ts` だけが示し、結果は 「M2 実測（W6）」に記録する。命名で実行経路が決まる:
+  `*.local.test.ts` だけが示し、結果は各モジュールの解説に記録する。命名で実行経路が決まる:
   - `*.test.ts` — gate で実行（`mock`）
   - `*.local.test.ts` — 比較・品質評価。`local` のときだけ実行し、なければ理由付きスキップ
   - `*.db.test.ts` — インプロセス DB で gate に含める
@@ -167,7 +166,7 @@
 - **外部サービスの規約**: arXiv は 3 秒 1 リクエストを直列キューで守り、同じ検索は日単位でキャッシュする。429 / 503 は HTML なので解析に渡さない。
 - **サプライチェーン**: 公開 24 時間未満の版を採らない（`minimumReleaseAge: 1440`）。`allowBuilds` は
   理由コメント付き。`overrides`・`patchedDependencies` も直前のコメントに理由と外す条件を書く。CI は `--frozen-lockfile`、Actions は SHA 固定・最小 `permissions`。
-- **依存の追加**: に宣言してから追加する。API キーが要る外部サービスは、キーがない場合の
+- **依存の追加**: 理由を示して承認を得てから追加する。API キーが要る外部サービスは、キーがない場合の
   スキップまたは代替を必ず持つ。
 - **先行版**: 範囲指定でなく完全一致で固定し、理由を記録する。非互換で TypeScript 6.x に後退する
   場合は、範囲・理由・解除条件を記録する。コンパイラ API 依存のツール（`ts-morph`、型付き

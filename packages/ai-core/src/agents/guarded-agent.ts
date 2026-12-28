@@ -317,7 +317,7 @@ function runError(error: unknown): AgentRunError {
 
 /**
  * Reads only the latch, never a tool result. A stop condition (not an abort) ends the loop because
- * an abort drops the stream's `finish` part and `onEnd` (spike S-1), and the learner-facing message
+ * an abort drops the stream's `finish` part and `onEnd`, and the learner-facing message
  * rides on `finish`.
  */
 function latchTripped(latch: FatalLatch): StopCondition<ToolSet> {

@@ -1,6 +1,6 @@
 # Phase 3 現場実践編: ACI と MCP、ドメイン別エージェント
 
-Phase 3 はマイルストーン 3（M3）で提供します。要件は、学習設計は [curriculum の Phase 3](../../specs/curriculum/phase-3.md) にあります。
+Phase 3 はマイルストーン 3（M3）で提供します。学習設計は [curriculum の Phase 3](../../specs/curriculum/phase-3.md) にあります。
 
 ## 扱う成熟度の水準
 

@@ -12,6 +12,7 @@
 | [phases/phase-1.md](phases/phase-1.md)、[phases/phase-2.md](phases/phase-2.md)、[phases/phase-3.md](phases/phase-3.md)、[phases/phase-4.md](phases/phase-4.md) | 各フェーズが扱う IBM 成熟度モデルの水準と学習の流れ |
 | `modules/<phase>-<n>-<name>.md` | 各モジュールの解説。ファイル名の先頭 `1-2` がモジュール番号 |
 | [modules/_template.md](modules/_template.md) | 19 モジュール共通の解説テンプレート |
+| [decisions.md](decisions.md) | コードを変える人向け。設計判断の理由、採らなかった案、残る課題 |
 
 Phase 1（モジュール 1-0〜1-3）はマイルストーン 1、Phase 2（モジュール 2-1〜2-4）はマイルストーン 2、Phase 3（モジュール 3-1〜3-6）はマイルストーン 3、Phase 4（モジュール 4-1〜4-5）はマイルストーン 4 で提供します。19 モジュールすべての解説がそろっています。
 

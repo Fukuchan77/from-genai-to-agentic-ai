@@ -7,13 +7,13 @@ import type { McpServerConfig } from "./types";
 export const GITHUB_SERVER_ID = "github";
 export const FILES_SERVER_ID = "files";
 
-/** GitHub's hosted MCP server. Spike S-6 took this from GitHub's documentation, not a live call. */
+/** GitHub's hosted MCP server. Taken from GitHub's documentation, not from a live call. */
 export const GITHUB_ENDPOINT = "https://api.githubcopilot.com/mcp/";
 
 /**
  * The read-only tools of the hosted server that the default allow-list loads. The names come from
- * GitHub's documentation (spike S-6); whether each one carries `readOnlyHint: true` is confirmed only
- * in the hands-on run, and a tool without it is not registered.
+ * GitHub's documentation; whether each one carries `readOnlyHint: true` is confirmed only
+ * in the hands-on run, and a tool without it counts as destructive, so no read-only agent gets it.
  */
 export const GITHUB_READ_ONLY_TOOLS = Object.freeze([
 	"get_file_contents",

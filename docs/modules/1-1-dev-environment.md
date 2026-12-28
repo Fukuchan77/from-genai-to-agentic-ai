@@ -158,7 +158,7 @@ IBM watsonx.ai は、AI SDK v7 に対応したプロバイダ実装が存在す�
 - Langfuse 用のデータベースを別のサーバーではなく、`postgres` コンテナ内の別データベース（`infra/postgres/init/01-extensions.sql` が作成）に同居させ、メモリを抑える。
 - すべてのポートを `127.0.0.1` にだけ公開する。
 
-`compose.yaml` が参照する版（イメージはダイジェストで固定）は、`clickhouse` が 26.6、`redis` が 8、PostgreSQL が 17 です。research に記録された調査時点の版（clickhouse 25.12、redis 7）とは異なるため、実際の構成は `compose.yaml` を正としてください。メモリの実消費は、本書の執筆では計測していません。16 GiB 未満の環境では、`docker stats` で確かめてから使ってください。Langfuse の認証情報（`LANGFUSE_NEXTAUTH_SECRET` など）の既定値は開発用の仮の値なので、ポートを外部に公開する場合は必ず変更します。OTLP でトレースを送る実装は M4 で扱います。M1 では起動と必要リソースの把握までです。
+`compose.yaml` が参照する版（イメージはダイジェストで固定）は、`clickhouse` が 26.10、`redis` が 8、PostgreSQL が 17 です。research に記録された調査時点の版（clickhouse 25.12、redis 7）とは異なるため、実際の構成は `compose.yaml` を正としてください。メモリの実消費は、本書の執筆では計測していません。16 GiB 未満の環境では、`docker stats` で確かめてから使ってください。Langfuse の認証情報（`LANGFUSE_NEXTAUTH_SECRET` など）の既定値は開発用の仮の値なので、ポートを外部に公開する場合は必ず変更します。OTLP でトレースを送る実装は M4 で扱います。M1 では起動と必要リソースの把握までです。
 
 ## ハンズオン手順
 

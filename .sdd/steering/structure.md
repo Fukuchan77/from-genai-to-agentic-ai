@@ -1,7 +1,6 @@
 # Structure
 
 コードの配置パターンを記す永続知識。ファイルツリーの列挙ではなく、パターンと例を書く。
-全ファイルの計画は の File Structure Plan にある。
 
 > **状態（2026-12-28）**: M1〜M4 の `apps/web`・`packages/ai-core`・`packages/eval-suite`・`tooling/`・
 > `scripts/`・`docs/` は実装済み。
@@ -33,12 +32,12 @@ packages/ai-core/src/agents/
 | `knowledge/` | 学習者の文書（RAG の取り込み元）。`README.md` 以外は `.gitignore` 済み。評価コーパスとは `kb:` / `eval:` の文書 ID で分離する |
 | `tooling/vitest/` | テスト基盤（ネットワーク遮断、`local` 判定、件数を検査するレポーター） |
 | `scripts/` | リポジトリ規約の検査（`check-*.mjs`、各々に隣の `.test.mjs`）、gate の補助（`scripts/gate/`）、E2E 用 SSE fixture 生成（`scripts/e2e/`）、共有ヘルパ（`scripts/lib/`）、CLI の入口（`scripts/context/compact-log.ts`、`scripts/harness/run.ts`） |
-| `docs/` | 日本語の解説。`modules/<id>-<slug>.md`、`phases/phase-N.md`、`modules/_template.md` |
+| `docs/` | 日本語の解説。`modules/<id>-<slug>.md`、`phases/phase-N.md`、`modules/_template.md`。保守者向けの設計判断と残る課題は `decisions.md` |
 | `docker/sandbox/` | データ分析サンドボックスのイメージ定義（`mise run sandbox:build`）。サンプルデータの投入は `mise run seed:samples` |
 | `docker/harness/` | ハーネスの作業コンテナのイメージ定義（`mise run harness:build`） |
 | `var/` | ローカルの実行時の記録（`.gitignore` 済み）。`/safety` の承認の監査記録は `var/audit/approvals.jsonl`（`APPROVAL_AUDIT_PATH`） |
 | `infra/`、`compose.yaml` | ローカル依存サービス（Compose のプロファイル `db` / `trace`） |
-| | milestone 単位の spec（`00N-<name>/`）と、カリキュラムの確定版（`curriculum/`） |
+| `specs/` | milestone 単位の spec（`00N-<name>/`）と、カリキュラムの確定版（`curriculum/`） |
 
 各 milestone は、この骨格に領域を足した（M2 は `ai-core/src/{structured,rag,workflows,patterns}/`、M3 は
 `ai-core/src/{files,mcp,sandbox,analysis,research,helpdesk,requirements,marketing}/`、M4 は
@@ -129,4 +128,5 @@ packages/ai-core/src/agents/
 - 新しいコマンド → ロジックは `ai-core` か `eval-suite` に置き、`scripts/<area>/` か `packages/eval-suite/src/cli/` は引数の検証と呼び出しだけにして、
   `mise.toml` のタスクから起動する。Node が直接起動する `scripts/` の TypeScript は、サブパスの規則の例外として ai-core のソースを相対パスで import する
 - リポジトリ規約の機械検査 → `scripts/check-repo-rules.mjs` に規則を追加（走査件数 0 なら失敗）
+- 設計判断の理由、採らなかった案、残る課題 → `docs/decisions.md`
 - 解説 → `docs/modules/`（`_template.md` の必須節に従い、チェックリストはテストを参照する）

@@ -1,6 +1,6 @@
 # Phase 2 発展編: モダン RAG と決定論的ワークフローパターン
 
-Phase 2 はマイルストーン 2（M2）で提供します。要件は、学習設計は [curriculum の Phase 2](../../specs/curriculum/phase-2.md) にあります。
+Phase 2 はマイルストーン 2（M2）で提供します。学習設計は [curriculum の Phase 2](../../specs/curriculum/phase-2.md) にあります。
 
 ## 扱う成熟度の水準
 

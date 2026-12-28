@@ -126,7 +126,7 @@ Routing の応用が**難度による振り分け**です（`routeByDifficulty`�
 mise run dev          # http://localhost:3000/workflows を開く
 ```
 
-パターンの種別で「ワークフロー」を選び、一覧から Prompt Chaining、Routing、モデル振り分け、Sectioning、Voting、Orchestrator-Workers、Evaluator-Optimizer を順に実行します。各結果が、パターンごとの形（ステップ、分類と理由、投票の内訳、サブタスク一覧、反復の履歴）で表示されます。Prompt Chaining では「本文の検証に失敗する例」を選び、**後続のステップが実行されずに失敗したステップ名が出る**ことを確かめます。
+パターンの種別で「ワークフロー」を選び、一覧から Prompt Chaining、Routing、モデルの使い分け、Sectioning、Voting、Orchestrator-Workers、Evaluator-Optimizer を順に実行します。各結果が、パターンごとの形（ステップ、分類と理由、投票の内訳、サブタスク一覧、反復の履歴）で表示されます。Prompt Chaining では「本文の検証に失敗する例」を選び、**後続のステップが実行されずに失敗したステップ名が出る**ことを確かめます。
 
 ### 手順 2: Evaluator-Optimizer で合格基準と反復を観察する
 

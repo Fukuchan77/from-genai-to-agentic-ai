@@ -269,4 +269,4 @@ Phase 3 の解説では必須ではありません。Phase 1 のコラムを参�
 
 - **タグ**: `module/3-3`
 - **含まれるもの**: サンドボックスの3実装と選択、アイドル破棄、アップロードの検査、修正ループ、図表の目印の行、`/analysis` 画面と `/api/analysis`、`mock` のシナリオ、コンテナのテストと `local` の評価（ただし `analysis-fix.local.test.ts` は現状スキップされます）、E2E テスト（`apps/web/e2e/analysis.spec.ts`、3 エンジン）、この解説
-- **含まれないもの**: E2B の実機での実行と外向き通信の確認、Docker Desktop・Linux のネイティブでの確認、`runPython` のリスク区分とネットワーク制限の再検討（004。このタグより後で、E2B の外向き通信も遮断しました）、`analysis-fix.local.test.ts` を実行できるレーン
+- **含まれないもの**: E2B の実機での実行と外向き通信の確認、Docker Desktop・Linux のネイティブでの確認、`runPython` のリスク区分とネットワーク制限の再検討（このタグより後で、E2B の外向き通信も遮断しました）、`analysis-fix.local.test.ts` を実行できるレーン
