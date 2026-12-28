@@ -2,12 +2,9 @@
 
 19 モジュールの一覧と、解説の状態です。各フェーズで扱う成熟度の水準は、フェーズの文書に書きます。解説の読み方と書き方は [docs/README.md](../README.md) にあります。
 
-状態の意味:
+19 モジュールすべての解説を提供しています。状態の「提供済み」は、解説の本文があり、`mise run docs:check` の対象であることを示します。
 
-| 状態 | 意味 |
-|---|---|
-| 提供済み | 解説の本文があり、`mise run docs:check` の対象 |
-| 未提供 | 該当するマイルストーンの spec が承認され、実装が完了した時点で、[テンプレート](_template.md)に沿って追加する |
+完成時点のタグは、実装の完成後に付けます。次の表にあっても、まだ付いていないことがあります。手元にあるタグは `git tag -l 'module/*'` で確かめられます。
 
 ## Phase 1 基礎編（M1）
 
@@ -46,10 +43,12 @@
 
 ## Phase 4 運用・品質編（M4）
 
-| モジュール | 状態 |
-|---|---|
-| 4-1 コンテキストエンジニアリング | 未提供 |
-| 4-2 長時間実行ハーネス | 未提供 |
-| 4-3 Agent Evals | 未提供 |
-| 4-4 安全設計・オブザーバビリティ | 未提供 |
-| 4-5 総合演習: アーキテクチャ選定 | 未提供 |
+扱う成熟度の水準: [phase-4.md](../phases/phase-4.md)
+
+| モジュール | 解説 | 完成時点のタグ | 状態 |
+|---|---|---|---|
+| 4-1 コンテキストエンジニアリング | [4-1-context-engineering.md](4-1-context-engineering.md) | `module/4-1` | 提供済み |
+| 4-2 長時間実行ハーネス | [4-2-long-running-harness.md](4-2-long-running-harness.md) | `module/4-2` | 提供済み |
+| 4-3 Agent Evals | [4-3-agent-evals.md](4-3-agent-evals.md) | `module/4-3` | 提供済み |
+| 4-4 安全設計とオブザーバビリティ | [4-4-safety-and-observability.md](4-4-safety-and-observability.md) | `module/4-4` | 提供済み |
+| 4-5 総合演習: アーキテクチャ選定 | [4-5-architecture-selection.md](4-5-architecture-selection.md) | なし（解説のみ） | 提供済み |
