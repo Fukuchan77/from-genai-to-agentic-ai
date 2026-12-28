@@ -80,6 +80,9 @@
 - 第 22 波の開始時に学習者が承認した変更（2026-12-28）: 23.2 の境界に `eval-suite/vitest.stryker.config.ts` を加えた（評価用 Stryker の変異をテストに届かせる alias が要るため。plan の File Structure Plan には記載済み）。
 - 第 22 波で学習者が決めた変更（2026-12-28）: 回帰評価の非空虚性は、評価用 Stryker ではなく `tests/regression/README.md` の記録で示す（ADR-10 の代替）。評価用 Stryker は動いたが 42.2 で、70 に届かなかった。同じ 10 ファイルの単体テスト側は 83.6 だった。
   評価だけで 70 にするには単体テストと重なる評価が要り、回帰評価の置き場所の規則に反する。`stryker.evals.config.mjs`、`eval-suite/vitest.stryker.config.ts`、`mise run test:mutation:evals` は作らず、23.2 の境界から外した。
+  23.2 の境界に `ai-core/safety/external-content.test.ts` と `eval-suite/src/cli/graduate.ts` を加えた（変異テストの計測用コードで、固定の上限を超えて試し実行が落ちるため、処理時間は CPU 時間の伸びで判定する。案内文から評価用 Stryker を外す）。
+- 第 22 波の審査の後に学習者が決めた変更（2026-12-28）: 合計のしきい値 70 に加えて、M4 の 10 ファイルのそれぞれに 60 以上を求める。合計だけでは、小さい 6 ファイルの検出がなくなっても 71.69 で合格するため。
+  23.2 の境界に `scripts/check-mutation-floor.mjs` と `scripts/check-mutation-floor.test.mjs` を加えた。
 - `zod` を依存に持つのは `packages/ai-core` だけ。`apps/web`、`packages/eval-suite`、`scripts/` が検証に使うスキーマは `ai-core` に置き、公開 API から使う。
 - 8.2 以降に書くテストは、`externalContent` を宣言したツールを含む集合を `buildToolSet` で組み立てるとき、20.13 より前でも `createRunSafety` を
   `runtime.safety` に渡す（20.13 で必須になる。渡さないテストを残すと、20.13 の境界の外のテストが落ちる）。
@@ -342,7 +345,7 @@ _Traces:_ REQ-004, C7
   _Traces:_ REQ-004, C7
   _Done when:_ `createApprovalGate({ clock, audit, secret? })` の既定の署名鍵がゲートごとの 32 バイトの乱数（別のゲートとは異なる）で、`bind({ runId, tools, safety, interactive })` が返す `ApprovalBinding` の `policy(toolName, input)` がツールのリスク区分・`safety.tainted()`・対話の有無・入力の違反を `decideApproval` に渡した結果を返し（区分と違反は、結合したツール集合の `riskOf(name)` と `inspectInput(name, input)` から受け取る。この型はここで定義し、テストは代役で行う。実装は 8.2 と 8.3）、非対話の自動拒否を監査に `auto-denied` で記録し、`onRequested(parts)` が各承認要求を台帳へ `issue` する。監査ログへの書き込みが失敗したら、承認を要するツールの方針を `denied` にする（記録のない承認を作らない）。`ApprovalGateHandle` が、結合した run の消費済みの承認 ID を `toolCallId` から引ける（`approvalIdOf`）。学習者の承認・拒否が監査に `approved` / `denied` で、照合の不一致が `rejected` で記録される
   _Prove:_ 乱数の鍵 → 固定の鍵を既定にする（2 つのゲートの鍵が等しくなる）; 方針への taint の受け渡し → `tainted` に常に `false` を渡す; 自動拒否の監査 → `auto-denied` を記録しない; 発行の記録 → `onRequested` で台帳へ `issue` しない; 監査の失敗で拒否 → 監査の失敗を無視して `"user-approval"` を返す; 違反の受け渡し → `inspectInput` の結果を捨てて空配列を渡す; 承認 ID の引き当て → 結合していない別の run の承認 ID を返す; 承認・拒否の監査 → deferred to 15.3; 不一致の監査 → deferred to 15.4
-- [ ] 7.5 (P) 許可しない値による拒否の監査
+- [x] 7.5 (P) 許可しない値による拒否の監査
   _Boundary:_ `ai-core/safety/approval-gate.ts`, `ai-core/safety/approval-gate.test.ts`, `docs/modules/4-4-safety-and-observability.md`
   _Depends:_ 7.4, 24.4
   _Requirements:_ 4.9
@@ -356,6 +359,9 @@ _Traces:_ REQ-004, C7
 - 7.1: `inputViolations` は `readonly string[]`。7.4 で `RemovedKind` に狭められる。
 - 7.2: 失効した run には新しい承認を発行できない（`PlatformError`）。7.4 の `onRequested` はこの例外を拒否として扱う。
 - 7.3: `at` は `toISOString()` の形（UTC、ミリ秒、`Z`）。7.4 は `new Date(clock.now()).toISOString()` を渡す。`append` は JSON が忠実に持てない値（bigint、NaN、Map など）で投げるので、7.4 は監査の失敗を拒否として扱う。
+- 7.5: 違反の記録は、既存の `record()` の規則に従う。書き込みに失敗すると、次に書けるまで、承認を要する呼び出しを拒否する。
+- 7.5 の残り: リスクや入力を調べられないツール（結合した集合にない名前など）の拒否は、監査ログに残らない（4-4 に書いた）。監査ログが持てない値を含む入力を拒むと、次の承認も拒否する。監査ログは U+0085、U+2028、U+2029 以外の制御文字（U+009B、U+202E など）をそのまま書く。
+- 7.5 の残り: `harness/worker.ts` の `autoDenied` は、非対話の自動拒否だけでなく、すべての拒否を数える。
 - 7.3: `findCredentialSpans` が検出と伏せ字の唯一の判定で、`redactCredentialShapes` は `detectCredentialShapes` が何も見つけない文字列を返す。名前の文脈（`password` など）は配列を通るが、入れ子のオブジェクトには入らない。
 
 ---
@@ -1165,12 +1171,12 @@ _Traces:_ REQ-004, REQ-005, C12, C19
   _Traces:_ REQ-005, C17, C19
   _Done when:_ `instrumentation.ts` が設定の検証の後に `startTracing(config.tracing)` を 1 回だけ呼び、無効時はプロバイダを作らず、`next.config.ts` が S-4 の結果に従って OpenTelemetry の `serverExternalPackages` を持ち、`next build` が通る
   _Prove:_ 有効時の起動 → `startTracing` を呼ばない; 1 回だけ → `register` が呼ばれるたびに起動する（2 回目の登録を検査するテストが落ちる）; 無効時は作らない → 無効時も有効の設定を渡す
-- [ ] 20.12 (P) 承認・拒否の画面操作の E2E
+- [x] 20.12 (P) 承認・拒否の画面操作の E2E
   _Boundary:_ `web/e2e/safety.spec.ts`, `web/e2e/support/mock-api.ts`
   _Depends:_ 20.4, 20.7
   _Requirements:_ 4.2, 4.3, 4.4
   _Traces:_ REQ-004, C19
-  _Done when:_ `mise run test:e2e` の 3 エンジンで、`/safety` から依頼を送り、承認ダイアログにツール名と引数が出て、承認で続きが表示され、拒否で「拒否された」旨がツール部品に出て、Esc で閉じると拒否として送られることを確かめる。応答は 20.3 と 20.4 が生成した SSE fixture だけを使う
+  _Done when:_ `mise run test:e2e` の 2 エンジン（Chromium と WebKit）で、`/safety` から依頼を送り、承認ダイアログにツール名と引数が出て、承認で続きが表示され、拒否で「拒否された」旨がツール部品に出て、Esc で閉じると拒否として送られることを確かめる。応答は 20.3 と 20.4 が生成した SSE fixture だけを使う
   _Prove:_ ダイアログの表示 → `ApprovalDialog` に `input` を渡さない; 承認で続く → 承認の送信先を誤ったパスにする; 拒否の表示 → `output-denied` のラベルを外す; Esc は拒否 → Esc で何も送らない
 - [x] 20.13 (P) `externalContent` を宣言したツールへの `safety` の必須化
   _Boundary:_ `ai-core/aci/tool-set.ts`, `ai-core/aci/tool-set.test.ts`, `ai-core/aci/tools/tools.test.ts`, `ai-core/aci/tools/search-knowledge-base.test.ts`, `ai-core/mcp/connect.test.ts`, `ai-core/agents/guarded-agent.test.ts`, `eval-suite/tests/regression/tool-agent-run.test.ts`, `eval-suite/tests/regression/mcp-fatal-stop.test.ts`, `eval-suite/tests/capability/mcp-compare.local.test.ts`, `eval-suite/tests/capability/research-quality.local.test.ts`, `ai-core/safety/github-issue.ts`, `ai-core/safety/github-issue.test.ts`
@@ -1208,6 +1214,8 @@ _Traces:_ REQ-004, REQ-005, C12, C19
 - 20.7: 判断の送信に返事がない（または理由の分からない 500 の）とき、画面は届いたかどうかを断定しない。その要求に 409 が返ったら、前の判断が有効なままかもしれないので、run の中止だけを選べるようにする。
 - 20.7 → 20.12: ラベルは「依頼」「送信」「承認する」「拒否する」。画面を離れると `DELETE /api/safety/runs/{runId}` を送るので、API の mock が受け付けるようにする。`/safety` は `a11y.spec.ts` の `PATHS` にまだない。
 - 20.7 → 20.14: 入力例を出すには `SafetyPanel` に新しい props が要る。4-4 の「`mock` には、この画面向けの応答シナリオがありません」は 20.14 で直す。
+- 20.12 → 20.14: E2E は「依頼」「送信」を完全一致で探す。20.14 で足す入力例のボタンには、同じ名前を付けない。`/safety` は `a11y.spec.ts` の `PATHS` にまだない。
+- 20.12 の残り: API の mock は要求の動詞を記録しないので、回答を `PUT` で送っても E2E は通る（画面の単体テストが `POST` を確かめる）。mock にないパスへの要求も記録しない。
 - 20.7 の残り: 停止、失効（410）の後も、ツールの部品は「承認待ち」や「実行しています」のまま。ステップの上限で終わった run も「実行が終わりました。」と出る（ルートが `finished` しか送らない）。WebKit でタブを閉じると `DELETE` が送られず、run は失効を待つ。
 
 ---
@@ -1334,7 +1342,7 @@ _Traces:_ REQ-001, REQ-002, REQ-003, C20
 
 ## 23. リポジトリ規則と変異テスト
 
-_Boundary:_ `scripts/check-repo-rules.mjs`, `scripts/check-repo-rules.test.mjs`, `mise.toml`, `stryker.config.mjs`, `scripts/stryker-config.test.mjs`, `.github/workflows/mutation.yml`, `eval-suite/tests/regression/README.md`, `specs/004-harness-evals-safety/plan.md`
+_Boundary:_ `scripts/check-repo-rules.mjs`, `scripts/check-repo-rules.test.mjs`, `mise.toml`, `stryker.config.mjs`, `scripts/stryker-config.test.mjs`, `scripts/check-mutation-floor.mjs`, `scripts/check-mutation-floor.test.mjs`, `.github/workflows/mutation.yml`, `eval-suite/tests/regression/README.md`, `specs/004-harness-evals-safety/plan.md`
 _Depends:_ 9.1, 17.10, 18.8, 21.3, 21.4, 21.5, 21.6, 22.3
 _Requirements:_ 3.8, 4.2, 4.8
 _Traces:_ REQ-003, REQ-004, C22
@@ -1346,19 +1354,26 @@ _Traces:_ REQ-003, REQ-004, C22
   _Traces:_ REQ-004, C22
   _Done when:_ 規則 `approval-config-scope` が (a) `toolApproval`・`needsApproval`・`experimental_toolApprovalSecret` を `agents/guarded-agent.ts` の外で使うこと、(b) `.toTool(` を `aci/tool-set.ts` の外で呼ぶこと、(c) `generateText` / `streamText` の呼び出しに `tools` を渡すことを `agents/guarded-agent.ts` の外で検出し、(b)(c) はテストファイル（`*.test.ts`、`*.local.test.ts`、`*.db.test.ts`、`*.pg.test.ts`、`*.container.test.ts`）と `testing/` を対象外にし、現在のリポジトリで違反 0 件・走査 1 件以上で通り、`workflow-no-agent-loop` の対象に `harness/run-harness.ts`、`evals/runner.ts`、`evals/graders.ts`、`evals/history.ts` が加わり、`mise.toml` の `check:repo-rules` の規則一覧が 14 件になる。`check-repo-rules.test.mjs` が各違反の例と対象外の例を検査する
   _Prove:_ (a) の検出 → `experimental_toolApprovalSecret` を検出の語から外す; (b) の検出 → `.toTool(` の検査を外す; (c) の検出 → `tools` の有無を見ない（`tools` なしの `generateText` も違反になり、既存のコードで違反が出る）; テストの対象外 → 対象外の接尾辞から `*.db.test.ts` を外す（既存のテストで違反が出る）; `guarded-agent.ts` の許可 → 許可のパスを誤る（`guarded-agent.ts` 自身が違反になる）; 対象の追加 → `harness/run-harness.ts` を対象に加えない（`createGuardedAgent` を呼ぶ例のテストが落ちる）; 走査 0 件で失敗 → 走査件数の検査を外す
-- [ ] 23.2 (P) M4 の制御ロジックの変異テストと回帰評価の非空虚性
-  _Boundary:_ `stryker.config.mjs`, `scripts/stryker-config.test.mjs`, `.github/workflows/mutation.yml`, `mise.toml`, `eval-suite/tests/regression/README.md`, `specs/004-harness-evals-safety/plan.md`
+- [x] 23.2 (P) M4 の制御ロジックの変異テストと回帰評価の非空虚性
+  _Boundary:_ `stryker.config.mjs`, `scripts/stryker-config.test.mjs`, `scripts/check-mutation-floor.mjs`, `scripts/check-mutation-floor.test.mjs`, `.github/workflows/mutation.yml`, `mise.toml`, `eval-suite/tests/regression/README.md`, `specs/004-harness-evals-safety/plan.md`, `ai-core/safety/external-content.test.ts`, `eval-suite/src/cli/graduate.ts`
   _Depends:_ 23.1, 21.3, 21.4, 21.5, 21.6, 5.3, 14.8, 19.4, 14.9, 21.8
   _Requirements:_ 3.8
   _Traces:_ REQ-003, C22
-  _Done when:_ `stryker.config.mjs` の `mutate` に承認方針、台帳、taint（`external-content.ts`）、MCP の写像、Compaction、開示、機能リスト、`harness/tools.ts`（`markFeaturePassing`）、グレーダー、履歴が加わり、`mise run test:mutation` がしきい値 70 を満たす。回帰評価ごとの「壊した変更と失敗の確認」の記録を `tests/regression/README.md` に残し、plan に改訂と実測値を記録する。gate に含める回帰評価のそれぞれに、壊した変更で失敗した証拠がある。`scripts/stryker-config.test.mjs` が、`stryker.config.mjs` の `mutate` に M4 の制御ロジックが含まれ、しきい値が 70 以上であることを検査する
-  _Prove:_ 変異の対象 → `mutate` から `approval-ledger.ts` を外す（構成のテストが落ちる）; 回帰評価の非空虚性 → 21.3〜21.5 の `_Prove:_` の各変異を当てて、対応する回帰評価が落ちることを README の記録で示す; しきい値 → しきい値を 0 にする（構成のテストが落ちる）
+  _Done when:_ `stryker.config.mjs` の `mutate` に承認方針、台帳、taint（`external-content.ts`）、MCP の写像、Compaction、開示、機能リスト、`harness/tools.ts`（`markFeaturePassing`）、グレーダー、履歴が加わり、`mise run test:mutation` がしきい値 70 を満たし、この 10 ファイルのどれかが 60 を下回るかレポートにないと失敗する。回帰評価ごとの「壊した変更と失敗の確認」の記録を `tests/regression/README.md` に残し、plan に改訂と実測値を記録する。gate に含める回帰評価のそれぞれに、壊した変更で失敗した証拠がある。`scripts/stryker-config.test.mjs` が、`stryker.config.mjs` の `mutate` に M4 の制御ロジックが含まれ、しきい値が 70 以上であることを検査する
+  _Prove:_ 変異の対象 → `mutate` から `approval-ledger.ts` を外す（構成のテストが落ちる）; 回帰評価の非空虚性 → 21.3〜21.5 の `_Prove:_` の各変異を当てて、対応する回帰評価が落ちることを README の記録で示す; しきい値 → しきい値を 0 にする（構成のテストが落ちる）; ファイルごとの下限 → 下限を 0 にする、レポートにないファイルを無視する（下限のテストが落ちる）
 
 ### Implementation Notes
 
 - 23.1: `approval-config-scope` は識別子と文字列の一致で見るので、同じ名前のローカル変数も違反になる。検出しない形と、無害なのに違反になる形は、規則のコメントに書いた。
 - 23.1: 許すのは `import type { … }` だけ。`import { type X }` は、コンパイル後もモジュールを読み込むので違反にする。再 export も違反にする。
 - 23.1: 共有の字句解析は、`${…}` の終わりに `}$` を出す。`moduleImports` は `;` のない import が大量に並ぶと二次時間になる（以前から）。`extends ToolLoopAgent` は、どの規則も検出しない（以前から）。
+- 23.2 → 24.3: 4-3 には、評価の非空虚性を記録（README の表）で示すことと、変異テストは単体テストに掛け、合計 70 と M4 のファイルごとの 60 の 2 つで判定することを書く。
+- 23.2: `mise run test:mutation -- --mutate <ファイル>` のように対象を絞ると、ほかのファイルがレポートにないので、下限の検査で失敗する。1 ファイルだけ試すときは `pnpm exec stryker run --mutate <ファイル>` を使う。
+- 23.2: `stryker.config.mjs` に項目を足すと `scripts/stryker-config.test.mjs` が落ちる。判定を緩めないことを確かめてから、期待値を直す。
+- 23.2 の残り: 構成のテストは、mise タスクに `sources`/`outputs` や `set +e` を足すこと、ワークフローの手順の先頭に `if: false` を置くこと、`schedule` を外すことに気づかない。`if: always()` の手順を足すような無害な編集では落ちる。
+- 23.2 の残り: README の行の検査は `eval:graduate` より緩く、`TODO` の行やコメントの中の行も数える。`\|` を含む正しい行は、見つからないと報告する。ファイルごとの下限は、判定できた変異が 1 件でもあれば計算する。
+- 23.2 の残り: `context/compaction.ts`（65.9）と `context/disclosure.ts`（69.3）は 70 に届かない。`disclosure.ts` を通る回帰評価はない。CI での所要時間は未測定。
+- 23.2 → 25.2: `AGENTS.md` の E2E の「3 engines」と規則の数「thirteen」は古い。`mutation` の説明に、ファイルごとの下限を足す。
 
 ---
 

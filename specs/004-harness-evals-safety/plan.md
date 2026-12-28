@@ -696,11 +696,12 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 |------|---------------|----------------|
 | `scripts/context/compact-log.ts` | Create | `context:compact` の CLI |
 | `scripts/harness/run.ts` | Create | `harness:run` の CLI |
-| `mise.toml` | Modify | `context:compact`、`check:cli-start`（`gate` の段）、`harness:build`、`harness:run`、`eval:*`、`check:repo-rules` の規則一覧、`check:client-bundle` の sentinel |
+| `mise.toml` | Modify | `context:compact`、`check:cli-start`（`gate` の段）、`harness:build`、`harness:run`、`eval:*`、`check:repo-rules` の規則一覧、`check:client-bundle` の sentinel、`test:mutation`（Stryker の後にファイルごとの下限を調べる） |
 | `turbo.json` | Modify | 新しい環境変数の受け渡し |
 | `.env.example` | Modify | M4 の環境変数 |
 | `stryker.config.mjs` | Modify | `mutate` に M4 の制御ロジック（承認方針、台帳、taint、写像、Compaction、開示、機能リスト、`markFeaturePassing`、グレーダー、履歴） |
 | `scripts/stryker-config.test.mjs` | Create | M4 の制御ロジックが `mutate` にあり、しきい値が 70 以上で、除外がないことを Stryker を走らせずに検査する |
+| `scripts/check-mutation-floor.mjs`、`check-mutation-floor.test.mjs` | Create | Stryker の JSON のレポートから、M4 の 10 ファイルがそれぞれ 60 以上かを調べる。`test:mutation` が Stryker の後に呼ぶ |
 | `.github/workflows/mutation.yml` | Modify | `mutate` を増やした分の制限時間 |
 | `scripts/check-repo-rules.mjs`、`check-repo-rules.test.mjs` | Modify | 規則 `approval-config-scope`、`workflow-no-agent-loop` の対象に `harness/run-harness.ts`、`evals/runner.ts`、`evals/graders.ts`、`evals/history.ts` を追加（エージェントを作るのは `harness/initializer.ts`・`worker.ts` と評価課題の実行関数だけ）。この 4 ファイルに限り、`agents/` からの `import type` と `agents/stop-reason` からの import を許す |
 | `scripts/check-docs.mjs`、`check-docs.test.mjs` | Modify | 4-2・4-5 の必須トピック、4-5 のシナリオ構造の検査 |
@@ -915,12 +916,13 @@ M4 の制御ロジックの `mutate` としきい値 70 は、ai-core の単体�
 
 設定のまま（timeout の余裕は指定しない）`mise run test:mutation` を通しで走らせると、`mutate` の全 35 ファイル・5,325 件で 84.54（42 分）だった。
 このうち `safety/external-content.ts` の 13 件は、計測を入れたコードが単体テストの時間の上限 3,000 ms を超えたことだけで検出になった。
-これを除くと 84.28（分けた測定の 84.29 と一致）で、しきい値の判定は timeout の余裕の指定に依存しない。
+これを除くと 84.30（分けた測定は 84.29）で、しきい値の判定は timeout の余裕の指定に依存しない。
 
 残る弱点:
 
 - しきい値は run 全体にかかる。単独では `context/compaction.ts`（65.9）と `context/disclosure.ts`（69.3）が 70 に届かない。
-- `safety/external-content.test.ts` の「敵対的な入力を 3,000 ms 以内に処理する」検査は、計測を入れたコードで約 30 倍遅くなり、Stryker の最初の全件実行を落とすことがある（この機械では、最初の全件実行だけの 4 回のうち 1 回と、並列 3 の通し実行 2 回のうち 1 回）。
+- 合計のしきい値だけでは、小さいファイルの検出がなくなっても気づかない。承認方針、台帳、taint など 6 ファイルの検出が 0 になっても 71.69 で合格する。そのため、M4 の 10 ファイルには 1 つずつ 60 以上を求める（学習者の決定、2026-12-28。`scripts/check-mutation-floor.mjs` が Stryker の JSON のレポートを調べる）。
+- 上の通しの実行は、時間の上限 3,000 ms の検査を使っていた。この検査は、計測を入れたコードでは Stryker の最初の全件実行を落とすことがあったので、入力を 4 倍にしたときの CPU 時間の伸びで判定する形に変えた。変えた後の通しの実行（2026-12-28、`cd2735c`）は 84.80（45 分、timeout 104 件）で、10 ファイルの下限も満たした。負荷が高く timeout が増えたので、timeout をすべて検出から除いても 82.85 になることを確かめた。
 
 CI の制限時間: 変異は 3,342 件から 5,325 件、手元の実行時間（ファイル群ごとの合計）は 1,687 秒から 2,682 秒で、どちらも 1.59 倍になった。
 CI のこれまでの最長の約 45 分に掛けた約 72 分に余裕を足し、`mutation.yml` のジョブの上限を 60 分から 100 分にする。
