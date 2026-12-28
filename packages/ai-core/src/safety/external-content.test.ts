@@ -217,25 +217,46 @@ describe("wrapExternalContent: the source is outside data too", () => {
 });
 
 describe("wrapExternalContent: hostile input stays linear", () => {
-	const size = 1_000_000;
-	it.each([
-		["a run of angle brackets", "<".repeat(size)],
-		["angle brackets and spaces", "< ".repeat(size / 2)],
-		["angle brackets and slashes", "</ ".repeat(size / 3)],
-		["a repeated name prefix", "<external-conten".repeat(size / 16)],
-		["a repeated name prefix with a separator", "<external ".repeat(size / 10)],
-		["zero-width characters after a bracket", `<${"\u200b".repeat(size)}`],
-		["whitespace after a bracket", `<${" ".repeat(size)}`],
-		["a run of forged tags", "</external-content>".repeat(size / 19)],
-		["full-width brackets", "＜".repeat(size)],
-		["astral characters", "😀".repeat(size / 2)],
-		["a long source", "unused"],
-	])("handles %s", (label, text) => {
-		const started = performance.now();
-		const source = label === "a long source" ? '"<&\n'.repeat(size / 4) : "x";
-		wrapExternalContent({ kind: "web-page", source, text });
-		expect(performance.now() - started).toBeLessThan(3_000);
-	});
+	/** CPU time in ms, the better of two runs: other load on the machine adds to neither. */
+	function time(source: string, text: string): number {
+		const runs = [0, 1].map(() => {
+			const started = process.cpuUsage();
+			wrapExternalContent({ kind: "web-page", source, text });
+			const { user, system } = process.cpuUsage(started);
+			return (user + system) / 1000;
+		});
+		return Math.min(...runs);
+	}
+
+	it.each<[label: string, unit: string, prefix: string, part: "text" | "source"]>([
+		["a run of angle brackets", "<", "", "text"],
+		["angle brackets and spaces", "< ", "", "text"],
+		["angle brackets and slashes", "</ ", "", "text"],
+		["a repeated name prefix", "<external-conten", "", "text"],
+		["a repeated name prefix with a separator", "<external ", "", "text"],
+		["zero-width characters after a bracket", "\u200b", "<", "text"],
+		["whitespace after a bracket", " ", "<", "text"],
+		["a run of forged tags", "</external-content>", "", "text"],
+		["full-width brackets", "＜", "", "text"],
+		["astral characters", "😀", "", "text"],
+		["a long source", '"<&\n', "", "source"],
+	])(
+		"handles %s",
+		(_label, unit, prefix, part) => {
+			const measure = (size: number) => {
+				const input = prefix + unit.repeat(Math.ceil(size / unit.length));
+				return part === "source" ? time(input, "x") : time("x", input);
+			};
+			// Four times the input: linear work takes about four times as long, quadratic sixteen. The
+			// bound sits between them, so code slowed down by instrumentation still passes.
+			const small = measure(100_000);
+			const large = measure(400_000);
+			expect(large, `${small.toFixed(0)} ms then ${large.toFixed(0)} ms`).toBeLessThan(
+				Math.max(small * 9, 600),
+			);
+		},
+		120_000,
+	);
 });
 
 describe("createRunSafety: ingest", () => {

@@ -109,7 +109,7 @@ async function missingConditions(
 	const record = (await readTextIfPresent(readme, MAX_SOURCE_BYTES)) ?? "";
 	if (!hasBrokenChangeRecord(record, task.id)) {
 		missing.push(
-			`壊した変更で失敗することの記録がありません。${readme} の表に、1 列目を課題 ID にして、壊した変更と確認した失敗（評価用 Stryker の結果を含む）を書いた行を足してください。`,
+			`壊した変更で失敗することの記録がありません。${readme} の表に、1 列目を課題 ID にして、壊した変更と確認した失敗を書いた行を足してください。`,
 		);
 	}
 	return missing;
