@@ -26,10 +26,11 @@ jobs:
     # With 3,300 mutants the run took 33-45 minutes, depending on runner load (main at
     # 43 min on 2026-11-11; a Dependabot PR finished the Stryker run in 44m48s and was
     # then cancelled by the 45-minute limit, failing `CI status`). The agents' control
-    # logic raised the count to 5,300, and a local run grew by the same factor of 1.6,
-    # so expect up to 72 minutes. 100 leaves over a third of headroom above that
-    # without hiding a hang for long.
-    timeout-minutes: 100
+    # logic raised the count to 5,300. A run on a pull request (2026-12-28) had tested
+    # 5,006 of 5,304 mutants after 75 minutes when the runner shut down, and Stryker put
+    # the remaining time at 50 minutes, about 125 minutes in all. 180 leaves over a third
+    # of headroom above that without hiding a hang for long.
+    timeout-minutes: 180
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
