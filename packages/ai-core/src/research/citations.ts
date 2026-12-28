@@ -1,3 +1,4 @@
+import { trimEndCharacters } from "../text-scan";
 import type { ArxivPaper } from "./arxiv/types";
 
 // The citation check. It is a pure function over text: it finds every arXiv ID
@@ -59,14 +60,14 @@ interface Mention {
  * slash. `dx.doi.org` is `doi.org`, and a DOI is not case sensitive.
  */
 function normaliseUrl(url: string): string {
-	const withoutScheme = url.replace(/^https?:\/\//iu, "").replace(/#.*$/u, "");
+	const withoutScheme = (url.split("#", 1)[0] ?? "").replace(/^https?:\/\//iu, "");
 	const slash = withoutScheme.indexOf("/");
 	const host = (slash === -1 ? withoutScheme : withoutScheme.slice(0, slash))
 		.replace(/^www\./iu, "")
 		.toLowerCase()
 		.replace(/^dx\.doi\.org$/u, "doi.org");
 	const rest = (slash === -1 ? "" : withoutScheme.slice(slash)).replace(/\/{2,}/gu, "/");
-	return `${host}${host === "doi.org" ? rest.toLowerCase() : rest}`.replace(/\/+$/u, "");
+	return trimEndCharacters(`${host}${host === "doi.org" ? rest.toLowerCase() : rest}`, "/");
 }
 
 // Pages of other sites that carry an arXiv ID in their address are mentions of that paper.
@@ -95,7 +96,7 @@ function classifyUrl(url: string): Pick<Mention, "kind" | "key"> | undefined {
 }
 
 function trimTrailingPunctuation(url: string): string {
-	return url.replace(/[.,;:!?。、]+$/u, "");
+	return trimEndCharacters(url, ".,;:!?。、");
 }
 
 function bareMentions(text: string, offset: number): Mention[] {

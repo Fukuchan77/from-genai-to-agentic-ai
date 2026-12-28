@@ -6,6 +6,7 @@ import type { EmbeddingModel, LanguageModel } from "ai";
 import { createOllama } from "ollama-ai-provider-v2";
 import type { PlatformConfig } from "../config";
 import { FEATURE_REQUIREMENTS, type RequiredEnvVariable } from "../config/feature-requirements";
+import { trimEndCharacters } from "../text-scan";
 import type { ModelId, ProviderId } from "./types";
 
 export type LanguageModelV4 = Extract<LanguageModel, { readonly specificationVersion: "v4" }>;
@@ -28,12 +29,11 @@ export interface ProviderModels {
 export type ProviderFactory = (settings: ProviderSettings) => ProviderModels;
 export type ProviderFactories = Readonly<Record<SdkProviderId, ProviderFactory>>;
 
-const TRAILING_SLASHES = /\/+$/u;
 const OLLAMA_API_SUFFIX = /\/api$/u;
 
 /** Server base URL without a trailing `/` or `/api` (both forms are accepted in OLLAMA_BASE_URL). */
 export function ollamaServerUrl(baseUrl: string): string {
-	return baseUrl.replace(TRAILING_SLASHES, "").replace(OLLAMA_API_SUFFIX, "");
+	return trimEndCharacters(baseUrl, "/").replace(OLLAMA_API_SUFFIX, "");
 }
 
 // Only pass a key that is configured: the gateway rejects missing credentials before a factory

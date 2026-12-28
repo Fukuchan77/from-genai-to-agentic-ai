@@ -1,3 +1,4 @@
+import { trimEndCharacters } from "../../text-scan";
 import type { ScoredChunk } from "../store";
 
 /** Characters of a chunk body kept as a citation's excerpt. */
@@ -57,7 +58,8 @@ const CLOSING_TEXT = /^[\s.,;:!?)\]}、。，．！？）」』】]/u;
  */
 function parseGroup(group: string): number[] | undefined {
 	const ordinals: number[] = [];
-	for (const item of group.split(/\s*[,，、]\s*/u)) {
+	// The blanks around a number are trimmed below.
+	for (const item of group.split(/[,，、]/u)) {
 		const bounds = item.split(RANGE_DASH).map((part) => toOrdinal(part.trim()));
 		const low = bounds[0];
 		const high = bounds[1] ?? low;
@@ -184,7 +186,7 @@ export function resolveCitations(
 		let next = piece;
 		if (gapOpen) {
 			if (answer === "" || answer.endsWith("\n")) next = next.replace(/^[ \t]+/u, "");
-			else if (CLOSING_TEXT.test(next)) answer = answer.replace(/[ \t]+$/u, "");
+			else if (CLOSING_TEXT.test(next)) answer = trimEndCharacters(answer, " \t");
 			gapOpen = false;
 		}
 		answer += next;
@@ -210,7 +212,7 @@ export function resolveCitations(
 		}
 	}
 	append(answerText.slice(cursor));
-	if (gapOpen) answer = answer.replace(/[ \t]+$/u, "");
+	if (gapOpen) answer = trimEndCharacters(answer, " \t");
 
 	return {
 		answer,
