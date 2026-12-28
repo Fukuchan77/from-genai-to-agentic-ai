@@ -1446,14 +1446,14 @@ _Traces:_ REQ-004, REQ-006, C21
 - 24.3: 飽和は、憲章では課題ごとの連続 3 回の合格、CLI の警告は最新の実行の全課題がそうなったときに出る（4-3 に両方を書いた）。`packages/eval-suite/candidates/` は `.gitignore` にない（4-3 に、試した後に消すと書いた）。
 - 24.6: `docs:check` は、索引の内容とリンク切れを検査しない（フェーズの文書は「成熟度」の語の有無だけを見る）。`_Prove:_` の「リンクは `docs:check` が検査する」は事実と違う。リンクは一時的なスクリプトで確かめた。`docs/README.md` にもこのことを書いた。
 - 24.6: `docs/README.md` の「要件の正本はです」という壊れた文を直し、正本はコードとテストだと書いた。タグ `module/4-1`〜`module/4-4` はまだないので、索引には、付いていないことがあると書いた。
-- 24.6 の残り（境界の外）: ルートの `README.md` の 18〜19 行目は Phase 4 の解説を「未提供」とし、25 行目は索引の状態を「提供済み / 未提供」と説明している。`specs/README.md` は 004 を「未実装」としている。どちらも 25.2 の境界に入っていない。`docs/phases/phase-1.md`〜`phase-3.md` の 3 行目に、「要件は、学習設計は」という壊れた文が残っている。
+- 24.6 の残り（境界の外）: ルートの `README.md` の 18〜19 行目は Phase 4 の解説を「未提供」とし、25 行目は索引の状態を「提供済み / 未提供」と説明している。`specs/README.md` は 004 を「未実装」としている。どちらも、学習者の指示（2026-12-28）で 25.2 の境界に加えた。`docs/phases/phase-1.md`〜`phase-3.md` の 3 行目に、「要件は、学習設計は」という壊れた文が残っている。
 - 境界の外の食い違い（未修正）: `.env.example` の `HARNESS_MAX_SESSIONS` の説明（実際は合計の回数）と、`GITHUB_TOKEN` を読み取り専用とする説明（issue の作成には書き込みが要る）。`docs/modules/1-1-dev-environment.md` の ClickHouse の版（26.6。`compose.yaml` は 26.10）。
 
 ---
 
 ## 25. 最終統合
 
-_Boundary:_ `ai-core/safety/external-content-declarations.test.ts`, `.sdd/steering/tech.md`, `.sdd/steering/structure.md`, `.sdd/steering/product.md`, `AGENTS.md`
+_Boundary:_ `ai-core/safety/external-content-declarations.test.ts`, `.sdd/steering/tech.md`, `.sdd/steering/structure.md`, `.sdd/steering/product.md`, `AGENTS.md`, `README.md`, `specs/README.md`
 _Depends:_ 6.2, 8.4, 11.4, 12.2, 13.1, 13.3, 13.4, 17.6, 19.1, 20.12, 20.13, 20.14, 23.2, 24.6
 _Requirements:_ 4.7, 4.8
 _Traces:_ REQ-004, C6, C22
@@ -1466,11 +1466,11 @@ _Traces:_ REQ-004, C6, C22
   _Done when:_ テストがリファレンス実装のすべての ACI ツール（`aci/tools`、`files`、`mcp` のアダプター、ヘルプデスク、メモリ、`readToolOutput`、リサーチ、分析、ハーネス）を列挙し、各ツールの `externalContent` の宣言、または宣言しない判断とその理由（例: ハーネスのツールはコンテナ内の自作の内容、分析のアップロードは学習者のファイル）を表で照合し、表にないツールが見つかったら失敗する
   _Prove:_ 宣言の照合 → `web-search` の宣言を外す（表との不一致で落ちる）; 宣言しない判断の照合 → ハーネスの `readFile` に `file-content` を宣言する（表との不一致で落ちる）; 表にないツールの検出 → 列挙を固定の配列にする（新しいツールを足しても検出しない）
 - [ ] 25.2 steering と AGENTS.md の M4 反映
-  _Boundary:_ `.sdd/steering/tech.md`, `.sdd/steering/structure.md`, `.sdd/steering/product.md`, `AGENTS.md`
+  _Boundary:_ `.sdd/steering/tech.md`, `.sdd/steering/structure.md`, `.sdd/steering/product.md`, `AGENTS.md`, `README.md`, `specs/README.md`
   _Depends:_ 7.5, 20.12, 20.13, 20.14, 23.2, 24.6
   _Requirements:_ 4.8
   _Traces:_ REQ-004, C22
-  _Done when:_ `tech.md` が M4 の依存と決定（承認の土台、トレースの構成、ハーネスのイメージ、評価のしきい値）を、`structure.md` が `context/`・`safety/`・`harness/`・`evals/`・`observability/` の置き場所と「Where Things Go」を、`product.md` が M4 の状態を反映し、`AGENTS.md` が M4 の状態、新しい領域の要約、リポジトリ規則の数（13 → 14）を反映し、古い数（13 件の規則、「M4 の領域は未作成」など）が grep で残っておらず、`mise run gate` が緑である
+  _Done when:_ `tech.md` が M4 の依存と決定（承認の土台、トレースの構成、ハーネスのイメージ、評価のしきい値）を、`structure.md` が `context/`・`safety/`・`harness/`・`evals/`・`observability/` の置き場所と「Where Things Go」を、`product.md` が M4 の状態を反映し、`AGENTS.md` が M4 の状態、新しい領域の要約、リポジトリ規則の数（13 → 14）を反映し、ルートの `README.md` が Phase 4 の解説とリファレンス実装の提供と、索引の状態の説明（「未提供」はもうない）を、`specs/README.md` が 004 の状態を反映し、古い数（13 件の規則、「M4 の領域は未作成」など）が grep で残っておらず、`mise run gate` が緑である
   _Prove:_ none（文書の更新。古い数の残りは grep で確かめる）
 
 ### Implementation Notes
