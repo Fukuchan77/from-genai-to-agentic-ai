@@ -266,7 +266,7 @@ mise run test:db
 
 [changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) の §9 に記録された変更のうち、このモジュールに関わるものと、実装時に実測で確定したことです。採用したモデルはモデル ID ではなくカタログへの参照で示します（回答は用途 `chat`、埋め込みは用途 `embedding`。`local` なら `catalog: local.ollama.chat`、`catalog: local.ollama.embedding`）。
 
-- **データ層は二層。** gate と `mock` は PGlite（PostgreSQL 18 の WASM、pgvector 0.8.1）、ハンズオンと `test:db` は Docker の Postgres 17（Compose）です。SQL は Drizzle のクエリビルダーで 1 回だけ書きます。
+- **データ層は二層。** gate と `mock` は PGlite（PostgreSQL 19 の WASM、pgvector 1.0.0）、ハンズオンと `test:db` は Docker の Postgres 17（Compose）です。SQL は Drizzle のクエリビルダーで 1 回だけ書きます。
 - **`drizzle-kit` は採りません。** 手書きの SQL マイグレーションと自前のマイグレーターです。
 - **日本語の全文検索。** `Intl.Segmenter` で分かち書きして保存し、`simple` の `tsvector` を GIN で引きます。助詞のようなひらがなだけの短い語は検索語から除きます。順位は `ts_rank` で、BM25 ではありません。
 - **PGlite は Next.js の `serverExternalPackages` に置きます。** そうしないと、Server Component のページから使ったときに pgvector の拡張を読めず、失敗します（Route Handler では動いたため、Vitest も実サーバー E2E の前は緑でした。research I-10）。

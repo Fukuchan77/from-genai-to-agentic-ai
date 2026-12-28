@@ -419,9 +419,9 @@ LANGFUSE_SECRET_KEY=<your-secret-key>
 [changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) に記録された変更のうち、このモジュールに関わるものと、実装時に確定したことです。
 
 - **承認はサーバーが発行して照合します。** 草案の「クライアントで入力を待ち、承認されたら再開する」だけでは、改ざんと再送を防げません。要求を署名し、引数に束縛し、1回だけ消費します。承認待ちはセッションをまたいで保持しません。
-- **承認には `toolApproval` を使います。** AI SDK v7（`ai` 7.1.16）では、ツール定義側の `needsApproval` は非推奨です。署名は `experimental_toolApprovalSecret` で、`experimental_` の付く API なので、版を上げるときは挙動を確かめます。SDK の設定名に触れるのは `agents/guarded-agent.ts` だけです。
+- **承認には `toolApproval` を使います。** AI SDK v7（`ai` 7.1.20）では、ツール定義側の `needsApproval` は非推奨です。署名は `experimental_toolApprovalSecret` で、`experimental_` の付く API なので、版を上げるときは挙動を確かめます。SDK の設定名に触れるのは `agents/guarded-agent.ts` だけです。
 - **停止条件は3種を必ず設定し、近似であることを明記します。** 草案の「ハードコード」ではなく、既定値を設定で変えられます。
-- **トレースは `experimental_telemetry` ではなく `telemetry` と `@ai-sdk/otel` です。** `@ai-sdk/otel` 1.0.207、`@opentelemetry/api` 1.9.1、OpenTelemetry SDK 2.12.1、OTLP/HTTP のエクスポーター 0.223.2 で確定しました。登録した計測は、呼び出し側が設定を渡さなくても有効になります。
+- **トレースは `experimental_telemetry` ではなく `telemetry` と `@ai-sdk/otel` です。** `@ai-sdk/otel` 1.0.211、`@opentelemetry/api` 1.9.1、OpenTelemetry SDK 2.12.1、OTLP/HTTP のエクスポーター 0.223.2 で確定しました。登録した計測は、呼び出し側が設定を渡さなくても有効になります。
 - **収集先は OTLP で抽象化し、既定を Langfuse にしました。** `x-langfuse-ingestion-version: 4` を付けて、取り込みの遅延を避けます。
 
 ## 完成時点のタグ

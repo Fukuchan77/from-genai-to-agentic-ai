@@ -243,6 +243,8 @@ describe("recall when the planner would rank by the HNSW index", () => {
 	// On a large table the planner ranks by the HNSW index, which returns about `hnsw.ef_search`
 	// (40) nearest rows of every scope and filters the scope after. A small table is scanned
 	// instead, so this database has no scope index and may not scan sequentially: the same plan.
+	// pgvector 1.0 scans on by default until `limit` rows pass the filter (`hnsw.iterative_scan`), up
+	// to `hnsw.max_scan_tuples`; it is off here so that the shortfall shows on a small table.
 	let forced: RagDatabaseHandle;
 
 	beforeAll(async () => {
@@ -261,6 +263,7 @@ describe("recall when the planner would rank by the HNSW index", () => {
 		await insertRows(forced.db, [...others, ...mine]);
 		await forced.db.execute(sql`ANALYZE agent_memories`);
 		await forced.db.execute(sql`SET enable_seqscan = off`);
+		await forced.db.execute(sql`SET hnsw.iterative_scan = off`);
 	}, 120_000);
 
 	afterAll(async () => {

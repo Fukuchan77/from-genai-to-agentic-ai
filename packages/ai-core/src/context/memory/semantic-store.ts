@@ -145,9 +145,10 @@ async function guarded<T>(statement: () => Promise<T>): Promise<T> {
  *
  * A recall ranks the rows of one scope exactly. The HNSW index returns only about `ef_search` of
  * the nearest rows of every scope and filters the scope afterwards, so when many memories of other
- * scopes are nearer it would return fewer than `limit` rows, or none. The ordering expression below
- * does not match the index's operator, so the planner cannot choose that index whatever the table
- * size; it reads the scope's rows (through the scope index) and sorts them.
+ * scopes are nearer it would return fewer than `limit` rows, or none (pgvector 1.0 scans further by
+ * default, but only up to `hnsw.max_scan_tuples`). The ordering expression below does not match the
+ * index's operator, so the planner cannot choose that index whatever the table size; it reads the
+ * scope's rows (through the scope index) and sorts them.
  */
 export function createSemanticMemoryStore(
 	db: RagDatabase,

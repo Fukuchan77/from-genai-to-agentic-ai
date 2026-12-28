@@ -20,7 +20,7 @@
 | Observability | `@ai-sdk/otel` + OpenTelemetry SDK 2.x（`sdk-trace-node`、`exporter-trace-otlp-http`）→ OTLP → Langfuse | 受信基盤は Compose の `trace` プロファイル。計測とエクスポートは `observability/`（M4）。既定は無効（`TRACE_ENABLED=false`） |
 | Sandbox | E2B（`E2B_API_KEY` があるとき。`@e2b/code-interpreter`）、なければローカル Docker（Engine API を unix socket 越しに `node:http` で叩く。`dockerode` は使わない）。どちらも無ければ機能は起動しない | LLM 生成コードの実行専用（M3 から）。イメージは `mise run sandbox:build`、残骸は `sandbox:clean` |
 | Harness workspace | ローカル Docker だけ（同じ Engine API のクライアント）。E2B では代えられない | ハーネスの長寿命の作業コンテナ（M4）。イメージは `docker/harness/`（`node:26-slim` をダイジェストで固定し、git を足したもの）を `mise run harness:build` で作る。既定の名前は `agentic-ai-harness:local`（`HARNESS_IMAGE`） |
-| MCP | `@ai-sdk/mcp`（クライアント）、`@modelcontextprotocol/server`（自作の stdio サーバー） | 依存は完全一致で固定。`@ai-sdk/mcp` は 24 時間規則のため plan 時に 2.0.76 を採った（現在の `package.json` は 2.0.120）。GitHub の MCP は `GITHUB_TOKEN` が無ければ接続しない |
+| MCP | `@ai-sdk/mcp`（クライアント）、`@modelcontextprotocol/server`（自作の stdio サーバー） | 依存は完全一致で固定。`@ai-sdk/mcp` は 24 時間規則のため plan 時に 2.0.76 を採った（現在の `package.json` は 2.0.122）。GitHub の MCP は `GITHUB_TOKEN` が無ければ接続しない |
 | arXiv | `HttpFetcher` + `fast-xml-parser`（`processEntities` 無効） | 利用規約: 3 秒に 1 リクエスト、日単位のキャッシュ。制限は複数インスタンスに跨らない |
 | Testing | Vitest（単体・回帰）、Playwright（Chromium と WebKit の E2E）、Stryker（ミューテーション） | `@axe-core/playwright` で WCAG 2.2 AA。Stryker は TypeScript 7 に未対応のため、`tsconfigFile` の回避で動かす。対応版が出たら外す |
 | Lint / Format | Biome（リポジトリ全体で単一規約） | `noUnusedVariables` / `noUnusedImports` は `error` |
