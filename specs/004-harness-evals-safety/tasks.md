@@ -1186,7 +1186,7 @@ _Traces:_ REQ-004, REQ-005, C12, C19
   _Done when:_ `buildToolSet` が、`externalContent` を宣言したツールを含むのに `runtime.safety` がなければ `ConfigError` を投げ、製品コードの呼び出し側（19.1、19.2、20.8、15.2 で配線済み）は変更なしで通り、`safety` なしで組み立てていた既存のテストが `createRunSafety` を渡し、`mise run gate` が緑である
   _Prove:_ `safety` の必須 → 検査を外す; 宣言のないツールには求めない → すべてのツールで `safety` を要求する（電卓だけの集合のテストが落ちる）
 
-- [ ] 20.14 (P) `mock` で `/safety` を試せるシナリオ
+- [x] 20.14 (P) `mock` で `/safety` を試せるシナリオ
   _Boundary:_ `packages/ai-core/fixtures/scenarios/m4-4.ts`, `ai-core/mock/scenario.ts`, `ai-core/mock/resolve.test.ts`, `ai-core/mock/index.ts`, `ai-core/mock/m3-scenarios.test.ts`, `ai-core/models/gateway.ts`, `ai-core/models/gateway.test.ts`, `ai-core/safety/scenarios.test.ts`, `web/lib/server/platform.ts`, `web/lib/server/platform.test.ts`, `web/app/api/safety/runs/[runId]/approvals/route.test.ts`, `web/components/safety/SafetyPanel.tsx`, `web/components/safety/SafetyPanel.test.tsx`, `web/app/safety/page.tsx`, `docs/modules/4-4-safety-and-observability.md`
   _Depends:_ 7.5, 20.4, 20.7, 24.4
   _Requirements:_ 4.2, 4.3, 4.4, 4.6, 4.8
@@ -1216,6 +1216,10 @@ _Traces:_ REQ-004, REQ-005, C12, C19
 - 20.7 → 20.14: 入力例を出すには `SafetyPanel` に新しい props が要る。4-4 の「`mock` には、この画面向けの応答シナリオがありません」は 20.14 で直す。
 - 20.12 → 20.14: E2E は「依頼」「送信」を完全一致で探す。20.14 で足す入力例のボタンには、同じ名前を付けない。`/safety` は `a11y.spec.ts` の `PATHS` にまだない。
 - 20.12 の残り: API の mock は要求の動詞を記録しないので、回答を `PUT` で送っても E2E は通る（画面の単体テストが `POST` を確かめる）。mock にないパスへの要求も記録しない。
+- 20.14: 既定のゲートウェイは、`mock.filesRoot` を渡されたときだけ安全設計の入力例に応答する。結果の種別は、`execution-denied` を拒否、`error-*` と `{ ok: false }` を失敗、残りを成功とする。
+- 20.14 の残り: `mock` の回答は、ツールが時間切れになると「失敗しました」と言うが、処理が後から終わることがある（既定の上限 15 秒では起きにくい）。同じ入力例を 2 つ同時に進めると、拒否の回答の「残っています」が事実と違うことがある。
+- 20.14 の残り: 依頼欄の placeholder の文には `mock` の応答がなく、送るとエラーになる。上書きの注意は、入力例のグループに `aria-describedby` で結び付いていない。
+- 20.14 の残り: 練習用のファイル名が別のファイルへのハードリンクだと、書き込みがその中身にも及ぶ（4-4 に未記載）。`workspace/README.md` は、書き込みと削除のツールをエージェントに渡さないと書いたままで、M4 では古い。
 - 20.7 の残り: 停止、失効（410）の後も、ツールの部品は「承認待ち」や「実行しています」のまま。ステップの上限で終わった run も「実行が終わりました。」と出る（ルートが `finished` しか送らない）。WebKit でタブを閉じると `DELETE` が送られず、run は失効を待つ。
 
 ---
@@ -1398,7 +1402,7 @@ _Traces:_ REQ-004, REQ-006, C21
   _Traces:_ REQ-001, REQ-002, C21
   _Done when:_ 4-1 が `_template.md` の必須節と必須トピックを持ち、Compaction の閾値（70%）と 1 run の累積トークン上限（既定 50,000）の関係（Compaction の主な適用点がターンの間であること）、3 種のメモリ、段階的開示、`mise run context:compact` のハンズオンを説明し、4-2 が Initializer → Worker、検証に基づく `passes` の更新、Docker が必須であること（E2B だけでは 4-2 を実行できない）、`mise run harness:build` と `harness:run` のハンズオン、「本番ではどう作るか」節を持ち、チェックリストが該当するテストを参照し、`mise run docs:check` が緑である
   _Prove:_ none（解説の文書。構造と必須トピックは 24.1 の `docs:check` が検査する）
-- [ ] 24.3 4-3 の解説
+- [x] 24.3 4-3 の解説
   _Boundary:_ `docs/modules/4-3-agent-evals.md`
   _Depends:_ 24.1, 23.2
   _Requirements:_ 3.8, 3.9, 3.12, 3.14
@@ -1434,7 +1438,8 @@ _Traces:_ REQ-004, REQ-006, C21
 - 24.2: `TOOL_OUTPUT_MAX_TOKENS` は読み込むだけで、使うコードがない。段階的開示は、出荷したどのエージェントにも配線していない（4-1 に書いた）。
 - 24.2: ハーネスの途中でモデルかワークスペースが失敗すると、合格済みの機能も書き出さない（4-2 に制約として書いた）。
 - 24.2 / 24.4: 実モデル、Docker、Langfuse を使う手順は、通しでは実行していない（各文書に書いた）。
-- 24.2 / 24.4 → 24.6: 索引と概要に 4-1、4-2、4-4 を足す。タグ `module/4-1`、`module/4-2`、`module/4-4` はまだない。
+- 24.2 / 24.3 / 24.4 → 24.6: 索引と概要に 4-1〜4-4 を足す。`docs/modules/index.md` の 4-3 は「未提供」のまま。タグ `module/4-1`〜`module/4-4` はまだない。
+- 24.3: 飽和は、憲章では課題ごとの連続 3 回の合格、CLI の警告は最新の実行の全課題がそうなったときに出る（4-3 に両方を書いた）。`packages/eval-suite/candidates/` は `.gitignore` にない（4-3 に、試した後に消すと書いた）。
 - 境界の外の食い違い（未修正）: `.env.example` の `HARNESS_MAX_SESSIONS` の説明（実際は合計の回数）と、`GITHUB_TOKEN` を読み取り専用とする説明（issue の作成には書き込みが要る）。`docs/modules/1-1-dev-environment.md` の ClickHouse の版（26.6。`compose.yaml` は 26.10）。
 
 ---
