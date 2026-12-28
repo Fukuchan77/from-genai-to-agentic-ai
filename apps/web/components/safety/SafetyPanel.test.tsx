@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { M4_4_SAMPLE_PROMPTS } from "@platform/ai-core/mock";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import HomePage from "@/app/page";
@@ -1299,10 +1300,68 @@ function isEntry(element: HTMLElement): boolean {
 	return element.parentElement?.parentElement?.getAttribute("role") === "log";
 }
 
+const SAMPLES = [
+	{ label: "例1", prompt: "一つ目の依頼です" },
+	{ label: "例2", prompt: "二つ目の依頼です" },
+] as const;
+
+const renderWithSamples = () =>
+	render(
+		<SafetyPanel
+			models={[MODEL]}
+			defaultModelId="mock:general-v1"
+			promptMaxLength={4_000}
+			samples={SAMPLES}
+		/>,
+	);
+
+const sample = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+
+describe("input examples", () => {
+	it("offers none when none are passed", () => {
+		renderPanel();
+
+		expect(screen.queryByText("入力例")).toBeNull();
+		expect(screen.getAllByRole("button")).toHaveLength(1); // send
+	});
+
+	it("puts a chosen example into the request without sending it", async () => {
+		renderWithSamples();
+
+		fireEvent.click(sample("例2"));
+
+		expect(promptBox().value).toBe("二つ目の依頼です");
+		await settle();
+		expect(calls).toEqual([]);
+	});
+
+	it("sends the chosen example as the request", async () => {
+		reply(eventStream(sse(start, ...say("t", "done"), finishedRun, finish)));
+		renderWithSamples();
+
+		fireEvent.click(sample("例1"));
+		fireEvent.click(sendButton());
+		await screen.findByText("実行が終わりました。");
+
+		expect(bodyOf(posts()[0])).toMatchObject({ prompt: "一つ目の依頼です" });
+	});
+
+	it("cannot change the request of a run that is going on", async () => {
+		const stream = live();
+		reply(stream.reply);
+		renderWithSamples();
+
+		send();
+
+		expect(sample("例1").disabled).toBe(true);
+		await stream.close();
+	});
+});
+
 describe("the pages", () => {
-	const platform = (models: readonly unknown[]) =>
+	const platform = (models: readonly unknown[], mode = "mock") =>
 		vi.mocked(getPlatform).mockResolvedValue({
-			mode: "mock",
+			mode,
 			gateway: { availableModels: () => models },
 			config: { recording: false, models: { chat: MODEL.id } },
 		} as never);
@@ -1317,6 +1376,37 @@ describe("the pages", () => {
 		expect(screen.getByRole("combobox", { name: "モデル" }).textContent).toContain(
 			MODEL.displayName,
 		);
+	});
+
+	it("/safety offers the three mock examples in mock mode", async () => {
+		platform([MODEL]);
+		render(await SafetyPage());
+
+		const group = screen.getByRole("group", { name: "入力例" });
+		const examples = within(group).getAllByRole("button");
+
+		const chosen = examples.map((button) => {
+			fireEvent.click(button);
+			return promptBox().value;
+		});
+		expect(chosen).toEqual([
+			M4_4_SAMPLE_PROMPTS.deleteFile,
+			M4_4_SAMPLE_PROMPTS.writeAfterRead,
+			M4_4_SAMPLE_PROMPTS.listOnly,
+		]);
+		// The E2E specs find the request box and the send button by these exact names.
+		for (const button of examples) {
+			expect(["依頼", "送信"]).not.toContain(button.textContent);
+		}
+	});
+
+	it.each(["local", "live"])("/safety offers no examples in %s mode", async (mode) => {
+		platform([MODEL], mode);
+
+		render(await SafetyPage());
+
+		expect(screen.queryByRole("group", { name: "入力例" })).toBeNull();
+		expect(screen.queryByText("入力例")).toBeNull();
 	});
 
 	it("/safety says so when no model can call tools", async () => {

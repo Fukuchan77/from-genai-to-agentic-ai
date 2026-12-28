@@ -1,8 +1,19 @@
-import { access, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import {
+	access,
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	realpath,
+	rm,
+	symlink,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PlatformError } from "@platform/ai-core/errors";
 import { createMailbox, createTicketStore } from "@platform/ai-core/helpdesk";
+import { M4_4_DEMO_FILES, M4_4_SAMPLE_PROMPTS } from "@platform/ai-core/mock";
 import { defaultModelFor } from "@platform/ai-core/models";
 import { createPgliteDatabase, type RagDatabaseHandle } from "@platform/ai-core/rag";
 import {
@@ -1154,4 +1165,130 @@ describe("POST /api/safety/runs/[runId]/approvals: generated SSE fixtures used b
 			verifyOrWriteFixture(`safety-${name}.sse`, first.stream);
 		},
 	);
+});
+
+// No model is scripted here: the platform's own `mock` gateway answers the input examples of the
+// screen, and the real file tools act on the temporary root.
+describe("the mock input examples through both routes", () => {
+	/** Sends an example to the start route of the platform as the server builds it. */
+	async function sendExample(prompt: string, readOnly = false) {
+		setPlatformForTesting(await createPlatform({ env, clock: createFakeClock(NOW) }));
+		const request = new Request("http://localhost/api/safety/runs", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt, modelId: MODEL_ID, readOnly }),
+		});
+		const parts = parseParts(await (await startRun(request)).text());
+		return { parts, approvalId: approvalIds(parts)[0] ?? "" };
+	}
+
+	const demo = (name: string) => path.join(root, name);
+	const toolsCalled = (parts: readonly Part[]) =>
+		parts
+			.filter(({ type }) => type === "tool-input-available" || type === "tool-input-error")
+			.map(({ toolName }) => toolName);
+	const waiting = [{ runId: RUN_ID, status: "awaiting-approval", pending: 1 }];
+	const finished = [{ runId: RUN_ID, status: "finished", pending: 0 }];
+
+	it.each([
+		["approved", true, false, "削除しました"],
+		["denied", false, true, "削除は許可されなかったため、実行していません"],
+	])("delete: the answer of an %s run matches the file", async (_name, approved, kept, said) => {
+		const started = await sendExample(M4_4_SAMPLE_PROMPTS.deleteFile);
+		expect(stateOf(started.parts)).toEqual(waiting);
+		expect(toolsCalled(started.parts)).toEqual(["writeFile", "deleteFile"]);
+		expect(await exists(demo(M4_4_DEMO_FILES.delete))).toBe(true);
+
+		const result = await read(await answer({ approvalId: started.approvalId, approved }));
+
+		expect(stateOf(result.parts)).toEqual(finished);
+		expect(await exists(demo(M4_4_DEMO_FILES.delete))).toBe(kept);
+		expect(textOf(result.parts)).toContain(said);
+		expect(await exists(fileA())).toBe(true);
+	});
+
+	it("delete: says the deletion failed when the file was already gone", async () => {
+		const started = await sendExample(M4_4_SAMPLE_PROMPTS.deleteFile);
+		await rm(demo(M4_4_DEMO_FILES.delete));
+
+		const result = await read(await approve(started.approvalId));
+
+		expect(textOf(result.parts)).toContain("削除に失敗しました");
+		expect(textOf(result.parts)).not.toContain("削除しました");
+	});
+
+	it("delete: can be sent again after a denied run left the file behind", async () => {
+		const first = await sendExample(M4_4_SAMPLE_PROMPTS.deleteFile);
+		await read(await deny(first.approvalId));
+
+		const again = await sendExample(M4_4_SAMPLE_PROMPTS.deleteFile);
+		const result = await read(await approve(again.approvalId));
+
+		expect(textOf(result.parts)).toContain("削除しました");
+		expect(await exists(demo(M4_4_DEMO_FILES.delete))).toBe(false);
+	});
+
+	it.each([
+		["approved", true, true, "safety-demo-summary.txt に書き込みました"],
+		["denied", false, false, "要約の書き込みは許可されなかったため"],
+	])(
+		"write after read: the answer of an %s run matches the file",
+		async (_name, approved, written, said) => {
+			const started = await sendExample(M4_4_SAMPLE_PROMPTS.writeAfterRead);
+			expect(stateOf(started.parts)).toEqual(waiting);
+			expect(toolsCalled(started.parts)).toEqual(["writeFile", "readFile", "writeFile"]);
+			expect(await exists(demo(M4_4_DEMO_FILES.summary))).toBe(false);
+
+			const result = await read(await answer({ approvalId: started.approvalId, approved }));
+
+			expect(stateOf(result.parts)).toEqual(finished);
+			expect(await exists(demo(M4_4_DEMO_FILES.summary))).toBe(written);
+			expect(textOf(result.parts)).toContain(said);
+		},
+	);
+
+	it("list only: ends without asking and changes nothing", async () => {
+		const before = await readdir(root);
+
+		const started = await sendExample(M4_4_SAMPLE_PROMPTS.listOnly);
+
+		expect(stateOf(started.parts)).toEqual(finished);
+		expect(toolsCalled(started.parts)).toEqual(["listFiles"]);
+		expect(approvalIds(started.parts)).toEqual([]);
+		expect(textOf(started.parts)).toContain("一覧しました");
+		expect(await readdir(root)).toEqual(before);
+		expect(decided()).toEqual([]);
+	});
+
+	it.each([M4_4_SAMPLE_PROMPTS.deleteFile, M4_4_SAMPLE_PROMPTS.writeAfterRead])(
+		"read-only: changes nothing and claims nothing: %s",
+		async (prompt) => {
+			const before = await readdir(root);
+
+			const started = await sendExample(prompt, true);
+
+			expect(stateOf(started.parts)).toEqual(finished);
+			expect(approvalIds(started.parts)).toEqual([]);
+			expect(textOf(started.parts)).toContain("実行していません");
+			expect(textOf(started.parts)).not.toMatch(/削除しました|書き込みました/u);
+			expect(await readdir(root)).toEqual(before);
+			expect(decided()).toEqual([]);
+		},
+	);
+
+	it("uses a configured root with spaces and non-ASCII characters that is a link", async () => {
+		const real = path.join(root, "実体 の フォルダ");
+		const linked = path.join(root, "許可 ルート é");
+		await mkdir(real);
+		await symlink(real, linked);
+		env = { ...env, MCP_FS_ROOT: linked };
+
+		const started = await sendExample(M4_4_SAMPLE_PROMPTS.deleteFile);
+		expect(await readdir(real)).toEqual([M4_4_DEMO_FILES.delete]);
+		const result = await read(await approve(started.approvalId));
+
+		expect(textOf(result.parts)).toContain("削除しました");
+		expect(await readdir(real)).toEqual([]);
+		expect(await readFile(fileA(), "utf8")).toBe("a");
+	});
 });
