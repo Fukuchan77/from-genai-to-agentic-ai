@@ -23,11 +23,13 @@ jobs:
     name: Mutation tests
     # Runs weekly, by hand, or when a pull request is labelled `run-mutation`; it is not part of `CI status`.
     if: ${{ github.event_name != 'pull_request' || github.event.label.name == 'run-mutation' }}
-    # The run takes 33-45 minutes and the number varies with runner load (main at
+    # With 3,300 mutants the run took 33-45 minutes, depending on runner load (main at
     # 43 min on 2026-11-11; a Dependabot PR finished the Stryker run in 44m48s and was
-    # then cancelled by the 45-minute limit, failing `CI status`). 60 leaves headroom
+    # then cancelled by the 45-minute limit, failing `CI status`). The agents' control
+    # logic raised the count to 5,300, and a local run grew by the same factor of 1.6,
+    # so expect up to 72 minutes. 100 leaves over a third of headroom above that
     # without hiding a hang for long.
-    timeout-minutes: 60
+    timeout-minutes: 100
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository

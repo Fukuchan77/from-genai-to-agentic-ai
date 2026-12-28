@@ -348,7 +348,7 @@ flowchart TD
 ### C20 CLIs and tasks — `scripts/`、`mise.toml`
 
 - **Responsibility**: 4-1・4-2・4-3 のハンズオンと評価のコマンドを mise タスクとして提供する。
-- **Public interface**: `context:compact`（会話ログの JSON を読み、閾値で Compaction を繰り返して記録を表で出す）、`harness:build`、`harness:run`、`eval:capability`、`eval:review`、`eval:graduate`、`eval:synthesize`、`eval:accept`、`test:mutation:evals`。トレースは各 CLI の起動時に `startTracing` を呼ぶ。
+- **Public interface**: `context:compact`（会話ログの JSON を読み、閾値で Compaction を繰り返して記録を表で出す）、`harness:build`、`harness:run`、`eval:capability`、`eval:review`、`eval:graduate`、`eval:synthesize`、`eval:accept`。トレースは各 CLI の起動時に `startTracing` を呼ぶ。
 - **メモリの scope**: `context:compact` は会話ログの内容のハッシュから scope を作り、別の会話ログのメモや記憶を読まない（`local` / `live` では Postgres に残るため）。
 - **起動の検査**: `check:cli-start` が `context:compact` を実プロセスとして `mock` で 2 回起動し、正しい入力で終了コード 0、不正な引数で理由の表示と終了コード 1 を確かめる。`gate` の `test` と `docs:check` の間の段とする。Vitest は `main` を直接呼ぶので、解決フックと `process.exitCode` を検査できず、テストからの子プロセスの起動は `no-dynamic-eval` が拒否するため。
 - **Owns**: 引数の検証と、ai-core / eval-suite の関数の呼び出しだけ。
@@ -362,10 +362,10 @@ flowchart TD
 - **Owns**: 解説の本文、検査の規則。
 - **Requirements**: 4.10（解説の明記）、6.1、6.2、6.3、6.4、6.5、001 Req 6.1（近似の明記）
 
-### C22 Repo rules, mutation, governance — `scripts/check-repo-rules.mjs`、`stryker*.mjs`、`.sdd/`
+### C22 Repo rules, mutation, governance — `scripts/check-repo-rules.mjs`、`stryker.config.mjs`、`.sdd/`
 
 - **Responsibility**: 承認の設定の迂回を機械的に禁じ、M4 の制御ロジックを変異テストの対象にし、憲章と steering を更新する。
-- **Public interface**: 規則 `approval-config-scope`（(a) `toolApproval`、`needsApproval`、`experimental_toolApprovalSecret` を `agents/guarded-agent.ts` の外で使わない、(b) `.toTool(` を `aci/tool-set.ts` の外で呼ばない、(c) `generateText` / `streamText` / `experimental_streamTextLowMemory` の呼び出しに `tools` を渡すのは `agents/guarded-agent.ts` だけ。引数がオブジェクトリテラルでない呼び出しも、`tools` を隠せるので違反にする。検出しない形は規則のコメントに書く。(b)(c) はテストファイル（`*.test.ts`、`*.local.test.ts`、`*.db.test.ts`、`*.pg.test.ts`、`*.container.test.ts`）と `testing/` を対象外にする。テストは `.toTool(` と `generateText({ tools })` を直接使う（2026-12-14 時点で 18 ファイル）ためで、対象外を除いた違反は 0 件）。加えて `AciTool.toTool` は、`buildToolSet` が持つモジュール内の印なしに write / destructive のツールを変換しない（実行時の多重防御）。この印を外から渡す手段（テスト用の抜け道を含む）は作らない。write / destructive のツールを実行するテストは、`createApprovalGate`（`createMemoryAuditLog`）を持つ runtime で `buildToolSet` を通し、できたツール集合の `execute` を直接呼ぶ。read-only のツールのテストは従来どおり `toTool` を直接呼べる、`stryker.config.mjs` の `mutate` 追加、`stryker.evals.config.mjs`、憲章の MINOR 改正 1.4.0（評価のしきい値・頻度・予算の確定と、原則 7 の例外 2 件: (a) 承認の監査記録は、gitignore 済みのローカルファイル・権限 0600・認証情報の形を伏せる条件で、ツール引数を記録してよい、(b) ローカル学習用のトレースは、設定で切り替えられ認証情報を常に除く条件で、プロンプト・ツール引数・出力の本文を記録してよい。Sync Impact Report に記録）、`tech.md` / `structure.md` / `product.md` の M4 反映。
+- **Public interface**: 規則 `approval-config-scope`（(a) `toolApproval`、`needsApproval`、`experimental_toolApprovalSecret` を `agents/guarded-agent.ts` の外で使わない、(b) `.toTool(` を `aci/tool-set.ts` の外で呼ばない、(c) `generateText` / `streamText` / `experimental_streamTextLowMemory` の呼び出しに `tools` を渡すのは `agents/guarded-agent.ts` だけ。引数がオブジェクトリテラルでない呼び出しも、`tools` を隠せるので違反にする。検出しない形は規則のコメントに書く。(b)(c) はテストファイル（`*.test.ts`、`*.local.test.ts`、`*.db.test.ts`、`*.pg.test.ts`、`*.container.test.ts`）と `testing/` を対象外にする。テストは `.toTool(` と `generateText({ tools })` を直接使う（2026-12-14 時点で 18 ファイル）ためで、対象外を除いた違反は 0 件）。加えて `AciTool.toTool` は、`buildToolSet` が持つモジュール内の印なしに write / destructive のツールを変換しない（実行時の多重防御）。この印を外から渡す手段（テスト用の抜け道を含む）は作らない。write / destructive のツールを実行するテストは、`createApprovalGate`（`createMemoryAuditLog`）を持つ runtime で `buildToolSet` を通し、できたツール集合の `execute` を直接呼ぶ。read-only のツールのテストは従来どおり `toTool` を直接呼べる、`stryker.config.mjs` の `mutate` 追加、憲章の MINOR 改正 1.4.0（評価のしきい値・頻度・予算の確定と、原則 7 の例外 2 件: (a) 承認の監査記録は、gitignore 済みのローカルファイル・権限 0600・認証情報の形を伏せる条件で、ツール引数を記録してよい、(b) ローカル学習用のトレースは、設定で切り替えられ認証情報を常に除く条件で、プロンプト・ツール引数・出力の本文を記録してよい。Sync Impact Report に記録）、`tech.md` / `structure.md` / `product.md` の M4 反映。
 - **Requirements**: 3.8、4.2（迂回の禁止）、4.8
 
 ## Data Model
@@ -469,10 +469,9 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | `harness:run` | `--requirements <file>`、`--export <absolute dir>`、`--max-sessions <n>` | 進行のイベントと `HarnessReport`。エクスポート先に `harness-<timestamp>.bundle` を 1 つ書く。終了コードは、`all-passed` と `max-sessions` が 0、中断が 130、不正な引数・使えないサンドボックス・Initializer の失敗・途中のエラー・`unrecorded` があるときが 1。`AI_RECORD=1` では、カセットをこのリポジトリに書くことになるので（2.9 に反する）、始める前に拒否して 1 で終わる |
 | `eval:capability` | `--trials <n>`、`--task <id>`（任意） | `packages/eval-suite/reports/<timestamp>.{json,md}`、ベースラインへの追記（`mock`、一部だけの実行、予算切れは追記しない）、飽和の警告 |
 | `eval:review` | `--report <file>` | SME 用シート（トランスクリプトと Outcome の要約、判定欄）の Markdown |
-| `eval:graduate` | `--task <id>` | `manifest.json` の区分を `regression` に変える。連続合格、`mock` の fixture、壊した変更で失敗することの記録（`tests/regression/README.md` の表の行か評価用 Stryker の結果）のどれかがなければ拒否（3.8） |
+| `eval:graduate` | `--task <id>` | `manifest.json` の区分を `regression` に変える。連続合格、`mock` の fixture、壊した変更で失敗することの記録（`tests/regression/README.md` の表の行）のどれかがなければ拒否（3.8） |
 | `eval:synthesize` | `--brief <file>`、`--count <n>` | `packages/eval-suite/candidates/<timestamp>.json`（評価セット外） |
 | `eval:accept` | `--candidates <file>`、`--ids <id,...>` | 選んだ候補を `packages/eval-suite/tasks/accepted/<id>.json` へ移す（manifest には加えない） |
-| `test:mutation:evals` | なし | 評価用 Stryker の結果（しきい値 70） |
 
 ### 環境変数（`.env.example`、env スキーマ、`turbo.json` の env に追加）
 
@@ -697,13 +696,12 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 |------|---------------|----------------|
 | `scripts/context/compact-log.ts` | Create | `context:compact` の CLI |
 | `scripts/harness/run.ts` | Create | `harness:run` の CLI |
-| `mise.toml` | Modify | `context:compact`、`check:cli-start`（`gate` の段）、`harness:build`、`harness:run`、`eval:*`、`test:mutation:evals`、`check:repo-rules` の規則一覧、`check:client-bundle` の sentinel |
+| `mise.toml` | Modify | `context:compact`、`check:cli-start`（`gate` の段）、`harness:build`、`harness:run`、`eval:*`、`check:repo-rules` の規則一覧、`check:client-bundle` の sentinel |
 | `turbo.json` | Modify | 新しい環境変数の受け渡し |
 | `.env.example` | Modify | M4 の環境変数 |
 | `stryker.config.mjs` | Modify | `mutate` に M4 の制御ロジック（承認方針、台帳、taint、写像、Compaction、開示、機能リスト、`markFeaturePassing`、グレーダー、履歴） |
-| `stryker.evals.config.mjs` | Create | eval-suite の回帰評価を M4 の制御ロジックの変異に対して走らせる |
-| `eval-suite/vitest.stryker.config.ts` | Create | 評価用 Stryker が使う vitest 構成。`@platform/ai-core/*` を `ai-core/package.json` の `exports` から `packages/ai-core/src/` へ alias する。eval-suite はワークスペースのシンボリックリンクで ai-core を読むため、alias がないと Stryker のサンドボックスの変異がテストに届かない（S-5 の実測） |
-| `.github/workflows/mutation.yml` | Modify | 評価用 Stryker の実行 |
+| `scripts/stryker-config.test.mjs` | Create | M4 の制御ロジックが `mutate` にあり、しきい値が 70 以上で、除外がないことを Stryker を走らせずに検査する |
+| `.github/workflows/mutation.yml` | Modify | `mutate` を増やした分の制限時間 |
 | `scripts/check-repo-rules.mjs`、`check-repo-rules.test.mjs` | Modify | 規則 `approval-config-scope`、`workflow-no-agent-loop` の対象に `harness/run-harness.ts`、`evals/runner.ts`、`evals/graders.ts`、`evals/history.ts` を追加（エージェントを作るのは `harness/initializer.ts`・`worker.ts` と評価課題の実行関数だけ）。この 4 ファイルに限り、`agents/` からの `import type` と `agents/stop-reason` からの import を許す |
 | `scripts/check-docs.mjs`、`check-docs.test.mjs` | Modify | 4-2・4-5 の必須トピック、4-5 のシナリオ構造の検査 |
 | `docs/modules/4-1-context-engineering.md` | Create | 4-1 の解説 |
@@ -788,7 +786,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 |-----------|--------|-------|
 | 1. ワークフローとエージェントの峻別 | ✅ | 各コンポーネントに種別を記した。ハーネスの制御、Compaction、評価の実行器はコード（ワークフロー）、Initializer / Worker / 安全設計の run はエージェント。`harness/run-harness.ts` と `evals/` の集計系を `workflow-no-agent-loop` の対象に足す。構造化出力は `generateValidated`（`Output.object`）。マルチエージェント構成は新設しない |
 | 2. ループは必ず止まり理由を語る | ✅ | エージェントはすべて `createGuardedAgent`。停止理由の語彙は変えない（ハーネスのセッション終了は `activeTools: []` による `completed`）。承認の再開は残り予算で新しい run を作り、上限を累積で守る。ツール数は安全設計の run で 20 以下 |
-| 3. 決定論的で空振りしないゲート | ✅ | 新しいテストは `mock` で完走し、Docker 実機は `*.container.test.ts`、Capability と Judge は `*.local.test.ts`。トレースのテストはメモリ上のエクスポーターを使い、ネットワーク遮断に触れない。回帰評価の非空虚性は評価用 Stryker（ADR-10） |
+| 3. 決定論的で空振りしないゲート | ✅ | 新しいテストは `mock` で完走し、Docker 実機は `*.container.test.ts`、Capability と Judge は `*.local.test.ts`。トレースのテストはメモリ上のエクスポーターを使い、ネットワーク遮断に触れない。回帰評価の非空虚性は、壊した変更と失敗の確認の記録（`tests/regression/README.md`。ADR-10 の代替） |
 | 4. テストを先に書く | ✅ | tasks で各コンポーネントを RED → GREEN の順に分ける。スパイク（research の S-1〜S-6）は本実装の前に使い捨てで行う |
 | 5. 型で境界を固定する | ✅ | HTTP、CLI の引数、環境変数、機能リスト、構造化要約、Judge の出力、MCP の注釈は Zod で検証。公開 API に `any` なし。`ai-core` は UI に依存しない（`ApprovalDialog` は `apps/web`） |
 | 6. 被害範囲を最小にする | ✅ | LLM が書いたコードと検証テストはコンテナ内だけで実行し、`child_process` を使わない。write / destructive の登録は承認ゲート付きの runtime に限り、`createGuardedAgent` が結合を検査する。承認要否はリスク区分と taint だけで決める。承認要求はサーバーが発行・署名・束縛し、1 回だけ消費する。再開のリクエストは厳格スキーマ。新しい規則 `approval-config-scope` で承認設定の迂回を禁じる |
@@ -832,7 +830,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 | 3.5 | C15（`judge.ts`） |
 | 3.6 | C15（`report.ts` の SME 用シート）、C20（`eval:review`） |
 | 3.7 | C15（`runner.ts`）、C18 |
-| 3.8 | C16（`tests/regression/`）、C22（評価用 Stryker） |
+| 3.8 | C16（`tests/regression/` と壊した変更の記録）、C22（`stryker.config.mjs`） |
 | 3.9 | C16（`eval:capability`、`*.local.test.ts`） |
 | 3.10 | C15（`report.ts`、`transcript.ts`）、C16（`manifest-tasks.test.ts`） |
 | 3.11 | C15（`shouldAct`）、C16（過剰トリガーの課題） |
@@ -869,7 +867,7 @@ Req 4.12 の「承認を拒否として扱う」は、**照合に失敗した承
 
 ### 実装時に確定する事項（スパイク）
 
-research の S-1〜S-6 を最初の波で行い、結果で本 plan を改訂する。特に S-1（署名の検証経路）と S-5（評価用 Stryker）は、
+research の S-1〜S-6 を最初の波で行い、結果で本 plan を改訂する。特に S-1（署名の検証経路）と S-5（回帰評価を変異テストに掛けられるか）は、
 結果によって ADR-1 の防御の層の数と ADR-10 の確認方式が変わる。どちらも代替を ADR に書いてあるため、要件の充足は変わらない。
 
 実測の結果（2026-12-16、タスク 1.3。証拠は research「スパイクの実測結果」）:
@@ -880,7 +878,49 @@ research の S-1〜S-6 を最初の波で行い、結果で本 plan を改訂す
 - S-2: 未実測（`GITHUB_TOKEN` がない）。公開文書では issue の作成は `issue_write`（`method: "create"`）。12.3 で実測する。
 - S-3: Compose の Langfuse v4 は Basic `base64(公開鍵:秘密鍵)` だけを受け付けた（Bearer は 401 / 403）。ADR-8 の既定どおり。
 - S-4: `serverExternalPackages` は不要。`web/next.config.ts` は変更しない（File Structure Plan を改訂した）。
-- S-5: パッチ済みの runner は eval-suite の回帰評価で動くが、`@platform/ai-core/*` をソースへ alias する vitest 構成が要る（`eval-suite/vitest.stryker.config.ts` を File Structure Plan に追加した）。
-  既存の `vitest.config.ts` をそのまま使うと、`related: true` では「テストが実行されない」で止まり、`related: false` では killed 0・timeout 70 の空虚なスコア 97% になる。ADR-10 の代替（記録方式）は不要。
+- S-5: パッチ済みの runner は eval-suite の回帰評価で動くが、`@platform/ai-core/*` をソースへ alias する vitest 構成が要る。
+  eval-suite の構成をそのまま使うと、`related: true` では「テストが実行されない」で止まり、`related: false` では killed 0・timeout 70 の空虚なスコア 97% になる。
+  この時点では回帰評価の変異テストを採るとしたが、全対象を測った結果で記録方式に改めた（下の改訂）。
 - S-6: `node:26.15.0-bookworm-slim` には git がないため、ハーネス用イメージで `apt-get` で入れる。読み取り専用のルート・`--network none`・非 root・`--cap-drop ALL`・`HOME=/work/home` で、
   `git init/add/commit/bundle` と `node --test` は動いた。作者（`GIT_AUTHOR_*` / `GIT_COMMITTER_*`）を渡さないと `git commit` が失敗する。
+
+### 回帰評価の非空虚性の確認方式の改訂（2026-12-28、学習者の判断）
+
+Requirement 3.8 の確認は、ADR-10 の代替（壊した変更と失敗の確認の記録）を採る。根拠は `packages/eval-suite/tests/regression/README.md` の表で、
+gate の回帰評価を足すときは、壊して失敗を確かめた行を同じ変更で足す。回帰評価を対象にした変異テストは持たない。
+M4 の制御ロジックの `mutate` としきい値 70 は、ai-core の単体テストに対する `mise run test:mutation` に適用する。
+
+理由:
+
+- 回帰評価は run 全体の約束を確かめるもので、各モジュールの分岐の一部しか通らない。回帰評価だけでは、10 ファイルの変異 2,028 件のうち検出は 855 件（うち timeout 5 件）で 42.2 だった。同じファイルの単体テスト側は 83.6。
+- 手で壊した 21 件の変更は、すべて対応する回帰評価が検出した（2026-12-28 に当て直した）。
+- `context/disclosure.ts` を通る回帰評価はない。このファイルは単体テストだけが守る。
+
+測定（Stryker 10.2.0、並列 3、8 コアの macOS）。表はファイル群ごとに分け、timeout の余裕を 60 秒にして測った。
+既定の 5 秒では、回帰評価側の生き残るはずの変異が負荷で timeout になり、検出に数えられた（`safety/approval-ledger.ts` は 52.0 が 71.8 に見えた）。
+
+| ファイル | 単体テスト（killed / timeout / survived / no coverage） | スコア | 回帰評価（同） | スコア |
+|---|---|---|---|---|
+| `safety/approval-policy.ts` | 28 / 0 / 0 / 0 | 100.0 | 19 / 0 / 4 / 5 | 67.9 |
+| `safety/approval-ledger.ts` | 149 / 1 / 27 / 0 | 84.7 | 92 / 0 / 48 / 37 | 52.0 |
+| `safety/external-content.ts` | 173 / 6 / 21 / 0 | 89.5 | 24 / 5 / 124 / 48 | 14.4 |
+| `mcp/risk.ts` | 45 / 0 / 0 / 0 | 100.0 | 21 / 0 / 20 / 4 | 46.7 |
+| `context/compaction.ts` | 216 / 0 / 66 / 46 | 65.9 | 103 / 0 / 148 / 77 | 31.4 |
+| `context/disclosure.ts` | 83 / 14 / 38 / 5 | 69.3 | 0 / 0 / 140 / 0 | 0.0 |
+| `harness/feature-list.ts` | 148 / 1 / 19 / 1 | 88.2 | 84 / 0 / 50 / 35 | 49.7 |
+| `harness/tools.ts` | 454 / 0 / 57 / 1 | 88.7 | 263 / 0 / 118 / 131 | 51.4 |
+| `evals/graders.ts` | 119 / 0 / 9 / 1 | 92.2 | 84 / 0 / 34 / 11 | 65.1 |
+| `evals/history.ts` | 256 / 0 / 42 / 0 | 85.9 | 160 / 0 / 98 / 41 | 53.5 |
+| 10 ファイルの計 | 1671 / 22 / 279 / 54 | 83.6 | 850 / 5 / 784 / 389 | 42.2 |
+
+設定のまま（timeout の余裕は指定しない）`mise run test:mutation` を通しで走らせると、`mutate` の全 35 ファイル・5,325 件で 84.54（42 分）だった。
+このうち `safety/external-content.ts` の 13 件は、計測を入れたコードが単体テストの時間の上限 3,000 ms を超えたことだけで検出になった。
+これを除くと 84.28（分けた測定の 84.29 と一致）で、しきい値の判定は timeout の余裕の指定に依存しない。
+
+残る弱点:
+
+- しきい値は run 全体にかかる。単独では `context/compaction.ts`（65.9）と `context/disclosure.ts`（69.3）が 70 に届かない。
+- `safety/external-content.test.ts` の「敵対的な入力を 3,000 ms 以内に処理する」検査は、計測を入れたコードで約 30 倍遅くなり、Stryker の最初の全件実行を落とすことがある（この機械では、最初の全件実行だけの 4 回のうち 1 回と、並列 3 の通し実行 2 回のうち 1 回）。
+
+CI の制限時間: 変異は 3,342 件から 5,325 件、手元の実行時間（ファイル群ごとの合計）は 1,687 秒から 2,682 秒で、どちらも 1.59 倍になった。
+CI のこれまでの最長の約 45 分に掛けた約 72 分に余裕を足し、`mutation.yml` のジョブの上限を 60 分から 100 分にする。
