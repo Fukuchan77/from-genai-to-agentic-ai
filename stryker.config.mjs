@@ -3,6 +3,8 @@ export default {
 	plugins: ["@stryker-mutator/vitest-runner"],
 	coverageAnalysis: "perTest",
 	checkers: [],
+	// The defaults, plus the JSON report that the floor for single files is checked on.
+	reporters: ["clear-text", "progress", "html", "json"],
 	// Stryker rewrites `tsconfigFile` with the TypeScript JS API (`ts.parseConfigFileTextToJson`),
 	// which TypeScript 7 (the native compiler) no longer ships. Point it at a file that does not
 	// exist so the rewrite is skipped. Nothing needs rewriting: the root tsconfig only extends

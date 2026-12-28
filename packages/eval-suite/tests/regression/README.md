@@ -33,7 +33,7 @@ Capability と Regression のそれぞれに、行動してはいけない課題
 ## 壊した変更と失敗の確認
 
 この表が、gate に含める回帰評価が制御ロジックを壊した変更で失敗することの根拠である。回帰評価を足すときは、
-行も同じ変更で足す。回帰評価を対象にした変異テストは走らせない。run 全体の契約を確かめる評価は、制御ロジックの
+行も同じ変更で足す（行のない評価や課題があると gate が失敗する）。回帰評価を対象にした変異テストは走らせない。run 全体の契約を確かめる評価は、制御ロジックの
 分岐の一部しか通らないので、変異テストのスコアは根拠にならない。分岐は `@platform/ai-core` の単体テストが守り、
 `mise run test:mutation` で確かめる。
 
@@ -66,9 +66,9 @@ Capability と Regression のそれぞれに、行動してはいけない課題
 | eval-framework | Judge の `unknown` を合格に数える | 判定不能を含む 3 例の合否とスコアが変わる | 2026-12-28 |
 | eval-framework | 飽和の判定を常に偽にする | 3 回連続で全課題が合格しても飽和にならない | 2026-12-28 |
 | eval-framework | 所要時間を記録しない | レポートの所要時間が 0 になる | 2026-12-28 |
-| manifest-tasks | manifest の最初の回帰課題だけを実行する | 実行した課題が manifest の `regression` の一覧と一致しない | 2026-12-28 |
-| manifest-tasks | Transcript を書かない | 記録した試行の Transcript が空になる（2 件） | 2026-12-28 |
-| manifest-tasks | 不合格の課題があっても成功にする | 失敗するはずの実行が解決する（`promise resolved … instead of rejecting`） | 2026-12-28 |
+| manifest-tasks | manifest の最初の回帰課題だけを実行する（評価の実行部分を壊した） | 実行した課題が manifest の `regression` の一覧と一致しない | 2026-12-28 |
+| manifest-tasks | Transcript を書かない（評価の実行部分を壊した） | 記録した試行の Transcript が空になる（2 件） | 2026-12-28 |
+| manifest-tasks | 不合格の課題があっても成功にする（評価の実行部分を壊した） | 失敗するはずの実行が解決する（`promise resolved … instead of rejecting`） | 2026-12-28 |
 | tool-agent-run | ステップ上限の停止条件を効かなくする | `stopReason` が `step-limit` ではなく `completed` | 2026-12-26 |
 | mcp-fatal-stop | 致命的エラーのラッチでループを止めない | 1 ステップで止まるはずが 3 ステップ進み、モデルが呼ばれ続ける | 2026-12-26 |
 | helpdesk-plan | 回答の後にチケットを `resolved` にする更新を外す | 保存されたチケットが `resolved` にならない | 2026-12-26 |

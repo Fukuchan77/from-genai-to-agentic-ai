@@ -252,7 +252,7 @@ describe("wrapExternalContent: hostile input stays linear", () => {
 			const small = measure(100_000);
 			const large = measure(400_000);
 			expect(large, `${small.toFixed(0)} ms then ${large.toFixed(0)} ms`).toBeLessThan(
-				Math.max(small * 9, 600),
+				Math.max(small * 9, 300),
 			);
 		},
 		120_000,

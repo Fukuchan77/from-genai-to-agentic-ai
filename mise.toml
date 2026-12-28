@@ -144,7 +144,18 @@ node scripts/gate/assert-playwright-nonempty.mjs --projects "$projects" < apps/w
 
 [tasks."test:mutation"]
 description = "Run mutation tests"
-run = "pnpm exec stryker run"
+# The old report goes first, so that the floor is checked on this run. mise appends the arguments of
+# the task to the last line, which is why the steps are in a function. For a part of the files, call
+# `pnpm exec stryker run --mutate <file>`: the floor check needs all of them.
+run = '''
+set -eu
+mutation() {
+  report=reports/mutation/mutation.json
+  rm -f "$report"
+  pnpm exec stryker run "$@"
+  node scripts/check-mutation-floor.mjs "$report"
+}
+mutation'''
 
 [tasks."test:coverage"]
 description = "Generate workspace coverage reports"

@@ -1,4 +1,4 @@
-# Mutation tests (Stryker), moved out of ci.yml: the run takes 33-45 minutes and was part of `CI status` on
+# Mutation tests (Stryker), moved out of ci.yml: the run took 33-45 minutes then and was part of `CI status` on
 # every pull request, which made every merge wait for it and once failed a Dependabot PR on the timeout.
 # It still runs weekly and on demand: `workflow_dispatch`, or add the `run-mutation` label to a pull request
 # (re-add the label to re-run after new commits).
