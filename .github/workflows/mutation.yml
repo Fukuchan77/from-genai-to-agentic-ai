@@ -46,4 +46,6 @@ jobs:
       - name: Install dependencies
         run: mise run setup
       - name: Run mutation tests
+        # A memory limit for runaway mutants; the script says why.
+        shell: bash scripts/run-in-memory-limit.sh {0}
         run: mise run test:mutation
