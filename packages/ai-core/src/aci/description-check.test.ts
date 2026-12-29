@@ -289,4 +289,30 @@ describe("checkJsonSchemaDescription", () => {
 	it("treats a schema without properties as having no fields", () => {
 		expect(checkJsonSchemaDescription(GOOD, {})).toEqual([]);
 	});
+
+	it("follows own $ref targets and ignores inherited prototype keys", () => {
+		const proto = {
+			leaked: { type: "object", properties: { hidden: { type: "string" } } },
+		};
+		const schema = Object.assign(Object.create(proto) as Record<string, unknown>, {
+			type: "object",
+			definitions: {
+				ownObj: { type: "object", properties: { inner: { type: "string" } } },
+				"a/b": { type: "object", properties: { slashedInner: { type: "string" } } },
+			},
+			properties: {
+				ok: { description: "own ref", $ref: "#/definitions/ownObj" },
+				slashed: { description: "escaped ref", $ref: "#/definitions/a~1b" },
+				inherited: { description: "inherited ref", $ref: "#/leaked" },
+				protoRef: { description: "proto ref", $ref: "#/__proto__/leaked" },
+				ctorRef: { description: "ctor ref", $ref: "#/constructor" },
+				toStringRef: { description: "toString ref", $ref: "#/toString" },
+			},
+		});
+
+		expect(codes(checkJsonSchemaDescription(GOOD, schema))).toEqual([
+			"missing-field-description:ok.inner",
+			"missing-field-description:slashed.slashedInner",
+		]);
+	});
 });
