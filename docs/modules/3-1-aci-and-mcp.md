@@ -90,14 +90,14 @@ AI SDK は、入力の検証に失敗すると `tool-error` を返して続行�
 
 複数の低レベルの操作を要する業務操作は、1つの高水準ツールにまとめられます。ファイルのツールでは、`findAndReadFiles`（検索して、一致したファイルを読む）が、`searchFiles` と `readFile` を組み合わせた操作の代わりになります。読むファイルの数には上限（`maxFiles`）があり、読まなかった件数も伝えます。
 
-比較は `compareApproaches`（`aci/high-level-compare.ts`）が計算し、`/api/mcp/compare` と `/mcp` の画面で見られます。`mock` では手順数が固定値です。実モデルでの観察は、research.md の「W8 の実測」の 38.1 にあります。
+比較は `compareApproaches`（`aci/high-level-compare.ts`）が計算し、`/api/mcp/compare` と `/mcp` の画面で見られます。`mock` では手順数が固定値です。
 
 | 方式 | ステップ（最小-中央-最大） | トークン（最小-中央-最大） | 呼ばれたツール |
 |---|---|---|---|
 | `findAndReadFiles`（高水準） | 2-2-2 | 1,839-1,894-1,900 | `findAndReadFiles` |
 | `searchFiles` + `readFile`（低レベル） | 4-4-4 | 5,444-5,641-5,696 | `searchFiles > readFile > readFile` |
 
-3回ずつの実行で、高水準のほうが中央値でステップが2、トークンが3,747少なく（トークン比 0.34）、全6回が `completed` でした。**これは小さなローカルモデル（モデル名は research.md の「W8 の実測」に記録）での少数回の観察であり、手法の優劣の根拠ではありません。** 分散は見ておらず、タスクは「README を含むファイルを探して読む」の1つだけです。自分のモデルとタスクで測り直してください（ハンズオンの手順 3）。
+3回ずつの実行で、高水準のほうが中央値でステップが2、トークンが3,747少なく（トークン比 0.34）、全6回が `completed` でした。**これは小さなローカルモデルでの少数回の観察であり、手法の優劣の根拠ではありません。** 分散は見ておらず、タスクは「README を含むファイルを探して読む」の1つだけです。自分のモデルとタスクで測り直してください（ハンズオンの手順 3）。
 
 ### 自作の MCP サーバー
 
@@ -105,7 +105,7 @@ MCP（Model Context Protocol）は、ツールを標準的な形でモデルへ�
 
 - サーバーは `packages/ai-core/src/files/server.ts` の `createFilesServer` です。`listFiles`、`readFile`、`searchFiles`、`findAndReadFiles`、`writeFile`、`deleteFile` の6ツールを `registerTool` で公開します。
 - `stdio.ts` が起動ファイルで、`filesServerConfig` が、現在の Node の型除去でこれを子プロセスとして起動します（`tsx` 不要）。許可ルートは環境変数 `MCP_FS_ROOT` で渡し、存在しないディレクトリを作らずに終了します（打ち間違いを新しい場所に変えないため）。
-- パスは絶対パスだけを受け付けます。シンボリックリンクを解決した実パスが、許可ルートと同一かその配下でなければ拒否します。判定は**パス区切り単位**で、`/work/root-evil` のようにルートと接頭辞だけが同じ別ディレクトリも拒否します（、`files/path.ts`）。存在しないパスでも、ルートの外へ出るなら「ルート外」と答え、外側の存在を漏らしません。
+- パスは絶対パスだけを受け付けます。シンボリックリンクを解決した実パスが、許可ルートと同一かその配下でなければ拒否します。判定は**パス区切り単位**で、`/work/root-evil` のようにルートと接頭辞だけが同じ別ディレクトリも拒否します（`files/path.ts`）。存在しないパスでも、ルートの外へ出るなら「ルート外」と答え、外側の存在を漏らしません。
 - 失敗は例外ではなく `isError: true` の結果で返し、`_meta["agentic-ai/error"]` に `{ kind, code }` を載せます。クライアントは、自分たちが書いたこのサーバーの `_meta` だけを信じます。
 
 クライアント側は AI SDK v7 の MCP クライアント（`@ai-sdk/mcp`）です。`connectMcpServers`（`mcp/connect.ts`）が、サーバーごとの接続、ツール一覧の取得、登録を担います。接続の失敗や切断は、サーバー名と原因（エラー名だけ）を添えて「利用不可」とし、他のサーバーは動かし続けます。1つのエージェントに登録できるツールは、MCP のものを含めて20個までで、超える構成は起動時に拒否します。
@@ -122,7 +122,7 @@ GitHub の公式ホスト型 MCP サーバー（`githubServerConfig`）は、`GI
 
 ### 注釈とリスク区分
 
-すべてのツールに、リスク区分（`read-only` / `write` / `destructive`）を付けます。自作のツールは `defineAciTool` の必須の引数で宣言します。MCP のツールは、サーバーが付ける注釈から決めます（`riskFromAnnotations`、`mcp/risk.ts`、）。
+すべてのツールに、リスク区分（`read-only` / `write` / `destructive`）を付けます。自作のツールは `defineAciTool` の必須の引数で宣言します。MCP のツールは、サーバーが付ける注釈から決めます（`riskFromAnnotations`、`mcp/risk.ts`）。
 
 | 注釈の状態 | リスク区分 |
 |---|---|
@@ -135,7 +135,7 @@ GitHub の公式ホスト型 MCP サーバー（`githubServerConfig`）は、`GI
 
 ### 致命的エラーのラッチ
 
-AI SDK のツールループは、ツールの例外を `tool-error` に変えて**続行**します。認証失敗や許可されない操作のように、再試行しても直らないエラーで run を止めるには、例外では足りません（、）。
+AI SDK のツールループは、ツールの例外を `tool-error` に変えて**続行**します。認証失敗や許可されない操作のように、再試行しても直らないエラーで run を止めるには、例外では足りません。
 
 - `FatalToolError`（`aci/fatal.ts`）は、閉じた語彙の `code`（`auth-failed`、`config-missing`、`not-allowed`、`attempt-limit`、`sandbox-unavailable`）と、学習者向けの文言を持ちます。
 - `FatalLatch` は、1回の run が持つ「最初の致命的エラーを覚える」入れ物です。2件目以降は無視し、run ごとに1つ作ります。
@@ -156,7 +156,7 @@ MCP のツールの失敗は、`adaptMcpTool` が同じ形に変えます。自�
 2. **リスク区分**: 許可リストに入った `read-only` でないツールは、リスク区分付きで登録されますが、`toolsFor` は既定では `read-only` のツールしか返しません。承認ゲートの無い `buildToolSet` も、`read-only` 以外は受け付けません。注釈の無い外部ツールも `destructive` として扱うので、既定ではエージェントに渡りません。
 3. **状態の説明**: 登録しなかったツール（許可リストに無いもの、同名のもの、説明文が規約に合わないもの）は、`registered: false` と理由を、`/api/mcp/servers` と `/mcp` の画面に出す。`/mcp` の画面は、登録済みでも `read-only` でないツールを選ばせない。
 
-`writeFile` と `deleteFile` の実装とテスト（`files/tools.test.ts`）は残してあり、004 で承認ゲートと一緒に有効にする想定です。
+`writeFile` と `deleteFile` の実装とテスト（`files/tools.test.ts`）があります。承認ゲートを通して使う経路は、[4-4](4-4-safety-and-observability.md) の安全設計のエージェントで扱います。
 
 ## ハンズオン手順
 
@@ -263,7 +263,7 @@ mise run dev          # /mcp の比較画面で、同じタスクを2つの方�
 
 - MCP: [`mcp.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/mcp.md)
 
-本リポジトリの MCP 連携は、1つのプロセスの中で、読み取り専用のツールだけを、許可リストで絞って登録します。サーバーの認可、複数ユーザーの資格情報の分離、書き込み系のツールを使うときの承認と監査は、扱いません（005）。
+本リポジトリの MCP 連携は、1つのプロセスの中で、読み取り専用のツールだけを、許可リストで絞って登録します。サーバーの認可、複数ユーザーの資格情報の分離、書き込み系のツールを使うときの承認と監査は、扱いません。
 
 ## 確認できていないこと
 
@@ -292,7 +292,7 @@ mise run dev          # /mcp の比較画面で、同じタスクを2つの方�
 
 [changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) に記録された変更のうち、このモジュールに関わるものと、実装時に確定したことです。採用したモデルはモデル ID ではなくカタログへの参照で示します（`local` なら `catalog: local.ollama.chat`）。
 
-- **M1 の6ツールの説明文を書き直しました。** ACI 説明文の形式（用途、使うとき、使わないとき、例）に改め、入力項目の `.describe()` を足しました。**この書き直しは、ツールを含むリクエストのカセットのキーを変えます**（W1 のレビュー F-14）。「カセットのキーが変わらない」のは入力スキーマについてだけです。M1・M2 で記録した、ツール定義を含む `local` のカセットがあれば、**再記録が必要**です。現在 `fixtures/cassettes/llm/` は空で、既存のシナリオはキーではなく述語で照合するため、gate には影響しません。
+- **M1 の6ツールの説明文を書き直しました。** ACI 説明文の形式（用途、使うとき、使わないとき、例）に改め、入力項目の `.describe()` を足しました。**この書き直しは、ツールを含むリクエストのカセットのキーを変えます**。「カセットのキーが変わらない」のは入力スキーマについてだけです。M1・M2 で記録した、ツール定義を含む `local` のカセットがあれば、**再記録が必要**です。現在 `fixtures/cassettes/llm/` は空で、既存のシナリオはキーではなく述語で照合するため、gate には影響しません。
 - **MCP は本編に昇格しました。** 元教材ではコラムでした。ファイルのサーバーは公式 SDK で自作し、GitHub はトークンがあるときだけ接続します。Claude Desktop や既製の複数サーバーとの接続は扱いません。
 - **入力の検証失敗の文言を差し替えました。** `inputSchema` を `jsonSchema(() => zodSchema(schema).jsonSchema, { validate })` で包みます。生の `z.toJSONSchema` は `io: "input"` などの補正が無く、モデルに送る JSON Schema とカセットのキーが変わるため、AI SDK 自身の変換を使います。
 - **致命的エラーは `stopWhen` で止めます（S-1）。** 内部の abort は採りません。`stream` と UI ストリームが `abort` で終わり、`finish` が来なくなるためです。

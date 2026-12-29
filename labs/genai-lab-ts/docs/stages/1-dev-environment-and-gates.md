@@ -16,7 +16,7 @@ lint・型・テストをまとめて検査できるようにする。設計の�
 | --- | --- |
 | [mise.toml](../../mise.toml) | `[tools]` の版の固定と、`[tasks]` の検査の定義。`verify` が 6 つの検査を順に呼ぶ |
 | [lefthook.yml](../../lefthook.yml) | Git フック。各ジョブは `mise.toml` のタスクと同じ検査を呼ぶ |
-| [.github/workflows/ci.yml](../../.github/workflows/ci.yml) | CI。手元と同じ `mise run verify` と `mise run security` を実行する |
+| [.github/workflows/lab-ci.yml](../../../../.github/workflows/lab-ci.yml) | CI。手元と同じ `mise run verify` と `mise run security` を実行する |
 | [vitest.config.ts](../../vitest.config.ts) | 単体テストの設定。未モックの通信と、実行 0 件を失敗にする仕掛けを読み込む |
 | [src/lib/ai/model-allowlist.ts](../../src/lib/ai/model-allowlist.ts) | モデル ID を書いてよい唯一のファイル |
 

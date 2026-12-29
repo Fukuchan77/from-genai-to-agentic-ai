@@ -20,7 +20,7 @@
 
 構成は `apps/web`（Next.js）、`packages/ai-core`（`@platform/ai-core`、UI 非依存のエージェント基盤）、`packages/eval-suite`（`@platform/eval-suite`、評価）の3つのワークスペースです。依存の向きは一方向で、`apps/web` と `eval-suite` が `ai-core` に依存し、逆はありません。`ai-core` が `react` / `react-dom` / `next` / `@ai-sdk/react` を依存に持つと、`check:repo-rules` の `ai-core-no-ui-deps` 規則がゲートで失敗させます。利用側は `package.json#exports` のサブパス（例: `@platform/ai-core/models`）だけを import します。
 
-入口は Turborepo ではなく mise のタスクです。Turborepo は `typecheck` / `test` を依存順に実行する層に徹します（research）。ツールの版は `mise.toml` に完全一致で固定されています（Node.js、pnpm、gitleaks）。
+入口は Turborepo ではなく mise のタスクです。Turborepo は `typecheck` / `test` を依存順に実行する層に徹します。ツールの版は `mise.toml` に完全一致で固定されています（Node.js、pnpm、gitleaks）。
 
 `mise run gate` は次の段を順に実行し、どれかが失敗すると非ゼロで終了します。
 
@@ -123,7 +123,7 @@ API キーは3つの層でサーバー側に閉じます。
 - **確認手段**: `mise run outdated` が、新しい TypeScript の正式版（`scripts/check-updates.mjs`）と、`watsonx-ai-provider` の `ai@^7` 対応を報告します。
 - **後退の条件**: TypeScript 7 に起因する非互換があり、代替もない場合に限り、影響するツールまたはワークスペースだけを TypeScript 6.x 安定版へ後退させ、範囲・理由・解除条件を記録します。
 
-**後退の記録（M1 時点）**: TypeScript 6.x へ後退したワークスペースとツールは**ありません**（research）。代わりに、TypeScript 7 と Vitest 5 の組み合わせで起きた Stryker の非互換には、後退ではなく**局所的な回避**を取りました。内容と解除条件は次のとおりです。Vitest 5 向けの `pnpm patch` は、`@stryker-mutator/vitest-runner` 10.2.0 が対応したため外しました。
+**後退の記録（M1 時点）**: TypeScript 6.x へ後退したワークスペースとツールは**ありません**。代わりに、TypeScript 7 と Vitest 5 の組み合わせで起きた Stryker の非互換には、後退ではなく**局所的な回避**を取りました。内容と解除条件は次のとおりです。Vitest 5 向けの `pnpm patch` は、`@stryker-mutator/vitest-runner` 10.2.0 が対応したため外しました。
 
 | 回避 | 理由 | 解除条件 |
 |---|---|---|
@@ -134,7 +134,7 @@ API キーは3つの層でサーバー側に閉じます。
 
 ### watsonx.ai をスキップした理由
 
-IBM watsonx.ai は、AI SDK v7 に対応したプロバイダ実装が存在する場合に限って提供する方針でした。2026-09-27 にレジストリで実測した結果は次のとおりです（research I-7）。
+IBM watsonx.ai は、AI SDK v7 に対応したプロバイダ実装が存在する場合に限って提供する方針でした。2026-09-27 にレジストリで実測した結果は次のとおりです。
 
 - `watsonx-ai-provider` 2.0.0 は、`peerDependencies` が `ai: ^6.0.0` と `@ai-sdk/provider: ^3.0.8` で、AI SDK v7 に**非対応**。
 - IBM 公式を名乗る `@ibm-cloud/watsonx-ai-provider` は存在しない（レジストリが 404）。
@@ -152,7 +152,7 @@ IBM watsonx.ai は、AI SDK v7 に対応したプロバイダ実装が存在す�
 
 停止は `mise run services:down` です。
 
-**Langfuse の必要リソース**は、公式の推奨で **4 コア / 16 GiB メモリ / ストレージ 100 GiB** です（research I-9）。構成サービスは、`langfuse-web`（UI。既定のポートは 3000）、`langfuse-worker`、`clickhouse`（トレースの分析用ストア）、`redis`（キューとキャッシュ）、`minio`（S3 互換のオブジェクトストア）、`postgres`（メタデータ）の6つです。学習者1人のノート PC には重い構成なので、次の工夫をしています（ADR-12）。
+**Langfuse の必要リソース**は、公式の推奨で **4 コア / 16 GiB メモリ / ストレージ 100 GiB** です。構成サービスは、`langfuse-web`（UI。既定のポートは 3000）、`langfuse-worker`、`clickhouse`（トレースの分析用ストア）、`redis`（キューとキャッシュ）、`minio`（S3 互換のオブジェクトストア）、`postgres`（メタデータ）の6つです。学習者1人のノート PC には重い構成なので、次の工夫をしています（ADR-12）。
 
 - プロファイルを分け、`services:up:db` では pgvector の1コンテナだけを起動する。M2 の RAG はこれで足ります。
 - Langfuse 用のデータベースを別のサーバーではなく、`postgres` コンテナ内の別データベース（`infra/postgres/init/01-extensions.sql` が作成）に同居させ、メモリを抑える。
@@ -231,7 +231,7 @@ mise run check:client-bundle
 
 自動テストで確かめられる項目には、テストへの参照を付けています。
 
-- [ ] クリーンな clone から、キーなしで `mise run gate` を成功させられる（手順 1。.3〜1.5、1.11）
+- [ ] クリーンな clone から、キーなしで `mise run gate` を成功させられる（手順 1）
 - [ ] ゲートの `test` 段が、全件スキップを合格にせず、実行件数 0 を失敗にする理由を説明できる <!-- test: tooling/vitest/gate-reporter.test.ts#fails a gate execution unit whose tests were all skipped -->
 - [ ] lint 段が、走査したファイル数 0 を失敗にする理由を説明できる <!-- test: scripts/gate/count.test.mjs#fails when Biome scanned zero files -->
 - [ ] テストの実行中は、`AI_RUN_MODE` の設定に関わらず実行モードが `mock` になる <!-- test: packages/ai-core/src/config/run-mode.test.ts#defaults to mock inside the test runner and honors only the test override -->
@@ -293,7 +293,7 @@ mise run check:client-bundle
 - **設定ファイル（§4）**: Biome は、タブ・ダブルクォート・行幅 100・セミコロンあり（ドラフトの 2 スペース・シングルクォートは採用しない）。`noUnusedVariables` と `noUnusedImports` は `error`。`next.config.ts` は `reactCompiler: true` と `typedRoutes: true`（ドラフトの `turbo: {}` と `experimental.reactCompiler` は使わない）。学習者と CI の入口は `turbo.json` ではなく mise のタスクです。
 - **リポジトリ構成（§5）**: パッケージ名は `@agentic/ai-core` ではなく `@platform/ai-core`、`@platform/eval-suite`、`web`（非公開）。3_genai-agent の `packages/agents/*` の構成は採らず、`packages/ai-core` に領域を足します。
 - **外部サービス（§6）**: ベクトルストアは、ローカルの Postgres + pgvector（Docker Compose）に統一しました。トレースは OTLP でエクスポートし、既定の収集先を Langfuse とします（Braintrust 連携は対象外）。
-- **実測で確定した事項**: pnpm 12 と Turborepo の組み合わせで `turbo run` が動くこと。TypeScript 7.1 でも `tsc -p <tsconfig> --listFilesOnly` が使え、走査件数の検査（`count-tsc`）に利用できること。Stryker と Vitest 5 / TypeScript 7 の非互換と回避（前掲）。Langfuse の構成は research の調査時点から版が上がっていること（前掲）。
+- **実測で確定した事項**: pnpm 12 と Turborepo の組み合わせで `turbo run` が動くこと。TypeScript 7.1 でも `tsc -p <tsconfig> --listFilesOnly` が使え、走査件数の検査（`count-tsc`）に利用できること。Stryker と Vitest 5 / TypeScript 7 の非互換と回避（前掲）。Langfuse の構成は調査時点から版が上がっていること（前掲）。
 
 ## Python / Streamlit 経験者向けコラム
 
@@ -315,5 +315,5 @@ Streamlit で作ったアプリを移植するとき、手が止まりやすい�
 ## 完成時点のタグ
 
 - **タグ**: `module/1-1`（注釈付きタグ）。付与はタスク 14.6 で、ModelGateway の完成（14.1〜14.5）までを統合したコミットに対して行います。指すコミットは `f671813` で、タスク 29.4 で人間の承認後にリモートへ push しました（2026-10-12）。`git fetch --tags` で取得し、`git diff module/1-1` で自分の作業と比べられます。
-- **含まれるもの**: モジュール 1-1 のリファレンス実装（、2）。モノレポ基盤（pnpm workspaces、Turborepo、mise タスク、Biome、TypeScript の設定）、品質ゲートとゲート補助スクリプト、ネットワーク遮断とゲートレポーター、`compose.yaml`、`@platform/ai-core` の `config`・`models`（モデルカタログとゲートウェイ）・`mock`・`ports`・`testing`、`@platform/eval-suite` と `apps/web` の土台。
+- **含まれるもの**: モジュール 1-1 のリファレンス実装。モノレポ基盤（pnpm workspaces、Turborepo、mise タスク、Biome、TypeScript の設定）、品質ゲートとゲート補助スクリプト、ネットワーク遮断とゲートレポーター、`compose.yaml`、`@platform/ai-core` の `config`・`models`（モデルカタログとゲートウェイ）・`mock`・`ports`・`testing`、`@platform/eval-suite` と `apps/web` の土台。
 - **含まれないもの**: E2E テスト（`apps/web/e2e`、Playwright）と、本書を含む解説（`docs/`）は含まれません。後続のモジュールの実装（1-2 のストリーミングチャットと `ToolLoopAgent`、1-3 の要約パイプライン、Route Handler と各ページ）も含まれません。タグより後に入った基盤の変更として、`check:repo-rules` への `tool-risk-declared` 規則の結線（W3。規則のコードはタグにある）、`gate` の `docs:check` の段（タスク 29.1）、`check:client-bundle` と `e2e:fixtures` のタスク（W5）、`local` の既定モデルの変更（2026-10-12）、ルートの `.env.local` を読み込んで起動する `mise run dev`（W5 のレビュー対応）も含まれません。タグの時点では、ルートの `.env.local` は Web アプリに届かないため、変数はシェルで渡すか `apps/web/.env.local` に置きます。

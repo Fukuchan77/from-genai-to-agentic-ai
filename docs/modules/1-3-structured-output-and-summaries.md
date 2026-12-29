@@ -66,7 +66,7 @@ Python の `with_structured_output(PydanticModel)` と同じ発想ですが、Ty
 | `final` | スキーマ検証を通過した要約 | 「生成中」を解除し、確定値として扱う |
 | `meta` | 処理方式、トークン数、キャッシュ読み出し量、試行回数 | 処理情報パネルに表示する |
 
- は「スキーマに適合したオブジェクトのみを UI とライブラリ利用者へ返す」ことを求めます。ライブラリ利用者向けの `summarize()` は `streamSummary` を最後まで消費し、`final` だけを返します。UI が暫定表示を出すのは.5（逐次描画）のためで、暫定表示を確定した要約として保存・利用してはいけません。生成を途中で止めたときは、カードに「暫定」と表示します。
+このモジュールの要件は「スキーマに適合したオブジェクトのみを UI とライブラリ利用者へ返す」ことを求めます。ライブラリ利用者向けの `summarize()` は `streamSummary` を最後まで消費し、`final` だけを返します。UI が暫定表示を出すのは逐次描画のためで、暫定表示を確定した要約として保存・利用してはいけません。生成を途中で止めたときは、カードに「暫定」と表示します。
 
 ### 検証失敗の再生成（最大2回）と、再生成してはいけない失敗
 
@@ -84,7 +84,7 @@ Python の `with_structured_output(PydanticModel)` と同じ発想ですが、Ty
 - **YouTube**: `TranscriptSource` ポートの背後（`youtubei.js`）から、タイムスタンプ付きのセグメントを取得します。要約に渡すときは `[90s] 本文` のように、各行の先頭へ開始秒を付けます。モデルはその秒数を `chapters` の `startSeconds` に使います。
 - **字幕テキスト**: 貼り付けられたテキストをそのまま使います。時刻はないので `chapters` は求めません。
 
-取得に失敗したときは、**LLM を呼ぶ前に** 理由つきで失敗させます（、4.11）。記事は `SourceFetchError`（`http-status`、`empty-body`、`network`、`disallowed-url`、`timeout`、`too-large`）、字幕は `TranscriptUnavailableError`（`no-captions`、`private`、`fetch-failed`）です。Route Handler は、ストリームを開始する前に取得を済ませるので、これらは 422 の通常の JSON 応答になります。ストリームの途中で失敗を伝える設計より、画面側の分岐が単純です。
+取得に失敗したときは、**LLM を呼ぶ前に** 理由つきで失敗させます。記事は `SourceFetchError`（`http-status`、`empty-body`、`network`、`disallowed-url`、`timeout`、`too-large`）、字幕は `TranscriptUnavailableError`（`no-captions`、`private`、`fetch-failed`）です。Route Handler は、ストリームを開始する前に取得を済ませるので、これらは 422 の通常の JSON 応答になります。ストリームの途中で失敗を伝える設計より、画面側の分岐が単純です。
 
 本文は `<source>` と `</source>` で囲み、本文とタイトルの中の `source` タグは `&lt;…&gt;` に置き換えます。取得した本文は信頼できない入力であり、「本文の中の指示」で区切りを閉じてプロンプトを書き換えられないようにするためです。
 
@@ -137,7 +137,7 @@ Python の `with_structured_output(PydanticModel)` と同じ発想ですが、Ty
    }
    ```
 
-2. **トークン数の推定誤差**。Ollama にはトークン数の API がなく、プロバイダごとのトークナイザも異なります。そこで全プロバイダで `gpt-tokenizer`（o200k 系）の数え方を使い、**安全係数 1.2** を掛けます（research の ADR-9）。80% の余白と 1.2 倍の係数は別の役割です。80% は推定が外れたときの逃げ場、1.2 倍はトークナイザの違いを見込んだ見積もりの補正です。固定部分（システムプロンプト、区切り、指示文）のトークン数は、空の本文で実際のプロンプトを組み立てて数えるので、指示文を変えても判断に自動で反映されます。
+2. **トークン数の推定誤差**。Ollama にはトークン数の API がなく、プロバイダごとのトークナイザも異なります。そこで全プロバイダで `gpt-tokenizer`（o200k 系）の数え方を使い、**安全係数 1.2** を掛けます。80% の余白と 1.2 倍の係数は別の役割です。80% は推定が外れたときの逃げ場、1.2 倍はトークナイザの違いを見込んだ見積もりの補正です。固定部分（システムプロンプト、区切り、指示文）のトークン数は、空の本文で実際のプロンプトを組み立てて数えるので、指示文を変えても判断に自動で反映されます。
 
 3. **出力の量**。要約は出力が小さい（`maxOutputTokens` は `min(4096, モデルの上限)`）ので、入力側だけが制約になります。翻訳や書き起こしの整形のように **出力が入力に比例する課題** では、出力の上限が先に尽きるため、コンテキストに収まっても分割が要ります。同じ「長文処理」でも、課題の形で境界が変わります。
 
@@ -161,7 +161,7 @@ LangChain の Map-Reduce との違いをまとめます。
 | Map の実行 | 並列にできる | 順番に実行する（単純さとレート制限を優先） |
 | 統合が収まらないとき | 再帰的に畳む | グループ化して再帰的に統合。畳めなければ拒否 |
 
-汎用の Map-Reduce ワークフロー（並列化、任意の Map / Reduce 関数）は、M2 の 002 で扱います。ここで実装したのは要約専用の最小限です。
+汎用の Map-Reduce ワークフロー（並列化、任意の Map / Reduce 関数）は、M2 で扱います。ここで実装したのは要約専用の最小限です。
 
 ### プロンプトキャッシュの原理とコスト
 
@@ -379,7 +379,7 @@ for (const j of [1, 2, 3]) console.log(`0 vs ${j}:`, dot(e[0], e[j]).toFixed(4))
 |---|---|---|
 | 第6章 Web 要約: `WebBaseLoader`、`load_summarize_chain` | `fetch` + `@mozilla/readability` + `jsdom` で本文を取り、`streamText` + `Output.object` でスキーマ駆動の要約を作る。カードで逐次描画 | LangChain の多数のドキュメントローダー（PDF、Notion など）。ローダーの抽象は持たず、記事と字幕の2種類に絞った。LangGraph の reducer・checkpointer・`interrupt`、LangGraph Studio は、このモジュールでは使わない |
 | 第7章 YouTube 要約: `YoutubeLoader` | `TranscriptSource` ポート（`youtubei.js`）でタイムスタンプ付きの字幕を取り、`chapters` を生成する | 字幕のない動画の音声文字起こし（字幕がなければ 422 で終了する）。非公式 API に依存するため、ポートの背後に置き差し替え可能にした |
-| 第8章 長時間動画の要約: `MapReduceDocumentsChain` | `planSummary` が全文投入（`whole`）と段階要約（`staged`）を選ぶ。判断と推定トークン数を結果に残す。プロンプトキャッシュで再送のコストを下げる | 常に分割する汎用の Map-Reduce、Map 段の並列実行（順番に実行する）。汎用のワークフローは M2（002）に回した |
+| 第8章 長時間動画の要約: `MapReduceDocumentsChain` | `planSummary` が全文投入（`whole`）と段階要約（`staged`）を選ぶ。判断と推定トークン数を結果に残す。プロンプトキャッシュで再送のコストを下げる | 常に分割する汎用の Map-Reduce、Map 段の並列実行（順番に実行する）。汎用のワークフローは M2 に回した |
 | 構造化出力: Pydantic モデル + 出力パーサー（失敗時の再試行を含む一般的な書き方） | Zod スキーマ + `Output.object`。検証失敗は `withRegeneration` で最大2回再生成 | 出力パーサーが自動で直す方式（`OutputFixingParser` など）。本リポジトリは前回の検証エラーをプロンプトに添えて作り直す方式だけを実装した |
 | Streamlit の `st.spinner`、`st.write_stream` | `useChat` + UI メッセージストリームのデータパート（`data-summary` など） | Streamlit のセッション状態によるキャッシュ（`st.cache_data` など）。ブラウザ側のキャッシュは持たない |
 
@@ -387,14 +387,14 @@ for (const j of [1, 2, 3]) console.log(`0 vs ${j}:`, dot(e[0], e[j]).toFixed(4))
 
 [changes-from-drafts.md](../../specs/curriculum/changes-from-drafts.md) に記録された変更のうち、このモジュールに関わるものと、実装時に実測・確認して確定したことです。採用したモデルはモデル ID ではなくカタログへの参照で示します（要約は用途 `structured` のモデルを使います。`live` の Anthropic なら `catalog: live.anthropic.structured`）。
 
-- **`generateObject` / `streamObject` → `streamText` + `Output.object`**（changes-from-drafts §3）。`partialOutputStream` は、旧名 `experimental_partialOutputStream` の別名ではなく正式名を使う。検証失敗のエラーは `NoObjectGeneratedError`（research I-4）。
-- **`useObject` は採用せず、UI メッセージストリームのデータパート**（`data-summary`、`data-summary-restart`、`data-summary-meta`）で送る。処理方式・トークン数・キャッシュ読み出しを、部分オブジェクトと同じストリームで運びたいため（research I-4、）。
+- **`generateObject` / `streamObject` → `streamText` + `Output.object`**（changes-from-drafts §3）。`partialOutputStream` は、旧名 `experimental_partialOutputStream` の別名ではなく正式名を使う。検証失敗のエラーは `NoObjectGeneratedError`。
+- **`useObject` は採用せず、UI メッセージストリームのデータパート**（`data-summary`、`data-summary-restart`、`data-summary-meta`）で送る。処理方式・トークン数・キャッシュ読み出しを、部分オブジェクトと同じストリームで運びたいため。
 - **`toDataStreamResponse()` → `createUIMessageStream` / `createUIMessageStreamResponse`**（changes-from-drafts §3）。
 - **システムプロンプトは `instructions`**。AI SDK v7 の `streamText` は `messages` の中の system メッセージを `AI_InvalidPromptError` で拒否するため、`{ instructions, messages }` の組で組み立てる（実装時に確認）。
-- **`usage.cachedInputTokens` → `usage.inputTokenDetails.cacheReadTokens`**（research I-1）。
-- **トークン数の推定は `gpt-tokenizer` 4.0.0 + 安全係数 1.2、予算はコンテキスト上限の 80%**（research ADR-9）。Ollama にトークン数の API がないため、全プロバイダで同じ方法を使う。
+- **`usage.cachedInputTokens` → `usage.inputTokenDetails.cacheReadTokens`**。
+- **トークン数の推定は `gpt-tokenizer` 4.0.0 + 安全係数 1.2、予算はコンテキスト上限の 80%**。Ollama にトークン数の API がないため、全プロバイダで同じ方法を使う。
 - **Ollama の `num_ctx`**。`ollama-ai-provider-v2` の `chat(id, settings)` は settings を捨て、呼び出しごとの `providerOptions` だけが届くため、要約の全呼び出しに `num_ctx` を渡す（W3 の敵対的レビューで判明）。
-- **モデル ID はカタログだけに書く**。解説にも書かない（。`mise run check:model-ids` が解説も走査する）。
+- **モデル ID はカタログだけに書く**。解説にも書かない（`mise run check:model-ids` が解説も走査する）。
 - **記事の取得は SSRF 対策つき**。リダイレクトを自分でたどって検査し、`local` / `live` では接続時に解決後の IP も検査する（`url-guard.ts`、`apps/web/lib/server/platform.ts`）。
 
 ## Python / Streamlit 経験者向けコラム

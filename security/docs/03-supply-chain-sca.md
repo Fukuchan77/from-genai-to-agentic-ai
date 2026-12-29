@@ -4,9 +4,9 @@ OWASP Top 10:2025 では「A03 Software Supply Chain Failures」として独立�
 
 ## 1. pnpm（11 / 12）
 
-### バージョンの状況（2026-10-11 時点）
-- **pnpm 12 系**：12.12.x が最新です。ただし npm の `latest` タグはまだ **11 系**を指しているため、12 系は `pnpm self-update latest-12` で入れます。
-- **pnpm 11 系**：11.28.x が提供中です。Node.js 22 以上が必要です。
+### バージョンの状況（2026-12-29 時点）
+- **pnpm 12 系**：12.31.x が最新で、npm の `latest` タグも **12 系**を指しています。系を固定して更新するときは `pnpm self-update latest-12` を使います。
+- **pnpm 11 系**：11.29.x が提供中です（`latest-11` タグ）。Node.js 22 以上が必要です。
 - 11 系で、**`package.json` の `pnpm` フィールドは読まれなくなりました**。設定は `pnpm-workspace.yaml` に書きます。`.npmrc` は認証とレジストリの設定専用です。
 - 12 系では、`pnpm-workspace.yaml` に未知の設定があると警告が出ます。`packageManager` で固定したバージョンと一致している場合は `ERR_PNPM_UNRECOGNIZED_WORKSPACE_SETTINGS` で失敗するので、typo に注意してください。
 
