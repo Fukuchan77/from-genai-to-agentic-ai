@@ -109,10 +109,10 @@ function resolveRef(root: JsonSchemaNode, ref: string): JsonSchemaNode | undefin
 	let node: unknown = root;
 	for (const part of ref.slice(2).split("/")) {
 		const key = part.replaceAll("~1", "/").replaceAll("~0", "~");
-		node =
-			typeof node === "object" && node !== null
-				? (node as Record<string, unknown>)[key]
-				: undefined;
+		if (typeof node !== "object" || node === null || !Object.hasOwn(node, key)) {
+			return undefined;
+		}
+		node = Object.getOwnPropertyDescriptor(node, key)?.value;
 	}
 	return typeof node === "object" && node !== null ? (node as JsonSchemaNode) : undefined;
 }

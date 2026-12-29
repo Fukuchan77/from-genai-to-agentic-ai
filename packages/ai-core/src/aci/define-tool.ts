@@ -132,8 +132,10 @@ function resolveLocalRef(root: JsonSchemaNode, node: JsonSchemaNode): JsonSchema
 		let target: unknown = root;
 		for (const segment of current.$ref.slice(2).split("/")) {
 			const key = segment.replace(/~1/gu, "/").replace(/~0/gu, "~");
-			if (typeof target !== "object" || target === null) return undefined;
-			target = (target as Record<string, unknown>)[key];
+			if (typeof target !== "object" || target === null || !Object.hasOwn(target, key)) {
+				return undefined;
+			}
+			target = Object.getOwnPropertyDescriptor(target, key)?.value;
 		}
 		current =
 			typeof target === "object" && target !== null ? (target as JsonSchemaNode) : undefined;

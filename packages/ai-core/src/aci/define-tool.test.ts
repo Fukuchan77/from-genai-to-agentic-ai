@@ -815,6 +815,46 @@ describe("externalContent and outboundTextFields declarations", () => {
 		expect(() => remote(["missing"])).toThrow(/入力スキーマにありません/u);
 	});
 
+	it("follows own $ref definitions and ignores inherited prototype keys in external schemas", () => {
+		const description = [
+			"題名を付ける。",
+			"使うとき: 題名が欲しいとき。",
+			"使わないとき: 読むとき。",
+			'例: {"title":"x"}',
+		].join("\n");
+		const proto = { leaked: { type: "string", description: "inherited" } };
+		const external = Object.assign(Object.create(proto) as Record<string, unknown>, {
+			type: "object",
+			definitions: {
+				text: { type: "string", description: "題名" },
+				"a/b": { type: "string", description: "スラッシュ付き" },
+			},
+			properties: {
+				title: { description: "題名", $ref: "#/definitions/text" },
+				slashed: { description: "スラッシュ付き", $ref: "#/definitions/a~1b" },
+				inherited: { description: "継承", $ref: "#/leaked" },
+				protoRef: { description: "プロトタイプ", $ref: "#/__proto__/leaked" },
+				ctorRef: { description: "コンストラクタ", $ref: "#/constructor" },
+				toStringRef: { description: "文字列化", $ref: "#/toString" },
+			},
+		});
+		const remote = (outboundTextFields: readonly string[]) =>
+			defineAciTool({
+				name: "remote",
+				description,
+				inputSchema: z.looseObject({}),
+				externalInputSchema: external,
+				risk: "read-only",
+				outboundTextFields,
+				execute: () => "ok",
+			});
+
+		expect(remote(["title", "slashed"]).outboundTextFields).toEqual(["title", "slashed"]);
+		for (const field of ["inherited", "protoRef", "ctorRef", "toStringRef"]) {
+			expect(() => remote([field])).toThrow(/文字列の欄/u);
+		}
+	});
+
 	it("keeps risk required and adds the runtime and context fields as optional", () => {
 		expectTypeOf<AciToolDefinition<unknown, unknown>["risk"]>().toEqualTypeOf<ToolRisk>();
 		expectTypeOf<ToolRuntime["mode"]>().toEqualTypeOf<"normal" | "read-only" | undefined>();
