@@ -2,6 +2,7 @@ import { PLATFORM_ERROR_CODES, PlatformError } from "@platform/ai-core/errors";
 import { SourceFetchError } from "@platform/ai-core/summarize";
 import { describe, expect, it } from "vitest";
 import {
+	APPROVAL_ERROR_CODES,
 	GUARD_ERROR_CODES,
 	GuardError,
 	HTTP_STATUS_BY_CODE,
@@ -42,15 +43,21 @@ describe("HTTP_STATUS_BY_CODE", () => {
 		["unsupported-media-type", 415],
 		["host-not-allowed", 421],
 		["cross-site-request", 403],
+		["approval-expired", 410],
+		["approval-rejected", 409],
 		["unexpected", 500],
 	] as const)("maps %s to %i", (code, status) => {
 		expect(HTTP_STATUS_BY_CODE[code]).toBe(status);
 	});
 
-	it("covers every PlatformError code and every guard code, and nothing else", () => {
+	it("covers every PlatformError, guard and approval code, and nothing else", () => {
 		expect(Object.keys(HTTP_STATUS_BY_CODE).sort()).toEqual(
-			[...PLATFORM_ERROR_CODES, ...GUARD_ERROR_CODES, "unexpected"].sort(),
+			[...PLATFORM_ERROR_CODES, ...GUARD_ERROR_CODES, ...APPROVAL_ERROR_CODES, "unexpected"].sort(),
 		);
+	});
+
+	it("lists the two approval codes", () => {
+		expect([...APPROVAL_ERROR_CODES].sort()).toEqual(["approval-expired", "approval-rejected"]);
 	});
 });
 
@@ -202,6 +209,27 @@ describe("toErrorResponse", () => {
 		expect(await bodyOf(response)).toEqual({
 			error: { code: "invalid-request", message: "形式が正しくありません。" },
 		});
+	});
+
+	it.each([
+		["approval-expired", 410],
+		["approval-rejected", 409],
+	] as const)(
+		"maps a GuardError with the %s code to %i and keeps only code and message",
+		async (code, status) => {
+			const response = toErrorResponse(new GuardError(code, "承認を処理できませんでした。"));
+
+			expect(response.status).toBe(status);
+			expect(await bodyOf(response)).toEqual({
+				error: { code, message: "承認を処理できませんでした。" },
+			});
+		},
+	);
+
+	it.each(APPROVAL_ERROR_CODES)("reads a %s stream error back as itself", (code) => {
+		const text = toStreamErrorText(new GuardError(code, "承認を処理できませんでした。"));
+
+		expect(parseStreamErrorText(text)).toEqual({ code, message: "承認を処理できませんでした。" });
 	});
 
 	it("sends Retry-After for a rate-limited GuardError", () => {

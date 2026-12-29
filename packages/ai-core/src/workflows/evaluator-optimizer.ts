@@ -1,6 +1,7 @@
 import type { LanguageModel } from "ai";
 import { z } from "zod";
 import { PlatformError } from "../errors";
+import { withSpan } from "../observability/span";
 import { generateValidated, type StructuredUsage } from "../structured";
 import { WorkflowStepError } from "./errors";
 import { assertWithinLimit, resolveWorkflowLimits, type WorkflowLimitOverrides } from "./limits";
@@ -104,6 +105,10 @@ function checkedScore(evaluator: string, verdict: EvaluatorVerdict): EvaluatorVe
 export async function evaluateAndOptimize(
 	params: EvaluateAndOptimizeParams,
 ): Promise<EvaluateAndOptimizeResult> {
+	return withSpan("workflow.evaluator_optimizer", {}, () => runRounds(params));
+}
+
+async function runRounds(params: EvaluateAndOptimizeParams): Promise<EvaluateAndOptimizeResult> {
 	const limits = resolveWorkflowLimits(params.limits);
 	const passScore = params.passScore ?? limits.passScore;
 	const maxIterations = params.maxIterations ?? limits.defaultMaxIterations;
@@ -116,23 +121,28 @@ export async function evaluateAndOptimize(
 	let previous: GenerateContext["previous"];
 	for (let iteration = 1; iteration <= maxIterations; iteration += 1) {
 		signal?.throwIfAborted();
-		const output = await params.generate({
-			task: params.task,
-			iteration,
-			...(previous ? { previous } : {}),
-			signal,
-		});
+		const round = { "workflow.iteration": iteration };
+		const output = await withSpan("workflow.evaluator_optimizer.generate", round, () =>
+			params.generate({
+				task: params.task,
+				iteration,
+				...(previous ? { previous } : {}),
+				signal,
+			}),
+		);
 		// `parallelSections` throws the abort reason before starting any evaluator.
-		const verdicts = await parallelSections({
-			sections: params.evaluators,
-			run: async (evaluator, evaluatorSignal) =>
-				checkedScore(
-					evaluator.name,
-					await evaluator.evaluate(output, { task: params.task, signal: evaluatorSignal }),
-				),
-			limits: params.limits,
-			signal,
-		});
+		const verdicts = await withSpan("workflow.evaluator_optimizer.evaluate", round, () =>
+			parallelSections({
+				sections: params.evaluators,
+				run: async (evaluator, evaluatorSignal) =>
+					checkedScore(
+						evaluator.name,
+						await evaluator.evaluate(output, { task: params.task, signal: evaluatorSignal }),
+					),
+				limits: params.limits,
+				signal,
+			}),
+		);
 		const scores = verdicts.map(
 			(verdict, position): EvaluatorScore => ({
 				evaluator: params.evaluators[position]?.name ?? "",

@@ -1,5 +1,6 @@
 import { jsonSchema, type Tool, type ToolExecutionOptions, tool, zodSchema } from "ai";
-import type { z } from "zod";
+import { z } from "zod";
+import { EXTERNAL_CONTENT_KINDS } from "../agents/observer";
 import { ConfigError } from "../config/load";
 import { PlatformError } from "../errors";
 import { raceWithAbort } from "../ports/abort";
@@ -12,6 +13,7 @@ import { classifyToolError } from "./fatal";
 import { formatInputGuide } from "./input-guide";
 import {
 	type AciTool,
+	type AciToolContext,
 	type AciToolDefinition,
 	TOOL_RISKS,
 	type ToolFailure,
@@ -37,27 +39,48 @@ const DEFINED_TOOLS_KEY = Symbol.for("@platform/ai-core/aci/defined-tools");
  * without the `defineAciTool` checks. Code already in the process is trusted; `buildToolSet` still
  * re-checks `risk`.
  */
-const definedTools = sharedDefinedTools();
+const definedTools = sharedWeakSet(DEFINED_TOOLS_KEY, "ツールの登録簿");
 
-function sharedDefinedTools(): WeakSet<object> {
+const BUILT_RUNTIMES_KEY = Symbol.for("@platform/ai-core/aci/built-runtimes");
+
+/**
+ * The runtimes `buildToolSet` made for itself, kept like `definedTools` on `globalThis` for the
+ * same reason: a tool defined by one copy of this module can be built by another copy's
+ * `buildToolSet`, and both copies must see the same marks. `toTool` converts a `write` or
+ * `destructive` tool only for a runtime in this set.
+ */
+const builtRuntimes = sharedWeakSet(BUILT_RUNTIMES_KEY, "ツール集合の組み立ての印の登録簿");
+
+function sharedWeakSet(key: symbol, label: string): WeakSet<object> {
 	const holder = globalThis as Record<symbol, unknown>;
-	const existing = holder[DEFINED_TOOLS_KEY];
+	const existing = holder[key];
 	if (existing !== undefined) {
 		if (Object.prototype.toString.call(existing) !== "[object WeakSet]") {
 			throw new ConfigError(
-				"ツールの登録簿（globalThis の @platform/ai-core/aci/defined-tools）が WeakSet ではありません。別のコードが差し替えた可能性があるため、処理を中止します。",
+				`${label}（globalThis の ${key.description}）が WeakSet ではありません。別のコードが差し替えた可能性があるため、処理を中止します。`,
 			);
 		}
 		return existing as WeakSet<object>;
 	}
 	const created = new WeakSet<object>();
-	Object.defineProperty(globalThis, DEFINED_TOOLS_KEY, {
+	Object.defineProperty(globalThis, key, {
 		value: created,
 		writable: false,
 		configurable: false,
 		enumerable: false,
 	});
 	return created;
+}
+
+/**
+ * Internal to `buildToolSet`; `aci/index.ts` does not export it. Returns a copy of `runtime` that
+ * `toTool` accepts for a `write` or `destructive` tool. The copy exists only inside the tool set
+ * being built, so no caller holds a runtime that carries the mark.
+ */
+export function sealRuntimeForToolSet(runtime: ToolRuntime): ToolRuntime {
+	const sealed = Object.freeze({ ...runtime });
+	builtRuntimes.add(sealed);
+	return sealed;
 }
 
 /**
@@ -101,6 +124,87 @@ export function effectiveToolTimeoutMs(
 	return Math.min(definitionTimeoutMs ?? runtimeTimeoutMs, runtimeTimeoutMs);
 }
 
+/** Follows a local `$ref` (`#/definitions/x`) to the node it names. */
+function resolveLocalRef(root: JsonSchemaNode, node: JsonSchemaNode): JsonSchemaNode | undefined {
+	let current: JsonSchemaNode | undefined = node;
+	for (let hops = 0; current?.$ref !== undefined; hops += 1) {
+		if (hops >= 8 || !current.$ref.startsWith("#/")) return undefined;
+		let target: unknown = root;
+		for (const segment of current.$ref.slice(2).split("/")) {
+			const key = segment.replace(/~1/gu, "/").replace(/~0/gu, "~");
+			if (typeof target !== "object" || target === null) return undefined;
+			target = (target as Record<string, unknown>)[key];
+		}
+		current =
+			typeof target === "object" && target !== null ? (target as JsonSchemaNode) : undefined;
+	}
+	return current;
+}
+
+/** True when every value the node allows is a string or null (a string field, possibly optional). */
+function isTextNode(root: JsonSchemaNode, node: JsonSchemaNode | undefined): boolean {
+	const resolved = node === undefined ? undefined : resolveLocalRef(root, node);
+	if (resolved === undefined) return false;
+	const members = resolved.anyOf ?? resolved.oneOf;
+	if (members !== undefined) {
+		return members.length > 0 && members.every((member) => isTextNode(root, member));
+	}
+	const type = resolved.type;
+	if (type === "string") return true;
+	if (type === "null") return true;
+	return (
+		Array.isArray(type) && type.length > 0 && type.every((t) => t === "string" || t === "null")
+	);
+}
+
+/** The JSON Schema of the input, as the model receives it, so the field check sees what it sees. */
+function inputJsonSchema<INPUT, OUTPUT>(
+	definition: AciToolDefinition<INPUT, OUTPUT>,
+): JsonSchemaNode {
+	return (
+		definition.externalInputSchema ??
+		(z.toJSONSchema(definition.inputSchema, {
+			io: "input",
+			target: "draft-7",
+			reused: "inline",
+		}) as JsonSchemaNode)
+	);
+}
+
+function assertValidDeclarations<INPUT, OUTPUT>(
+	definition: AciToolDefinition<INPUT, OUTPUT>,
+): void {
+	const { externalContent, outboundTextFields } = definition;
+	if (
+		externalContent !== undefined &&
+		!(EXTERNAL_CONTENT_KINDS as readonly string[]).includes(externalContent)
+	) {
+		throw new ConfigError(
+			`ツール「${definition.name}」の externalContent「${String(externalContent)}」は ${EXTERNAL_CONTENT_KINDS.join(" / ")} のいずれかにしてください。`,
+		);
+	}
+	if (outboundTextFields === undefined) return;
+	if (!Array.isArray(outboundTextFields)) {
+		throw new ConfigError(
+			`ツール「${definition.name}」の outboundTextFields は欄の名前の配列にしてください。`,
+		);
+	}
+	const root = inputJsonSchema(definition);
+	const properties = resolveLocalRef(root, root)?.properties ?? {};
+	for (const field of outboundTextFields) {
+		if (!Object.hasOwn(properties, field)) {
+			throw new ConfigError(
+				`ツール「${definition.name}」の outboundTextFields「${field}」が入力スキーマにありません。`,
+			);
+		}
+		if (!isTextNode(root, properties[field])) {
+			throw new ConfigError(
+				`ツール「${definition.name}」の outboundTextFields「${field}」は文字列の欄にしてください。`,
+			);
+		}
+	}
+}
+
 function assertValidDefinition<INPUT, OUTPUT>(definition: AciToolDefinition<INPUT, OUTPUT>): void {
 	if (!TOOL_NAME.test(definition.name)) {
 		throw new ConfigError(
@@ -124,6 +228,7 @@ function assertValidDefinition<INPUT, OUTPUT>(definition: AciToolDefinition<INPU
 			`ツール「${definition.name}」の説明文が規約を満たしていません: ${issues.map((issue) => issue.message).join(" ")}`,
 		);
 	}
+	assertValidDeclarations(definition);
 }
 
 /**
@@ -166,6 +271,12 @@ export function assertValidToolRuntime(runtime: ToolRuntime): void {
 	if (!isPositiveInteger(runtime.toolTimeoutMs)) {
 		throw new ConfigError("ツールの時間上限（AGENT_TOOL_TIMEOUT_MS）は正の整数にしてください。");
 	}
+	if (runtime.mode !== undefined && runtime.mode !== "normal" && runtime.mode !== "read-only") {
+		throw new ConfigError("runtime.mode は normal か read-only にしてください。");
+	}
+	if (runtime.gate !== undefined && typeof runtime.gate.approvalIdOf !== "function") {
+		throw new ConfigError("runtime.gate は承認 ID を引ける承認ゲートのハンドルにしてください。");
+	}
 }
 
 function failureFrom(name: string, error: unknown, runtime: ToolRuntime): ToolFailure {
@@ -198,6 +309,22 @@ function failureFrom(name: string, error: unknown, runtime: ToolRuntime): ToolFa
 	};
 }
 
+/** The calls whose `runIrreversible` work has begun, keyed by the context their tool was given. */
+const irreversible = new WeakSet<AciToolContext>();
+
+/**
+ * Runs the part of a tool that cannot be taken back, such as sending a message. When the call was
+ * already stopped or timed out it throws and `work` never starts. Once `work` has started, neither
+ * the time limit nor a stop ends the call: the tool reports what really happened, so a message that
+ * was sent is never reported as a timeout that invites a retry. Nothing else bounds the wait, so
+ * keep `work` to the one operation. Pass the context `execute` received, not a copy.
+ */
+export function runIrreversible<T>(context: AciToolContext, work: () => Promise<T>): Promise<T> {
+	context.abortSignal.throwIfAborted();
+	irreversible.add(context);
+	return work();
+}
+
 async function executeWithGuards<INPUT, OUTPUT>(
 	definition: AciToolDefinition<INPUT, OUTPUT>,
 	runtime: ToolRuntime,
@@ -210,20 +337,29 @@ async function executeWithGuards<INPUT, OUTPUT>(
 
 	const timeoutSignal = runtime.clock.timeoutSignal(timeoutMs);
 	const abortSignal = callerSignal ? AbortSignal.any([callerSignal, timeoutSignal]) : timeoutSignal;
-	try {
-		const data = await raceWithAbort(
-			Promise.resolve().then(() =>
-				definition.execute(input, {
-					abortSignal,
-					clock: runtime.clock,
-					toolCallId: options.toolCallId,
-				}),
-			),
+	let context: AciToolContext | undefined;
+	const execution = Promise.resolve().then(() => {
+		// Set only for a call that ran after the learner approved it.
+		const approvalId = runtime.gate?.approvalIdOf(options.toolCallId);
+		context = {
 			abortSignal,
-		);
-		return { ok: true, data };
+			clock: runtime.clock,
+			toolCallId: options.toolCallId,
+			...(approvalId === undefined ? {} : { approvalId }),
+		};
+		return definition.execute(input, context);
+	});
+	try {
+		return { ok: true, data: await raceWithAbort(execution, abortSignal) };
 	} catch (error) {
 		if (abortSignal.aborted) {
+			if (context !== undefined && irreversible.has(context)) {
+				try {
+					return { ok: true, data: await execution };
+				} catch (failure) {
+					return { ok: false, failure: failureFrom(definition.name, failure, runtime) };
+				}
+			}
 			// The first signal to abort decides: a learner's stop propagates, a timeout becomes a result.
 			if (timeoutSignal.aborted && abortSignal.reason === timeoutSignal.reason) {
 				return {
@@ -259,8 +395,20 @@ export const defineAciTool = <INPUT, OUTPUT>(
 		risk: definition.risk,
 		timeoutMs: definition.timeoutMs,
 		requiredFeature: definition.requiredFeature,
+		externalContent: definition.externalContent,
+		outboundTextFields:
+			definition.outboundTextFields === undefined
+				? undefined
+				: Object.freeze([...definition.outboundTextFields]),
 		toTool(runtime: ToolRuntime): Tool<INPUT, ToolOutcome<OUTPUT>> {
 			assertValidToolRuntime(runtime);
+			// A tool that changes something is converted only inside `buildToolSet`, where the risk gate
+			// and the read-only mode have been applied.
+			if (definition.risk !== "read-only" && !builtRuntimes.has(runtime)) {
+				throw new ConfigError(
+					`ツール「${definition.name}」のリスク区分は ${definition.risk} です。write / destructive のツールは buildToolSet を通してだけ変換できます。`,
+				);
+			}
 			const timeoutMs = effectiveToolTimeoutMs(definition.timeoutMs, runtime.toolTimeoutMs);
 			return tool({
 				description: definition.description,

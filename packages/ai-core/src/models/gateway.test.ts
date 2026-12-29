@@ -14,6 +14,7 @@ import {
 	M3_4_SAMPLE_THEMES,
 	M3_5_SAMPLE_OVERVIEWS,
 	M3_6_SAMPLE_MESSAGES,
+	M4_4_SAMPLE_PROMPTS,
 } from "../mock";
 import type { RecordingStore } from "../mock/recording";
 import { createFakeClock } from "../ports/clock";
@@ -175,6 +176,38 @@ describe("createModelGateway resolve (mock)", () => {
 			},
 		});
 		expect(first.toolCalls.map((call) => call.toolName)).toEqual(["listFiles"]);
+	});
+
+	it.each([
+		["deleteFile", "writeFile", { path: "/allowed/root/safety-demo-delete.txt" }],
+		["writeAfterRead", "writeFile", { path: "/allowed/root/safety-demo-source.txt" }],
+		["listOnly", "listFiles", {}],
+	] as const)(
+		"answers the M4-4 %s sample with paths under the files root it is given",
+		async (sample, toolName, input) => {
+			const gateway = createModelGateway({
+				config: configFor({}),
+				mock: { filesRoot: "/allowed/root" },
+			});
+			const chat = await gateway.resolve({ purpose: "chat" });
+
+			const first = await generateText({
+				model: chat.model,
+				prompt: M4_4_SAMPLE_PROMPTS[sample],
+				tools: { [toolName]: tool({ inputSchema: jsonSchema({ type: "object" }) }) },
+			});
+
+			expect(first.toolCalls).toMatchObject([{ toolName, input }]);
+		},
+	);
+
+	it("has no M4-4 samples when it is given no files root to name their files under", async () => {
+		const gateway = createModelGateway({ config: configFor({}) });
+		const chat = await gateway.resolve({ purpose: "chat" });
+
+		await expect(
+			generateText({ model: chat.model, prompt: M4_4_SAMPLE_PROMPTS.listOnly }),
+		).rejects.toThrow("モック応答が見つかりませんでした。");
 	});
 
 	it("answers the M3-2 help-desk plan scenario with the fixed plan, in dependency order", async () => {

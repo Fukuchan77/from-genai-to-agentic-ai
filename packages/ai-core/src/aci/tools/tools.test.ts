@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { createExternalContentLog } from "../../agents/observer";
 import { ConfigError } from "../../config/load";
 import { PlatformError } from "../../errors";
 import {
@@ -9,6 +10,7 @@ import {
 } from "../../mock/fixtures";
 import { createFakeClock } from "../../ports/clock";
 import type { FetchInit, HttpFetcher } from "../../ports/http";
+import { createRunSafety } from "../../safety/external-content";
 import { buildToolSet } from "../tool-set";
 import type { AciTool, ToolOutcome, ToolRuntime } from "../types";
 import {
@@ -18,6 +20,7 @@ import {
 	parseRateTable,
 } from "./currency";
 import { CURRENT_TIME_TOOL_NAME, createCurrentTimeTool } from "./current-time";
+import { createSearchKnowledgeBaseTool } from "./search-knowledge-base";
 import { createWeatherTool, openMeteoUrl, WEATHER_TOOL_NAME } from "./weather";
 import { createWebSearchTool, WEB_SEARCH_TOOL_NAME } from "./web-search";
 
@@ -286,7 +289,11 @@ describe("createWeatherTool", () => {
 describe("createWebSearchTool", () => {
 	it("is registered only when web search is available", () => {
 		const webSearch = createWebSearchTool(createFixtureWebSearch(fixtures.webSearch));
-		const runtime = { clock: createFakeClock(), toolTimeoutMs: 1_000 };
+		const runtime = {
+			clock: createFakeClock(),
+			toolTimeoutMs: 1_000,
+			safety: createRunSafety({ log: createExternalContentLog() }),
+		};
 		expect(webSearch).toMatchObject({
 			name: WEB_SEARCH_TOOL_NAME,
 			risk: "read-only",
@@ -361,5 +368,25 @@ describe("createWebSearchTool", () => {
 			ok: false,
 			failure: { kind: "recoverable", summary: "Web 検索に失敗しました。" },
 		});
+	});
+});
+
+describe("external content declarations", () => {
+	it("declares web pages for web search, tool results for weather and rag results for the knowledge base", () => {
+		const webSearch = createWebSearchTool(createFixtureWebSearch(fixtures.webSearch));
+		const weather = createWeatherTool(createFixtureHttpFetcher(fixtures.http));
+		const knowledgeBase = createSearchKnowledgeBaseTool({
+			search: async () => [],
+			registry: { register: () => 1 },
+		});
+
+		expect(webSearch.externalContent).toBe("web-page");
+		expect(weather.externalContent).toBe("tool-result");
+		expect(knowledgeBase.externalContent).toBe("rag-result");
+	});
+
+	it("leaves the tools without external output undeclared", () => {
+		expect(createCurrentTimeTool(createFakeClock()).externalContent).toBeUndefined();
+		expect(createCurrencyConvertTool().externalContent).toBeUndefined();
 	});
 });

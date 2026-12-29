@@ -1,3 +1,4 @@
+import { trimEndCharacters } from "../text-scan";
 import type { ArxivPaper } from "./arxiv/types";
 
 // The citation check. It is a pure function over text: it finds every arXiv ID
@@ -59,14 +60,14 @@ interface Mention {
  * slash. `dx.doi.org` is `doi.org`, and a DOI is not case sensitive.
  */
 function normaliseUrl(url: string): string {
-	const withoutScheme = url.replace(/^https?:\/\//iu, "").replace(/#.*$/u, "");
+	const withoutScheme = (url.split("#", 1)[0] ?? "").replace(/^https?:\/\//iu, "");
 	const slash = withoutScheme.indexOf("/");
 	const host = (slash === -1 ? withoutScheme : withoutScheme.slice(0, slash))
 		.replace(/^www\./iu, "")
 		.toLowerCase()
 		.replace(/^dx\.doi\.org$/u, "doi.org");
 	const rest = (slash === -1 ? "" : withoutScheme.slice(slash)).replace(/\/{2,}/gu, "/");
-	return `${host}${host === "doi.org" ? rest.toLowerCase() : rest}`.replace(/\/+$/u, "");
+	return trimEndCharacters(`${host}${host === "doi.org" ? rest.toLowerCase() : rest}`, "/");
 }
 
 // Pages of other sites that carry an arXiv ID in their address are mentions of that paper.
@@ -95,7 +96,7 @@ function classifyUrl(url: string): Pick<Mention, "kind" | "key"> | undefined {
 }
 
 function trimTrailingPunctuation(url: string): string {
-	return url.replace(/[.,;:!?。、]+$/u, "");
+	return trimEndCharacters(url, ".,;:!?。、");
 }
 
 function bareMentions(text: string, offset: number): Mention[] {
@@ -187,6 +188,8 @@ function sentenceAround(line: string, mention: Mention): readonly [number, numbe
 
 /** The mention and the bracket that closes right around it, if there is one. */
 function withBrackets(line: string, mention: Mention): readonly [number, number] {
+	// Outside the line `charAt` gives "", which `indexOf` finds at 0, as if it were a bracket.
+	if (mention.start === 0 || mention.end === line.length) return [mention.start, mention.end];
 	const before = OPENING.indexOf(line.charAt(mention.start - 1));
 	const after = CLOSING.indexOf(line.charAt(mention.end));
 	if (before !== -1 && before === after) return [mention.start - 1, mention.end + 1];

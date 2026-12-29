@@ -272,6 +272,10 @@ test("mcp: the real route starts the file server as a child process and lists it
 	).toEqual(["findAndReadFiles", "listFiles", "readFile", "searchFiles"]);
 	// The write and delete tools are listed with the reason they are not loaded.
 	expect(files?.tools.find((tool) => tool.name === "writeFile")).toMatchObject({
+		risk: "write",
+		registered: false,
+	});
+	expect(files?.tools.find((tool) => tool.name === "deleteFile")).toMatchObject({
 		risk: "destructive",
 		registered: false,
 	});

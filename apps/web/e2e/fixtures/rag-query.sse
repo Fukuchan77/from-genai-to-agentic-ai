@@ -36,19 +36,7 @@ data: {"type":"data-rag-stage","id":"stage-generate","data":{"stage":"generate",
 
 data: {"type":"text-start","id":"answer"}
 
-data: {"type":"text-delta","id":"answer","delta":"RAG は、質問"}
-
-data: {"type":"text-delta","id":"answer","delta":"の前に外部の文書"}
-
-data: {"type":"text-delta","id":"answer","delta":"から関連する部分"}
-
-data: {"type":"text-delta","id":"answer","delta":"を検索し、その内"}
-
-data: {"type":"text-delta","id":"answer","delta":"容を根拠に回答を"}
-
-data: {"type":"text-delta","id":"answer","delta":"生成する方式です"}
-
-data: {"type":"text-delta","id":"answer","delta":" [1]。"}
+data: {"type":"text-delta","id":"answer","delta":"RAG は、質問の前に外部の文書から関連する部分を検索し、その内容を根拠に回答を生成する方式です [1]。"}
 
 data: {"type":"data-rag-stage","id":"stage-generate","data":{"stage":"generate","status":"done"}}
 

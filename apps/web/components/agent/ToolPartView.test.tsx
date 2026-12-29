@@ -179,6 +179,56 @@ describe("ToolPartView", () => {
 	});
 });
 
+describe("ToolPartView approval states", () => {
+	it("labels a call that waits for approval and shows the arguments about to run", () => {
+		const { container } = render(
+			<ToolPartView
+				part={{
+					type: "tool-send_email",
+					toolCallId: "c1",
+					state: "approval-requested",
+					input: { to: "a@example.test" },
+				}}
+			/>,
+		);
+
+		expect(screen.getByText("承認待ち")).toBeTruthy();
+		expect(container.querySelector("pre")?.textContent).toContain('"to": "a@example.test"');
+	});
+
+	it("labels a call whose decision was sent", () => {
+		render(
+			<ToolPartView
+				part={{
+					type: "tool-send_email",
+					toolCallId: "c1",
+					state: "approval-responded",
+					input: {},
+				}}
+			/>,
+		);
+
+		expect(screen.getByText("判断を送信しました")).toBeTruthy();
+	});
+
+	it("labels a denied call and does not show a result", () => {
+		const { container } = render(
+			<ToolPartView
+				part={{
+					type: "tool-send_email",
+					toolCallId: "c1",
+					state: "output-denied",
+					input: { to: "a@example.test" },
+				}}
+			/>,
+		);
+
+		expect(screen.getByText("拒否されました")).toBeTruthy();
+		expect(screen.queryByText("状態を確認しています")).toBeNull();
+		expect(container.querySelector("details")).toBeNull();
+	});
+});
+
 describe("isToolPart / toolNameOf", () => {
 	it("recognises static and dynamic tool parts only", () => {
 		expect(isToolPart({ type: "tool-weather" })).toBe(true);

@@ -10,6 +10,7 @@ import {
 	DEFAULT_COUNCIL,
 	loadPlatformConfig,
 } from "@platform/ai-core/config";
+import { defineSystemPrompt } from "@platform/ai-core/context";
 import { loadSamplePersonas, runCouncil } from "@platform/ai-core/marketing";
 import { createModelGateway } from "@platform/ai-core/models";
 import { cooperateByRole } from "@platform/ai-core/patterns";
@@ -141,12 +142,15 @@ describeLocal("council agreement and cost on a local model", (it) => {
 						roles: [
 							{
 								name: "single",
-								instructions: [
-									"あなたはマーケティング文案を改善する担当者です。",
-									"次の視点をすべて踏まえて、<draft> の文案を改善してください。",
-									...personas.map((persona) => `- ${persona.name}: ${persona.viewpoint}`),
-									"最後に、改善後の文案の全文を <draft>…</draft> で囲んで書いてください。",
-								].join("\n"),
+								instructions: defineSystemPrompt({
+									id: "eval-council-single",
+									version: "1.0.0",
+									goal: "あなたはマーケティング文案を改善する担当者です。次の視点をすべて踏まえて、<draft> の文案を改善してください。",
+									boundaries: [
+										"最後に、改善後の文案の全文を <draft>…</draft> で囲んで書いてください。",
+									],
+									priorities: personas.map((persona) => `${persona.name}: ${persona.viewpoint}`),
+								}).render(),
 								model,
 								tools,
 							},

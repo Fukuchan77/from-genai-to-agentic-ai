@@ -26,7 +26,7 @@ data: {"type":"text-end","id":"m3-1/mcp-chat/list-and-read-2-text"}
 
 data: {"type":"finish-step"}
 
-data: {"type":"finish","finishReason":"stop","messageMetadata":{"run":{"stopReason":"completed","steps":3,"totalTokens":{"input":1420,"output":88,"cacheRead":0,"reasoning":0},"elapsedMs":0,"toolsCalled":["listFiles","readFile"]},"mcp":[{"id":"files","state":"connected","tools":[{"name":"listFiles","risk":"read-only","registered":true},{"name":"readFile","risk":"read-only","registered":true},{"name":"searchFiles","risk":"read-only","registered":true},{"name":"findAndReadFiles","risk":"read-only","registered":true},{"name":"writeFile","risk":"destructive","registered":false,"disabledReason":"許可リストにありません。"},{"name":"deleteFile","risk":"destructive","registered":false,"disabledReason":"許可リストにありません。"}]}]}}
+data: {"type":"finish","finishReason":"stop","messageMetadata":{"run":{"stopReason":"completed","steps":3,"totalTokens":{"input":1420,"output":88,"cacheRead":0,"reasoning":0},"elapsedMs":0,"toolsCalled":["listFiles","readFile"]},"mcp":[{"id":"files","state":"connected","tools":[{"name":"listFiles","risk":"read-only","registered":true},{"name":"readFile","risk":"read-only","registered":true},{"name":"searchFiles","risk":"read-only","registered":true},{"name":"findAndReadFiles","risk":"read-only","registered":true},{"name":"writeFile","risk":"write","registered":false,"disabledReason":"許可リストにありません。"},{"name":"deleteFile","risk":"destructive","registered":false,"disabledReason":"許可リストにありません。"}]}]}}
 
 data: [DONE]
 

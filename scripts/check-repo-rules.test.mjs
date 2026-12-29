@@ -938,6 +938,10 @@ describe("workflow-no-agent-loop: M3 files", () => {
 		"packages/ai-core/src/marketing/moderator.ts",
 		"packages/ai-core/src/marketing/profile.ts",
 		"packages/ai-core/src/marketing/recommend.ts",
+		"packages/ai-core/src/harness/run-harness.ts",
+		"packages/ai-core/src/evals/runner.ts",
+		"packages/ai-core/src/evals/graders.ts",
+		"packages/ai-core/src/evals/history.ts",
 	])("detects the agent loop in %s", async (file) => {
 		await expectViolation(
 			"workflow-no-agent-loop",
@@ -964,6 +968,10 @@ describe("workflow-no-agent-loop: M3 files", () => {
 				'import { createGuardedAgent } from "../agents";\n',
 			"packages/ai-core/src/marketing/agents.ts":
 				'import { createGuardedAgent } from "../agents";\n',
+			// These build the harness's agents, so only the control around them is scanned.
+			"packages/ai-core/src/harness/initializer.ts":
+				'import { createGuardedAgent } from "../agents";\n',
+			"packages/ai-core/src/harness/worker.ts": 'import { createGuardedAgent } from "../agents";\n',
 		});
 		await expect(run(root, "workflow-no-agent-loop")).resolves.toMatchObject({
 			reports: [{ fileCount: 1, violations: [] }],
@@ -985,6 +993,117 @@ describe("workflow-no-agent-loop: M3 files", () => {
 		await expect(run(root, "workflow-no-agent-loop")).resolves.toMatchObject({
 			reports: [{ fileCount: 1, violations: [] }],
 		});
+	});
+});
+
+describe("workflow-no-agent-loop: files that only read the agents' types", () => {
+	const RULE = "workflow-no-agent-loop";
+	const MESSAGE = "workflows and patterns must not use the agent loop";
+	const READERS = [
+		"packages/ai-core/src/harness/run-harness.ts",
+		"packages/ai-core/src/evals/runner.ts",
+		"packages/ai-core/src/evals/graders.ts",
+		"packages/ai-core/src/evals/history.ts",
+	];
+
+	async function expectAllowed(file, source) {
+		const root = await fixture({ [file]: source });
+		await expect(run(root, RULE)).resolves.toMatchObject({
+			reports: [{ rule: RULE, fileCount: 1, violations: [] }],
+		});
+	}
+
+	describe.each(READERS)("%s", (file) => {
+		test.each([
+			["a type-only import", 'import type { LoopLimits, StopReason } from "../agents";\n'],
+			["a type-only import below the entry", 'import type { A } from "../agents/guarded-agent";\n'],
+			["a type-only namespace import", 'import type * as agents from "../agents";\n'],
+			["a type-only default import", 'import type agents from "../agents";\n'],
+			["the stop reasons", 'import { STOP_REASONS } from "../agents/stop-reason";\n'],
+			[
+				"the stop reasons with a type",
+				'import { deriveStopReason, type StopReason } from "../agents/stop-reason";\n',
+			],
+			["a namespace of the stop reasons", 'import * as r from "../agents/stop-reason";\n'],
+			["a side-effect import of the stop reasons", 'import "../agents/stop-reason";\n'],
+			[
+				"a dynamic import of the stop reasons",
+				'const r = await import("../agents/stop-reason");\n',
+			],
+		])("may have %s", async (_name, source) => {
+			await expectAllowed(file, source);
+		});
+
+		test.each([
+			["a value import", 'import { createGuardedAgent } from "../agents";\n'],
+			[
+				"a value import below the entry",
+				'import { createGuardedAgent } from "../agents/guarded-agent";\n',
+			],
+			[
+				"a value beside a type",
+				'import { type LoopLimits, createGuardedAgent } from "../agents";\n',
+			],
+			// The compiler keeps `import {} from "../agents"` for these, which loads the module.
+			["an inline type specifier", 'import { type LoopLimits } from "../agents";\n'],
+			["only inline type specifiers", 'import { type A, type B } from "../agents";\n'],
+			["an empty import", 'import {} from "../agents";\n'],
+			["a default import", 'import agents from "../agents";\n'],
+			["a default import named type", 'import type from "../agents";\n'],
+			["a default import named type beside a value", 'import type, { a } from "../agents";\n'],
+			["a namespace import", 'import * as agents from "../agents";\n'],
+			["a dynamic import", 'const agents = await import("../agents");\n'],
+			["a require call", 'const agents = require("../agents");\n'],
+			["a side-effect import", 'import "../agents";\n'],
+			["a value re-export", 'export { createGuardedAgent } from "../agents";\n'],
+			["a star re-export", 'export * from "../agents";\n'],
+			["a type re-export", 'export type { StopReason } from "../agents";\n'],
+			[
+				"a re-export of the stop reasons",
+				'export { STOP_REASONS } from "../agents/stop-reason";\n',
+			],
+			["a look-alike module", 'import { x } from "../agents/stop-reason-x";\n'],
+			["a module below stop-reason", 'import { x } from "../agents/stop-reason/loop";\n'],
+			["a path that leaves stop-reason", 'import { x } from "../agents/stop-reason/../guarded";\n'],
+			["another directory's stop-reason", 'import { x } from "../x/agents/stop-reason";\n'],
+			["the package entry", 'import { x } from "@platform/ai-core/agents";\n'],
+			["a package sub-path", 'import { x } from "@platform/ai-core/agents/stop-reason";\n'],
+			["the loop class as a type", 'import type { ToolLoopAgent } from "../agents";\n'],
+			["the loop class from ai", 'import type { ToolLoopAgent } from "ai";\n'],
+			[
+				"a value import after a type-only one",
+				'import type { A } from "../agents";\nimport { b } from "../agents";\n',
+			],
+		])("must not have %s", async (_name, source) => {
+			await expectViolation(RULE, { [file]: source }, MESSAGE);
+		});
+	});
+
+	test("reports only the line that brings in a value", async () => {
+		const root = await fixture({
+			[READERS[0]]:
+				'import type { LoopLimits } from "../agents";\nimport { createGuardedAgent } from "../agents";\n',
+		});
+		const error = await run(root, RULE).catch((rejection) => rejection);
+		expect(error.result.reports[0].violations).toEqual([`${READERS[0]}:2: ${MESSAGE}`]);
+	});
+
+	test.each([
+		"packages/ai-core/src/workflows/routing.ts",
+		"packages/ai-core/src/patterns/reflection.ts",
+		"packages/ai-core/src/helpdesk/planner.ts",
+		"packages/ai-core/src/marketing/council.ts",
+	])("gives no such allowance to %s", async (file) => {
+		for (const source of [
+			'import type { LoopLimits } from "../agents";\n',
+			'import { STOP_REASONS } from "../agents/stop-reason";\n',
+		]) {
+			await expectViolation(
+				RULE,
+				{ "packages/ai-core/src/workflows/demos.ts": "export {};\n", [file]: source },
+				MESSAGE,
+			);
+		}
 	});
 });
 
@@ -1252,18 +1371,26 @@ describe("sandbox-import-scope", () => {
 });
 
 describe("rule registry", () => {
-	test("lists thirteen rules including the M2 and M3 rules", async () => {
+	test("lists fourteen rules including the M2, M3 and approval rules", async () => {
 		const { RULE_NAMES } = await import("./check-repo-rules.mjs");
-		expect(RULE_NAMES).toHaveLength(13);
+		expect(RULE_NAMES).toHaveLength(14);
 		expect(RULE_NAMES).toEqual(
 			expect.arrayContaining([
 				"workflow-no-agent-loop",
 				"no-sql-raw",
 				"mcp-import-scope",
 				"sandbox-import-scope",
+				"approval-config-scope",
 			]),
 		);
 		expect(new Set(RULE_NAMES).size).toBe(RULE_NAMES.length);
+	});
+
+	test("the mise task runs every registered rule once", async () => {
+		const { RULE_NAMES } = await import("./check-repo-rules.mjs");
+		const mise = readFileSync(new URL("../mise.toml", import.meta.url), "utf8");
+		const wired = mise.match(/check-repo-rules\.mjs --only ([\w,-]+)/u)?.[1].split(",") ?? [];
+		expect(wired.toSorted()).toEqual(RULE_NAMES.toSorted());
 	});
 
 	test("accepts the new rules in --only", () => {
@@ -1315,10 +1442,10 @@ describe("check-repo-rules CLI", () => {
 	});
 });
 
-// The M3 files whose control flow must be plain code. Each wave that adds one lists it here, so a
-// file that is renamed or never created fails this test instead of silently leaving the rule's scan
-// (003 W1 review F-17). The rule scans only the listed files that exist.
-const M3_WORKFLOW_FILES_NOW = [
+// The files outside workflows/ and patterns/ whose control flow must be plain code. Each new one is
+// listed here, so a file that is renamed or never created fails this test instead of silently
+// leaving the rule's scan. The rule scans only the listed files that exist.
+const WORKFLOW_FILES_NOW = [
 	"packages/ai-core/src/helpdesk/planner.ts",
 	"packages/ai-core/src/helpdesk/replanner.ts",
 	"packages/ai-core/src/helpdesk/helpdesk.ts",
@@ -1328,6 +1455,10 @@ const M3_WORKFLOW_FILES_NOW = [
 	"packages/ai-core/src/marketing/moderator.ts",
 	"packages/ai-core/src/marketing/profile.ts",
 	"packages/ai-core/src/marketing/recommend.ts",
+	"packages/ai-core/src/harness/run-harness.ts",
+	"packages/ai-core/src/evals/runner.ts",
+	"packages/ai-core/src/evals/graders.ts",
+	"packages/ai-core/src/evals/history.ts",
 ];
 
 describe("workflow-no-agent-loop: the real tree", () => {
@@ -1339,22 +1470,314 @@ describe("workflow-no-agent-loop: the real tree", () => {
 		).length;
 	}
 
-	test("the M3 files of this wave exist", () => {
-		for (const file of M3_WORKFLOW_FILES_NOW) {
+	test("the listed files exist", () => {
+		for (const file of WORKFLOW_FILES_NOW) {
 			expect(existsSync(path.join(repoRoot, file)), file).toBe(true);
 		}
 	});
 
-	test("scans every file of workflows/ and patterns/ and every M3 file listed above, and no other", async () => {
+	test("scans every file of workflows/ and patterns/ and every file listed above, and no other", async () => {
 		const expected =
 			countTypeScriptFiles("packages/ai-core/src/workflows") +
 			countTypeScriptFiles("packages/ai-core/src/patterns") +
-			M3_WORKFLOW_FILES_NOW.length;
+			WORKFLOW_FILES_NOW.length;
 
 		const { reports } = await checkRepoRules({ root: repoRoot, only: ["workflow-no-agent-loop"] });
 
 		expect(reports).toHaveLength(1);
 		expect(reports[0].violations).toEqual([]);
 		expect(reports[0].fileCount).toBe(expected);
+	});
+});
+
+describe("approval-config-scope", () => {
+	const RULE = "approval-config-scope";
+	const SOURCE = "packages/ai-core/src/analysis/agent.ts";
+	const GUARDED = "packages/ai-core/src/agents/guarded-agent.ts";
+	const TOOL_SET = "packages/ai-core/src/aci/tool-set.ts";
+	const SETTING = "approval settings may appear only in";
+	const CONVERSION = "toTool may be called only in";
+	const TOOLS = "tools may be passed to generateText or streamText only in";
+	const OPAQUE = "a model call must be given its options as an object literal outside";
+
+	async function expectClean(files) {
+		const root = await fixture(files);
+		await expect(run(root, RULE)).resolves.toMatchObject({
+			reports: [{ rule: RULE, fileCount: Object.keys(files).length, violations: [] }],
+		});
+	}
+
+	async function violationsOf(files) {
+		const root = await fixture(files);
+		const error = await run(root, RULE).then(
+			() => expect.unreachable(`${RULE} accepted the fixture`),
+			(rejection) => rejection,
+		);
+		return error.result.reports[0].violations;
+	}
+
+	describe("approval settings", () => {
+		test.each([
+			["toolApproval as a key", "new Agent({ toolApproval: decide });\n"],
+			["toolApproval as a shorthand", "const settings = { model, toolApproval };\n"],
+			["toolApproval as a member", "settings.toolApproval = decide;\n"],
+			["a quoted needsApproval key", 'tool({ "needsApproval": true });\n'],
+			["a needsApproval method", "tool({ needsApproval() { return false; } });\n"],
+			["a bracket access", 'settings["needsApproval"] = false;\n'],
+			["the approval secret", "call({ experimental_toolApprovalSecret: secret });\n"],
+			["an optional read of the secret", "read(settings?.experimental_toolApprovalSecret);\n"],
+		])("detects %s", async (_name, source) => {
+			await expectViolation(RULE, { [SOURCE]: source }, SETTING);
+		});
+
+		test.each([
+			["a test file", "packages/ai-core/src/aci/tool-set.test.ts"],
+			["the testing helpers", "packages/ai-core/src/testing/approval.ts"],
+			["the test of the guarded agent", "packages/ai-core/src/agents/guarded-agent.test.ts"],
+			["another guarded-agent.ts", "apps/web/lib/agents/guarded-agent.ts"],
+			["the tool set", TOOL_SET],
+			["a component", "apps/web/components/Panel.tsx"],
+			["a script", "scripts/run.mjs"],
+		])("has no exemption for %s", async (_name, file) => {
+			await expectViolation(RULE, { [file]: "const x = { needsApproval: true };\n" }, SETTING);
+		});
+
+		test("allows them in the guarded agent, and ignores comments and prose", async () => {
+			await expectClean({
+				[GUARDED]:
+					"const s = { toolApproval, experimental_toolApprovalSecret: secret, needsApproval };\n",
+				[SOURCE]: [
+					"// toolApproval: needsApproval",
+					"/* experimental_toolApprovalSecret */",
+					'const note = "toolApproval is set by the guarded agent";',
+					"const approval = { toolApprovalStatus: note };",
+				].join("\n"),
+			});
+		});
+
+		test("reports the file, the line and the name", async () => {
+			await expect(
+				violationsOf({ [SOURCE]: "export {};\nsettings.toolApproval = decide;\n" }),
+			).resolves.toEqual([`${SOURCE}:2: ${SETTING} ${GUARDED} (toolApproval)`]);
+		});
+	});
+
+	describe("toTool", () => {
+		test.each([
+			["a call", "const t = aciTool.toTool(runtime);\n"],
+			["an optional member", "const t = aciTool?.toTool(runtime);\n"],
+			["an optional call", "const t = aciTool.toTool?.(runtime);\n"],
+			["a member on its own line", "const t = aciTool\n\t.toTool(runtime);\n"],
+			["a bracket access", 'const t = aciTool["toTool"](runtime);\n'],
+			["a detached reference", "const convert = aciTool.toTool.bind(aciTool);\n"],
+			["a destructured method", "const { name, toTool } = aciTool;\n"],
+			["a renamed destructured method", "const { toTool: convert } = aciTool;\n"],
+			["a destructured parameter", "function f({ toTool }: AnyAciTool) {}\n"],
+			["a call inside a template", `const s = \`\${aciTool.toTool(runtime)}\`;\n`],
+		])("detects %s", async (_name, source) => {
+			await expectViolation(RULE, { [SOURCE]: source }, CONVERSION);
+		});
+
+		test("allows the tool set, declarations, strings and comments", async () => {
+			await expectClean({
+				[TOOL_SET]: "const converted = aciTool.toTool(sealed);\n",
+				[SOURCE]: [
+					"// aciTool.toTool(runtime)",
+					'const note = "toTool";',
+					"const tool = { name, toTool(runtime) { return runtime; } };",
+					"interface Convertible { toTool(runtime: ToolRuntime): Tool; }",
+					"type Fake = { toTool: () => Tool };",
+				].join("\n"),
+			});
+		});
+
+		test("does not allow guarded-agent.ts or another tool-set.ts", async () => {
+			const source = "aciTool.toTool(runtime);\n";
+			await expectViolation(RULE, { [GUARDED]: source }, CONVERSION);
+			await expectViolation(RULE, { "apps/web/lib/tool-set.ts": source }, CONVERSION);
+		});
+	});
+
+	describe("tools on a model call", () => {
+		test.each([
+			["a shorthand", "await generateText({ model, tools });\n"],
+			["a key", "streamText({ model, tools: registry });\n"],
+			["a quoted key", 'generateText({ model, "tools": registry });\n'],
+			["a computed string key", 'generateText({ model, ["tools"]: registry });\n'],
+			["a method key", "generateText({ model, tools() { return {}; } });\n"],
+			[
+				"a call over many lines",
+				"await generateText({\n\tmodel: pick(a, b),\n\tonError: () => {},\n\ttools:\n\t\tbuild(),\n});\n",
+			],
+			["a conditional spread", "generateText({ model, ...(flag ? { tools } : {}) });\n"],
+			["the other branch of a spread", "generateText({ model, ...flag ? {} : { tools } });\n"],
+			["a guarded spread", "generateText({ model, ...(flag && { tools: set }) });\n"],
+			["a spread of a helper's argument", "generateText({ model, ...options({ tools }) });\n"],
+			["an argument chosen by a ternary", "generateText(flag ? { model } : { model, tools });\n"],
+			["an optional call", "deps.generateText?.({ tools });\n"],
+			["type arguments", "generateText<Tools, Output>({ tools });\n"],
+			["nested type arguments", "streamText<Record<string, Array<Tool>>>({ tools });\n"],
+			["an object type argument", "streamText<{ a: Tool; b: Tool }>({ tools });\n"],
+			[
+				"an aliased import",
+				'import { generateText as ask } from "ai";\nawait ask({ model, tools });\n',
+			],
+			["a local alias", "const run = streamText;\nrun({ tools });\n"],
+			["a local alias of a namespace member", "const run = ai.generateText;\nrun({ tools });\n"],
+			["a renamed destructuring", "const { streamText: run } = sdk;\nrun({ tools });\n"],
+			["a namespace call", 'import * as ai from "ai";\nai.generateText({ tools });\n'],
+			["a bracket call", 'ai["streamText"]({ tools });\n'],
+			[
+				"a key after a template substitution",
+				`generateText({ prompt: \`a \${first} b \${second({ x })} c\`, tools });\n`,
+			],
+			["a call inside a template", `const s = \`\${generateText({ tools })}\`;\n`],
+			["a key after brackets held in strings", 'generateText({ stop: "}", end: ")", tools });\n'],
+			["a call in a test-named source file", "generateText({ tools });\n"],
+			["the low-memory stream", "experimental_streamTextLowMemory({ model, tools });\n"],
+			[
+				"an aliased import of the low-memory stream",
+				'import { experimental_streamTextLowMemory as run } from "ai";\nrun({ tools });\n',
+			],
+		])("detects %s", async (_name, source) => {
+			await expectViolation(RULE, { [SOURCE]: source }, TOOLS);
+		});
+
+		test("does not flag calls that pass no tools option", async () => {
+			await expectClean({
+				[SOURCE]: [
+					"generateText({ model, prompt: tools, toolChoice, activeTools: tools.length });",
+					"generateText({ model, providerOptions: { acme: { tools: [] } } });",
+					"generateText({ model, messages: [{ role, tools }] });",
+					"generateText({ model, prompt: flag ? fallback : tools });",
+					"generateText({ model, prompt: join(model, tools), ...tools });",
+					`generateText({ model, prompt: \`\${tools} and \${list({ tools })}\`, ...extra });`,
+					'generateText({ model, prompt: "{ tools }" }); // generateText({ tools })',
+					"streamText({ model, onError: () => { const seen = { tools }; } });",
+					"createGuardedAgent({ model, tools });",
+					"const result = generateText({ model });",
+					"result({ tools });",
+					"const after = { tools };",
+				].join("\n"),
+			});
+		});
+
+		test("does not take the value of an injected function for a model call", async () => {
+			await expectClean({
+				[SOURCE]: [
+					"const deps = { generateText: async (options) => fake(options) };",
+					"const build = async ({ model, tools }) => createGuardedAgent({ model, tools });",
+				].join("\n"),
+			});
+		});
+
+		test("reports the line of the tools key", async () => {
+			await expect(
+				violationsOf({ [SOURCE]: "generateText({\n\tmodel,\n\ttools,\n});\n" }),
+			).resolves.toEqual([`${SOURCE}:3: ${TOOLS} ${GUARDED}`]);
+		});
+
+		test("allows the guarded agent only", async () => {
+			await expectClean({ [GUARDED]: "streamText({ model, tools });\n" });
+			await expectViolation(RULE, { [TOOL_SET]: "streamText({ model, tools });\n" }, TOOLS);
+		});
+	});
+
+	describe("options a model call hides", () => {
+		test.each([
+			["a variable", "const options = { model, tools };\nawait generateText(options);\n"],
+			["a wrapper's parameter", "const ask = (options) => streamText(options);\n"],
+			["a member", "generateText(deps.options);\n"],
+			["the result of a call", "generateText(build({ model }));\n"],
+			["a ternary", "generateText(flag ? first : second);\n"],
+			["the branch of a ternary", "const r = flag ? generateText(first) : undefined;\n"],
+			["type arguments", "generateText<Tools>(options);\n"],
+			["an optional call", "deps.generateText?.(options);\n"],
+			["an alias", "const run = streamText;\nrun(options);\n"],
+			["the low-memory stream", "experimental_streamTextLowMemory(options);\n"],
+		])("detects %s", async (_name, source) => {
+			await expectViolation(RULE, { [SOURCE]: source }, OPAQUE);
+		});
+
+		test("reports the line of the call", async () => {
+			await expect(violationsOf({ [SOURCE]: "\nawait generateText(options);\n" })).resolves.toEqual(
+				[`${SOURCE}:2: ${OPAQUE} ${GUARDED}`],
+			);
+		});
+
+		test("allows literals, declarations, the guarded agent and test code", async () => {
+			const opaque = "generateText(options);\n";
+			await expectClean({
+				[GUARDED]: opaque,
+				"packages/ai-core/src/models/a.test.ts": opaque,
+				"packages/ai-core/src/testing/helpers.ts": opaque,
+				[SOURCE]: [
+					"generateText({ model, prompt });",
+					"generateText(\n\t{ model, prompt },\n);",
+					"generateText({ model, ...options });",
+					"function generateText(options) { return options; }",
+					"const fake = { generateText(options) { return options; } };",
+					"interface Sdk { generateText(options: Options): Result; streamText(options?: Options): Result }",
+					"// generateText(options)",
+				].join("\n"),
+			});
+		});
+	});
+
+	describe("test code", () => {
+		const SOURCE_USING_BOTH = "aciTool.toTool(runtime);\ngenerateText({ model, tools });\n";
+
+		test.each([
+			"packages/ai-core/src/aci/a.test.ts",
+			"packages/ai-core/src/models/a.local.test.ts",
+			"packages/ai-core/src/rag/a.db.test.ts",
+			"packages/ai-core/src/rag/a.pg.test.ts",
+			"packages/ai-core/src/sandbox/a.container.test.ts",
+			"packages/ai-core/src/testing/helpers.ts",
+		])("may call toTool and pass tools in %s", async (file) => {
+			await expectClean({ [file]: SOURCE_USING_BOTH });
+		});
+
+		test.each([
+			"packages/ai-core/src/aci/test.ts",
+			"packages/ai-core/src/aci/a.test.helpers.ts",
+			"apps/web/app/testing/page.tsx",
+			"apps/web/components/Panel.test.tsx",
+			"apps/web/e2e/a.spec.ts",
+		])("does not treat %s as test code", async (file) => {
+			await expect(violationsOf({ [file]: SOURCE_USING_BOTH })).resolves.toHaveLength(2);
+		});
+	});
+
+	test("fails when there is no code to scan", async () => {
+		const root = await fixture({ "README.md": "empty\n" });
+		await expect(run(root, RULE)).rejects.toThrow(`${RULE}: scanned 0 FILES`);
+	});
+
+	// A rescan from each opening would be quadratic and run far past the test timeout.
+	test("scans hostile input in time linear in its length", async () => {
+		const root = await fixture({
+			[SOURCE]: [
+				"generateText<".repeat(20_000),
+				"generateText({ a: ".repeat(20_000),
+				"const { toTool, ".repeat(20_000),
+				"generateText(a, ".repeat(20_000),
+			].join("\n"),
+		});
+		const error = await run(root, RULE).catch((rejection) => rejection);
+		// Only the calls with a variable are violations, all on the last line.
+		const [{ violations }] = error.result.reports;
+		expect(violations).toEqual([`${SOURCE}:4: ${OPAQUE} ${GUARDED}`]);
+	});
+
+	// Reads every source file while the other suites share the machine, so it gets more than 5 s.
+	test("passes on the real repository", { timeout: 30_000 }, async () => {
+		const { reports } = await checkRepoRules({
+			root: path.resolve(import.meta.dirname, ".."),
+			only: [RULE],
+		});
+
+		expect(reports[0].violations).toEqual([]);
+		expect(reports[0].fileCount).toBeGreaterThan(0);
 	});
 });

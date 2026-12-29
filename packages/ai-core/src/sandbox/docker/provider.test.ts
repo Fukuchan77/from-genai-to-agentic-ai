@@ -47,6 +47,7 @@ interface FakeEngineOptions {
 function makeEngine(options: FakeEngineOptions = {}) {
 	const calls: string[] = [];
 	const specs: DockerContainerSpec[] = [];
+	const owners: unknown[] = [];
 	const puts: { id: string; directory: string; name: string; bytes: Uint8Array }[] = [];
 	const logLimits: (number | undefined)[] = [];
 	let counter = 0;
@@ -75,10 +76,11 @@ function makeEngine(options: FakeEngineOptions = {}) {
 			await options.duringCreate?.();
 			return id;
 		},
-		async putFile(id, directory, name, bytes) {
+		async putFile(id, directory, name, bytes, owner) {
 			calls.push(`put:${name}`);
 			maybeFail("putFile");
 			puts.push({ id, directory, name, bytes: bytes.slice() });
+			owners.push(owner);
 			await options.afterPut?.(name);
 		},
 		async start() {
@@ -115,7 +117,7 @@ function makeEngine(options: FakeEngineOptions = {}) {
 			live.delete(id);
 		},
 	};
-	return { engine, calls, specs, puts, logLimits, live };
+	return { engine, calls, specs, puts, owners, logLimits, live };
 }
 
 async function open(
@@ -224,6 +226,15 @@ describe("createDockerProvider", () => {
 			expect(result).not.toHaveProperty("error");
 			expect(puts.map((put) => put.directory)).toEqual(["/work", "/work"]);
 			expect(new TextDecoder().decode(puts[1]?.bytes)).toBe("print('x')");
+		});
+
+		it("leaves the files to root, so the code can read them and not change them", async () => {
+			const { session, owners } = await open();
+			await session.writeFile("data.csv", new Uint8Array([1]));
+
+			await session.runPython("1", RUN);
+
+			expect(owners).toEqual([undefined, undefined]);
 		});
 
 		it("sends the files again to each run's own container", async () => {

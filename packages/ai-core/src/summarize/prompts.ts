@@ -1,4 +1,5 @@
 import type { ModelMessage, TextPart } from "ai";
+import { escapeSourceTags } from "../text-scan";
 import type { CachePolicy } from "./cache-policy";
 import type { Summary } from "./schema";
 
@@ -32,14 +33,6 @@ interface SourceText {
 	readonly text: string;
 	readonly title?: string;
 	readonly withChapters: boolean;
-}
-
-// Any opening or closing `source` tag, whatever its case, spacing or attributes.
-const SOURCE_TAG = /<(\s*\/?\s*source\b[^>]*)>/giu;
-
-/** Escapes every `source` tag in untrusted text so it cannot open or close the data block. */
-function escapeSourceTags(text: string): string {
-	return text.replace(SOURCE_TAG, "&lt;$1&gt;");
 }
 
 function sourceBlock(text: string, title?: string): string {

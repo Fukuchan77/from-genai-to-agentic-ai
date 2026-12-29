@@ -173,3 +173,139 @@ describe("ToolAgentPanel", () => {
 		expect(chat.stop).toHaveBeenCalledTimes(1);
 	});
 });
+
+const warningPart = (kinds: unknown, source: unknown) => ({
+	type: "data-injection-warning",
+	data: { kinds, source },
+});
+
+/** One finished turn: the user's message and the answer with the given parts. */
+const turn = (n: number, ...parts: unknown[]) => [
+	{ id: `u${n}`, role: "user", parts: [{ type: "text", text: `質問 ${n}` }] },
+	{ id: `a${n}`, role: "assistant", parts: [...parts, { type: "text", text: `回答 ${n}` }] },
+];
+
+/** The text of each warning in the answer that shows it, in reading order. */
+function warningsByMessage(): string[][] {
+	return within(screen.getByRole("log", { name: "会話" }))
+		.getAllByRole("listitem")
+		.filter((item) => item.parentElement?.tagName === "OL")
+		.map((item) =>
+			within(item)
+				.queryAllByRole("alert")
+				.map((alert) => alert.textContent ?? ""),
+		);
+}
+
+describe("ToolAgentPanel injection warnings", () => {
+	it("shows the warning with its source in the answer that carried it", () => {
+		chat.state.messages = turn(1, warningPart(["instruction-override"], "webSearch"));
+		renderPanel();
+
+		const [asked, answered] = warningsByMessage();
+		expect(asked).toEqual([]);
+		expect(answered).toHaveLength(1);
+		expect(answered?.[0]).toContain("webSearch");
+		expect(answered?.[0]).toContain("指示の上書き");
+	});
+
+	it("shows nothing when no warning was reported", () => {
+		chat.state.messages = turn(1);
+		renderPanel();
+
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("shows every different warning of one answer", () => {
+		chat.state.messages = turn(
+			1,
+			warningPart(["instruction-override"], "webSearch"),
+			warningPart(["instruction-override"], "readFile"),
+			warningPart(["role-impersonation"], "webSearch"),
+		);
+		renderPanel();
+
+		expect(warningsByMessage()[1]).toHaveLength(3);
+	});
+
+	it("shows identical warnings of one answer once, whatever order the kinds come in", () => {
+		chat.state.messages = turn(
+			1,
+			warningPart(["instruction-override", "delimiter-escape"], "webSearch"),
+			warningPart(["delimiter-escape", "instruction-override", "delimiter-escape"], "webSearch"),
+		);
+		renderPanel();
+
+		expect(warningsByMessage()[1]).toHaveLength(1);
+		expect(screen.getAllByText("区切りの脱出")).toHaveLength(1);
+	});
+
+	it("does not repeat a warning that a later turn reports again from the history", () => {
+		const warning = warningPart(["instruction-override"], "webSearch");
+		chat.state.messages = [...turn(1, warning), ...turn(2, warning), ...turn(3, warning)];
+		renderPanel();
+
+		expect(warningsByMessage().map((alerts) => alerts.length)).toEqual([0, 1, 0, 0, 0, 0]);
+	});
+
+	it("shows a new source or a new kind that arrives with repeated warnings", () => {
+		const old = warningPart(["instruction-override"], "webSearch");
+		chat.state.messages = [
+			...turn(1, old),
+			...turn(2, old, warningPart(["instruction-override"], "readFile")),
+			...turn(3, old, warningPart(["tool-call-induction"], "webSearch")),
+		];
+		renderPanel();
+
+		const shown = warningsByMessage();
+		expect(shown[3]).toHaveLength(1);
+		expect(shown[3]?.[0]).toContain("readFile");
+		expect(shown[5]).toHaveLength(1);
+		expect(shown[5]?.[0]).toContain("ツール呼び出しの誘導");
+	});
+
+	// The source is only the tool's name, so a second bad page from the same tool reads the same.
+	it("shows a warning again when a later turn reports it more times than before", () => {
+		const warning = warningPart(["instruction-override"], "webSearch");
+		chat.state.messages = [
+			...turn(1, warning),
+			...turn(2, warning, warning),
+			...turn(3, warning, warning),
+		];
+		renderPanel();
+
+		expect(warningsByMessage().map((alerts) => alerts.length)).toEqual([0, 1, 0, 1, 0, 0]);
+	});
+
+	it("skips unreadable warning parts and keeps the rest of the screen", () => {
+		chat.state.messages = turn(
+			1,
+			{ type: "data-injection-warning" },
+			{ type: "data-injection-warning", data: null },
+			{ type: "data-injection-warning", data: "instruction-override" },
+			warningPart(undefined, "a"),
+			warningPart("instruction-override", "b"),
+			warningPart([], "c"),
+			warningPart([1, null, { kind: "x" }, ""], "d"),
+		);
+		renderPanel();
+
+		expect(screen.queryByRole("alert")).toBeNull();
+		expect(screen.getByText("回答 1")).toBeTruthy();
+	});
+
+	it("keeps a warning whose source or some kinds are unreadable", () => {
+		chat.state.messages = turn(
+			1,
+			warningPart([{}, "delimiter-escape"], { url: "x" }),
+			warningPart(["role-impersonation"], ""),
+		);
+		renderPanel();
+
+		const alerts = warningsByMessage()[1];
+		expect(alerts).toHaveLength(2);
+		expect(alerts?.[0]).toContain("出所: 不明");
+		expect(alerts?.[0]).toContain("区切りの脱出");
+		expect(alerts?.[1]).toContain("出所: 不明");
+	});
+});

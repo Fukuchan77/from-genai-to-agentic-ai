@@ -91,6 +91,12 @@ describe("adaptMcpTool", () => {
 		expect(adapted({ risk: "destructive" }).risk).toBe("destructive");
 	});
 
+	it("declares its replies as external content for every risk class", () => {
+		for (const risk of ["read-only", "write", "destructive"] as const) {
+			expect(adapted({ risk }).externalContent).toBe("mcp-response");
+		}
+	});
+
 	it("shows the model the server's own JSON Schema", () => {
 		const aciTool = adapted();
 		const modelTool = aciTool.toTool({ clock: createFakeClock(), toolTimeoutMs: 1_000 });

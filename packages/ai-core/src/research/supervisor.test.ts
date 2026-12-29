@@ -7,6 +7,7 @@ import { PlatformError } from "../errors";
 import { defineScenario, type ScenarioTurn } from "../mock/scenario";
 import { createScenarioModel } from "../mock/scenario-model";
 import { createFakeClock } from "../ports/clock";
+import { sanitizeText } from "../safety/sanitize";
 import type { ArxivClient } from "./arxiv/client";
 import type { ArxivPaper } from "./arxiv/types";
 import type { ResearchEvent } from "./subagents";
@@ -295,6 +296,130 @@ describe("runResearch", () => {
 			);
 			expect(tracker.peak).toBe(1);
 			expect(result.calls).toBeGreaterThanOrEqual(2);
+		});
+	});
+
+	describe("markup in the report", () => {
+		const KEPT = "# 調査\n\n## 手法\n- 階層型の計画（2401.01234）が有効。\n";
+
+		async function research(final: string, papers?: readonly ArxivPaper[]) {
+			return await runResearch(
+				params({
+					model: modelOf(scenario({ supervisorFinal: final })),
+					...(papers ? { arxiv: fakeClient({ papers }) } : {}),
+				}),
+			);
+		}
+
+		/** The report without the warning section, which names what was removed. */
+		const bodyOf = (report: string) => report.split("## 引用の確認")[0] ?? "";
+
+		it("removes an unfetched ID that markup was hiding from the check", async () => {
+			const result = await research(`${KEPT}\n手法 X は有効です (2412.<b></b>99999)。`);
+			expect(bodyOf(result.report)).toContain("2401.01234");
+			expect(bodyOf(result.report)).not.toContain("99999");
+			expect(bodyOf(result.report)).not.toContain("手法 X");
+			expect(result.warnings).toHaveLength(1);
+			expect(result.warnings[0]).toContain("「2412.99999」");
+		});
+
+		it("removes a link to an unfetched paper that markup was hiding from the check", async () => {
+			const result = await research(
+				`${KEPT}\n詳しくは [論文](https://arxiv.org/abs/<b></b>2412.99999) を参照。`,
+			);
+			expect(bodyOf(result.report)).not.toContain("arxiv.org");
+			expect(bodyOf(result.report)).not.toContain("99999");
+			expect(result.warnings).toHaveLength(1);
+			expect(result.warnings[0]).toContain("2412.99999");
+		});
+
+		it("checks again when a removal joins the text around it into another unfetched ID", async () => {
+			const result = await research(`${KEPT}\n2401.01234 は 2412.<(2412.11111)b>99999 とは違う。`);
+			expect(bodyOf(result.report)).not.toContain("99999");
+			expect(bodyOf(result.report)).not.toContain("<b>");
+			expect(result.warnings.join("\n")).toContain("「2412.11111」");
+			expect(result.warnings.join("\n")).toContain("「2412.99999」");
+		});
+
+		it("checks again when a removal alone joins the text around it into another ID", async () => {
+			const result = await research(`${KEPT}\n2401.01234 は 2412.(2412.11111)99999 とは違う。`);
+			expect(bodyOf(result.report)).not.toContain("99999");
+			expect(result.warnings.join("\n")).toContain("「2412.11111」");
+			expect(result.warnings.join("\n")).toContain("「2412.99999」");
+		});
+
+		it("keeps the rest of the report when a line starts with an unknown ID and a bracket", async () => {
+			const result = await research(
+				`${KEPT}\n\n2412.99999) と 2401.01234 を比較した。\n\n結論は三つある。`,
+			);
+			expect(bodyOf(result.report)).toContain("と 2401.01234 を比較した。\n\n結論は三つある。");
+			expect(bodyOf(result.report)).not.toContain("2412.99999");
+			expect(result.warnings.join("\n")).toContain("「2412.99999」");
+		});
+
+		it("does not let a line quoted in the warnings complete a tag left open in the body", async () => {
+			const result = await research(
+				`${KEPT}\nFoo et al. onfocus=1 >99999 です\n\n見よ 2412.<x-foo bar`,
+			);
+			expect(result.warnings.join("\n")).toContain("onfocus=1 >99999");
+			expect(result.report).toContain("## 引用の確認");
+			// Sanitizing the whole report on its way out must not take anything away.
+			expect(sanitizeText(result.report)).toEqual({ value: result.report, removed: [] });
+		});
+
+		it("warns once about a line that both checks of one report flag", async () => {
+			const result = await research(
+				`${KEPT}\n既存研究 (2019) もある。\n\n2401.01234 は 2412.<(2412.11111)b>99999 とは違う。`,
+			);
+			expect(result.warnings.filter((warning) => warning.includes("(2019)"))).toHaveLength(1);
+			expect(result.warnings).toHaveLength(3);
+		});
+
+		it("returns an empty report when nothing is left after sanitizing", async () => {
+			const result = await research("<script>alert(1)</script>");
+			expect(result.report).toBe("");
+			expect(result.warnings).toEqual([]);
+			expect(result.missing).toEqual([]);
+		});
+
+		/** An ID that each check uncovers one level deeper. */
+		function nestedId(levels: number): string {
+			let id = "2412.11111";
+			for (let level = 1; level < levels; level += 1) id = `2412.<(${id})b>99999`;
+			return id;
+		}
+
+		it("keeps the report when four checks are enough to settle it", async () => {
+			const result = await research(`${KEPT}\n2401.01234 は ${nestedId(4)} とは違う。`);
+			expect(bodyOf(result.report)).toContain("階層型の計画（2401.01234）が有効。");
+			expect(bodyOf(result.report)).not.toContain("99999");
+		});
+
+		it("drops a report that still changes after four checks, and keeps the warnings", async () => {
+			const result = await research(`${KEPT}\n2401.01234 は ${nestedId(5)} とは違う。`);
+			expect(bodyOf(result.report)).not.toContain("階層型の計画");
+			expect(bodyOf(result.report)).not.toContain("99999");
+			expect(result.report).toContain("## 引用の確認");
+			expect(result.warnings.length).toBeGreaterThan(0);
+		});
+
+		it("returns a report without scripts or executable links", async () => {
+			const result = await research(
+				`${KEPT}\n<script>alert(1)</script>[開く](javascript:alert(1))`,
+			);
+			expect(result.report).not.toContain("<script");
+			expect(result.report).not.toContain("javascript:");
+			expect(result.report).toContain("開く");
+		});
+
+		it("still warns about a paper named without its ID when its title holds markup", async () => {
+			const titled = paper("2401.01234", "Planning with <b>Hierarchical</b> Agents");
+			const result = await research("# 調査\n\nPlanning with <b>Hierarchical</b> Agents は有効。", [
+				titled,
+			]);
+			expect(result.warnings).toEqual([
+				"論文「Planning with Hierarchical Agents」に arXiv ID またはリンクが付いていません。",
+			]);
 		});
 	});
 

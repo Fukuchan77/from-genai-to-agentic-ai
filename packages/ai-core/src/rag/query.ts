@@ -1,8 +1,15 @@
 import type { LanguageModel } from "ai";
 import { DEFAULT_RAG } from "../config/defaults";
 import { PlatformError } from "../errors";
+import { sanitizeText } from "../safety/sanitize";
 import type { StructuredUsage } from "../structured";
-import { type Citation, NO_EVIDENCE_MESSAGE, resolveCitations, streamRagAnswer } from "./answer";
+import {
+	type Citation,
+	NO_EVIDENCE_MESSAGE,
+	type ResolvedCitations,
+	resolveCitations,
+	streamRagAnswer,
+} from "./answer";
 import type { QuerySettings } from "./request-schema";
 import {
 	type RerankOutcome,
@@ -12,6 +19,7 @@ import {
 	type RetrievalTrace,
 	runRetrieval,
 } from "./retrieve";
+import type { ScoredChunk } from "./store";
 
 // The query use case: retrieval, then a grounded answer, as one ordered event stream.
 // The Route Handler maps these events to UI message parts and does nothing else with them.
@@ -32,7 +40,7 @@ export interface RagTraceEvent {
 }
 
 export interface RagResult {
-	/** The answer after citation resolution: footnotes outside the retrieved range are removed. */
+	/** The sanitized answer, without the footnotes outside the retrieved range. */
 	readonly answer: string;
 	readonly citations: Citation[];
 	readonly removedCitations: number[];
@@ -151,6 +159,32 @@ function addChatUsage(
 	};
 }
 
+/** How many checks may change an answer; one that the next check still changes is dropped. */
+const MAX_CITATION_CHECKS = 4;
+
+/**
+ * Resolves the footnotes of the text the reader will see. Markup inside a footnote hides it from the
+ * check, and removing the markup later would bring the footnote back, so the text is sanitized
+ * first. Taking a footnote out can itself join text into markup or into another footnote, so both
+ * repeat until neither changes anything; only text nested on purpose needs many rounds, and it is dropped.
+ */
+export function resolveSanitizedCitations(
+	answerText: string,
+	chunks: readonly ScoredChunk[],
+): ResolvedCitations {
+	const removed = new Set<number>();
+	let text = sanitizeText(answerText).value;
+	for (let checks = 1; ; checks += 1) {
+		const resolved = resolveCitations(text, chunks);
+		for (const ordinal of resolved.removedCitations) removed.add(ordinal);
+		const sanitized = sanitizeText(resolved.answer).value;
+		if (resolved.answer === text && sanitized === text) {
+			return { ...resolved, removedCitations: [...removed] };
+		}
+		text = checks <= MAX_CITATION_CHECKS ? sanitized : "";
+	}
+}
+
 export async function* streamRagQuery(
 	deps: RagQueryDeps,
 	request: RagQueryRequest,
@@ -221,7 +255,7 @@ export async function* streamRagQuery(
 			yield { type: "stage", stage: "generate", status: "done" };
 		}
 
-		const resolved = resolveCitations(text, retrieval.chunks);
+		const resolved = resolveSanitizedCitations(text, retrieval.chunks);
 		yield {
 			type: "result",
 			result: {

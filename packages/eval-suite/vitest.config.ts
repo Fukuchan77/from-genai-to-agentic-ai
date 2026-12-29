@@ -18,7 +18,7 @@ export default defineConfig({
 	root: import.meta.dirname,
 	test: {
 		environment: "node",
-		include: [`tests/**/*.${suite.suffix}.ts`],
+		include: [`src/**/*.${suite.suffix}.ts`, `tests/**/*.${suite.suffix}.ts`],
 		exclude: [...configDefaults.exclude, ...suite.exclude],
 		setupFiles: ["../../tooling/vitest/setup-hermetic.ts"],
 		globalSetup: ["../../tooling/vitest/global-setup-local.ts"],

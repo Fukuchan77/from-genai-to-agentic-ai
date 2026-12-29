@@ -1,18 +1,32 @@
 <!--
 SYNC IMPACT REPORT
-Version Change: 1.2.0 → 1.3.0（MINOR: TypeScript を先行版から stable へ）
+Version Change: 1.3.0 → 1.4.0（MINOR: 原則 7 への例外 2 件の追加と、評価のしきい値の確定）
 Modified Principles:
+  - 7. 秘密情報とサプライチェーンを守る — 「ツール引数の値とプロンプトをログに出さない」への例外を 2 件、
+    条件付きで追加した。(a) 承認の監査記録: gitignore 済みのローカルファイル、権限 0600、認証情報の形を伏せる
+    ことを条件に、ツール引数を記録してよい。(b) ローカル学習用のトレース: 設定で切り替えられ、認証情報を
+    常に除くことを条件に、プロンプト・ツール引数・出力の本文を記録してよい。アプリのログ（`console`）には
+    引き続き出さない（004 plan の検証で、承認の監査と学習用トレースが原則 7 と衝突することが判明したため。
+    学習者の判断、2026-12-14）
+Previous Change (1.2.0 → 1.3.0、MINOR: TypeScript を先行版から stable へ):
   - 8. 事実は実測で確定する — 先行版の例示から TypeScript 7.1 を外した
   - Additional Constraints（ツールチェーン） — TypeScript を 7.1 系 stable の完全一致固定に変更
 Added Sections:
   - none
 Removed Sections:
   - none
+Resolved Deferred Items:
+  - TODO(EVALS_THRESHOLD): 「Evals のしきい値」に確定した値を記した（Regression は 1 試行で全課題合格・gate ごと、
+    Capability は既定 3 試行・成功率 2/3 以上・CI に含めない、1 回の予算は累積 200,000 トークン、
+    飽和と卒業は連続 3 回）
+Other Changes:
+  - Governance の spec 参照規則の機械検証の参照先を、実在する `scripts/no-spec-references.test.mjs` に直した
+    （旧 `tests/repo/no-spec-references.test.ts` は存在しない。規範の範囲は変えない）
 Templates Status:
   ✅ ~/.claude/sdd/templates/specs/plan.md, spec.md, tasks.md - 変更不要
   ✅ AGENTS.md - 変更不要（原則の要約に影響しない）
+  ✅ .sdd/steering/tech.md - 同じ決定を反映済み
 Deferred Items:
-  - TODO(EVALS_THRESHOLD): Capability / 回帰評価の合格しきい値、実行頻度、予算上限（設計フェーズで決定）
   - TODO(BRANCH_COVERAGE): 分岐カバレッジのしきい値（M1 実装後の実測ベースラインで決定）
 -->
 
@@ -135,7 +149,14 @@ RED（失敗を確認）→ GREEN（最小実装）→ REFACTOR の順序を守�
 - API キーは環境変数からのみ読み込み、サーバー側でのみ参照する（`server-only`）。ブラウザ向け
   バンドルに含めてはならない。`.env` をコミットせず、キー名だけの `.env.example` を提供する。
 - 生のプロンプト、ツール引数の値、秘密情報をログに出力しない。シークレットスキャンの結果にも検出値を
-  出力しない。
+  出力しない。例外は次の 2 件だけで、どちらも条件を 1 つでも欠けば許されない。どちらも、アプリのログ
+  （`console`）に出す根拠にはならない。
+  - (a) **承認の監査記録**: 承認・拒否の判断を後から確かめるため、ツール引数を記録してよい。ただし、記録先は
+    アプリのログとは別の、gitignore 済みのローカルファイルで、権限を 0600 とし、認証情報の形をした値を
+    伏せて書くこと。
+  - (b) **ローカル学習用のトレース**: 学習者が実行の中身を観察するため、プロンプト・ツール引数・出力の
+    本文をトレースに記録してよい。ただし、設定で記録の有無を切り替えられ、認証情報を常に（設定にかかわらず）
+    除くこと。
 - 依存解決は公開から 24 時間未満の版を採用しない（`minimumReleaseAge: 1440`）。インストール
   スクリプトは `allowBuilds` で明示許可したパッケージに限り、各エントリに許可理由を記す。CI は
   `--frozen-lockfile` で実行する。
@@ -223,8 +244,16 @@ Reciprocal Rank Fusion、可観測性は OpenTelemetry（OTLP）とする。
 **言語**: spec・解説・UI 文言は日本語。コード、識別子、コメント、コミットメッセージ、PR は英語。
 ルートの `AGENTS.md` は英語で維持する。
 
-**Evals のしきい値**: しきい値の引き下げは PR で明示的に行う。テストを通すための暗黙の引き下げを
-禁ずる。具体的な値は TODO(EVALS_THRESHOLD)。
+**Evals のしきい値**（1.3.0 で確定）: しきい値の引き下げは PR で明示的に行う。テストを通すための暗黙の
+引き下げを禁ずる。
+
+- **Regression 評価**: 1 試行で全課題の合格を要する。`gate` ごとに実行する。
+- **Capability 評価**: 既定で 3 試行とし、成功率 2/3 以上の課題を合格とする。実行はモジュールの完成時と
+  手動（`mise run eval:capability`）で、CI には含めない。
+- **予算**: Capability 評価 1 回の実行は累積 200,000 トークンを上限とする（設定で変更できる）。超えた時点で、
+  残りの課題を「予算切れ」として報告し、合格に数えない。
+- **飽和と卒業**: 同じ課題が連続 3 回合格したとき、飽和と判定する。卒業（Capability から Regression への
+  移行）も、連続 3 回の合格を条件とする。
 
 ## Governance
 
@@ -234,7 +263,7 @@ Reciprocal Rank Fusion、可観測性は OpenTelemetry（OTLP）とする。
 - **spec 参照規則**（1.2.0）: (R-A) 完了した spec は `specs/archive/` へ移し、各ディレクトリの `ARCHIVED.md` で
   参照不要であることを明示する。(R-B) コード・設定・文書は spec のパス・番号・要件 ID を参照しない。必要な情報は
   文書に書く。例外は `specs/` と `.sdd/` の記録、`specs/curriculum/`（カリキュラム本体）。
-  `tests/repo/no-spec-references.test.ts` が機械検証する。
+  `scripts/no-spec-references.test.mjs` が機械検証する。
 - **Amendment procedure**: 変更提案 → レビュー → バージョン昇格 → Sync Impact Report への記録。
   原則の追加・削除・再定義は、影響する `plan.md` / `tasks.md` / `AGENTS.md` の同期確認を伴う。
 - **Versioning policy**（セマンティック）:
@@ -256,15 +285,17 @@ Reciprocal Rank Fusion、可観測性は OpenTelemetry（OTLP）とする。
 | 1.1.0 | 2026-10-16 | MINOR | 原則 1 に、承認済みの spec が教材の対象として要求するマルチエージェント構成（003 Req 4.1、6.1）は実測を採否の条件にせず、コスト上限の設計記録と、単一エージェントとの比較の実測を解説に記録することで足りる、という例外を追加（003 plan の `/sdd-validate-plan` で、plan と憲章の文言の食い違いを解消するため） |
 | 1.2.0 | 2026-12-13 | MINOR | spec 参照規則（R-A: 完了 spec は `specs/archive/` へ、R-B: 成果物は spec を参照しない）を Governance に追加。本文の spec 引用を削除。 |
 | 1.3.0 | 2026-12-22 | MINOR | TypeScript 7.1 の正式版（7.1.2）が公開されたため、ツールチェーンの「7.1 先行版」を「7.1 系 stable の完全一致固定」に改めた（先行版は 7.1.0 stable までという版の方針による） |
+| 1.4.0 | 2026-12-22 | MINOR | 原則 7 に例外 2 件（承認の監査記録、ローカル学習用トレースの本文記録）を条件付きで追加。TODO(EVALS_THRESHOLD) を確定し、「Evals のしきい値」に値を記載。spec 参照規則の検証の参照先を `scripts/no-spec-references.test.mjs` に修正（004 plan）。作業ブランチでは 2026-12-15 に 1.3.0 として起草し、`main` の 1.3.0 と重なったため取り込み時に振り直した |
 
 ### 未決事項（Deferred）
 
-- **TODO(EVALS_THRESHOLD)**: Capability / 回帰評価の合格しきい値、実行頻度、予算上限。M4 の設計時に確定して本憲章へ反映する（MINOR）。
+（TODO(EVALS_THRESHOLD) は 1.4.0 で確定し、「Evals のしきい値」に移した。）
+
 - **TODO(BRANCH_COVERAGE)**: 分岐カバレッジのしきい値。根拠のない数値を先に固定すると原則 8 に反する
   ため、M1 実装後の実測ベースラインを取得してから決める。
 
 ---
 
-**Version**: 1.3.0 |
+**Version**: 1.4.0 |
 **Ratified**: 2026-09-27 |
 **Last amended**: 2026-12-22

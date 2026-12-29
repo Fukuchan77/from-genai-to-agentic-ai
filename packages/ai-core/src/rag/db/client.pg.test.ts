@@ -60,6 +60,8 @@ describe("Compose Postgres", () => {
 			"0001_rag_schema.sql",
 			"0002_helpdesk.sql",
 			"0003_marketing.sql",
+			"0004_agent_memory.sql",
+			"0005_helpdesk_outbox.sql",
 		]);
 		const [version] = await rows<{ extversion: string }>(
 			handle,
@@ -79,6 +81,7 @@ describe("Compose Postgres", () => {
 				WHERE table_schema = 'public' AND table_name LIKE 'helpdesk_%' ORDER BY table_name`,
 		);
 		expect(tables.map((row) => row.table_name)).toEqual([
+			"helpdesk_outbox",
 			"helpdesk_plan_revisions",
 			"helpdesk_tickets",
 		]);
@@ -155,7 +158,7 @@ describe("Compose Postgres", () => {
 			second,
 			sql`SELECT count(*)::int AS count FROM rag_migrations`,
 		);
-		expect(applied?.count).toBe(3);
+		expect(applied?.count).toBe(5);
 	});
 
 	it("stores a chunk through postgres.js and orders neighbours by cosine distance", async () => {

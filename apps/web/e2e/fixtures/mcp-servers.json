@@ -26,7 +26,7 @@
 				},
 				{
 					"name": "writeFile",
-					"risk": "destructive",
+					"risk": "write",
 					"registered": false,
 					"disabledReason": "許可リストにありません。"
 				},

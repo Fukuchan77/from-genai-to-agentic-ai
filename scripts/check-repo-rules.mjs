@@ -22,6 +22,7 @@ export const RULE_NAMES = [
 	"no-sql-raw",
 	"mcp-import-scope",
 	"sandbox-import-scope",
+	"approval-config-scope",
 ];
 
 export class RepoRuleError extends Error {
@@ -288,6 +289,7 @@ function tokenize(source) {
 		if (character === "}") {
 			advance();
 			if (braces.pop() === "template") {
+				push("punctuator", "}$");
 				scanTemplate();
 			} else {
 				push("punctuator", "}");
@@ -624,9 +626,21 @@ function miseSetupCommands(source) {
 
 const WORKFLOW_DIRECTORIES = ["packages/ai-core/src/workflows", "packages/ai-core/src/patterns"];
 /**
- * M3 files whose control flow must be plain code (003 ADR-9): the planner, the re-planner and the
- * moderator decide with structured output, not with an agent loop. The other files of those areas
- * may use `createGuardedAgent`, so only these are scanned, and only the ones that exist.
+ * Files that only compute or sequence runs, yet name the agents' types and stop reasons. They may
+ * import what cannot run an agent: types, and the stop-reason module.
+ */
+const AGENT_TYPE_READER_FILES = [
+	"packages/ai-core/src/harness/run-harness.ts",
+	"packages/ai-core/src/evals/runner.ts",
+	"packages/ai-core/src/evals/graders.ts",
+	"packages/ai-core/src/evals/history.ts",
+];
+const STOP_REASON_MODULE = "packages/ai-core/src/agents/stop-reason";
+/**
+ * Files outside those directories whose control flow must be plain code: the planner, the
+ * re-planner and the moderator decide with structured output, the harness only sequences runs, and
+ * the eval runner, graders and history only compute. The other files of those areas may use
+ * `createGuardedAgent`, so only these are scanned, and only the ones that exist.
  */
 const WORKFLOW_FILES = [
 	"packages/ai-core/src/helpdesk/planner.ts",
@@ -638,6 +652,7 @@ const WORKFLOW_FILES = [
 	"packages/ai-core/src/marketing/moderator.ts",
 	"packages/ai-core/src/marketing/profile.ts",
 	"packages/ai-core/src/marketing/recommend.ts",
+	...AGENT_TYPE_READER_FILES,
 ];
 const MCP_PACKAGE = "@ai-sdk/mcp";
 const MCP_ALLOWED_DIRECTORY = "packages/ai-core/src/mcp/";
@@ -662,6 +677,202 @@ const AGENT_LOOP_ALLOWED_FILES = new Set([
 const AGENT_CLASS_NAMES = new Set(["ToolLoopAgent", "Experimental_Agent"]);
 const AGENTS_PACKAGE_SUBPATH = "@platform/ai-core/agents";
 const SQL_RAW_ALLOWED_FILES = new Set(["packages/ai-core/src/rag/db/migrate.ts"]);
+const GUARDED_AGENT_FILE = "packages/ai-core/src/agents/guarded-agent.ts";
+const TOOL_SET_FILE = "packages/ai-core/src/aci/tool-set.ts";
+/** The AI SDK names that configure approval. */
+const APPROVAL_SETTINGS = new Set([
+	"toolApproval",
+	"needsApproval",
+	"experimental_toolApprovalSecret",
+]);
+/** Every function of `ai` that calls a model and runs the `tools` it is given. */
+const MODEL_CALLS = new Set(["generateText", "streamText", "experimental_streamTextLowMemory"]);
+const TESTING_DIRECTORY = "packages/ai-core/src/testing/";
+const TEST_SUFFIXES = new Set([
+	".test.ts",
+	".local.test.ts",
+	".db.test.ts",
+	".pg.test.ts",
+	".container.test.ts",
+]);
+
+function isTestCode(relativePath) {
+	const suffix = relativePath.match(/(?:\.(?:local|db|pg|container))?\.test\.ts$/u)?.[0];
+	return relativePath.startsWith(TESTING_DIRECTORY) || TEST_SUFFIXES.has(suffix);
+}
+
+/**
+ * Lines that reach the `toTool` method: `.toTool`, `?.toTool`, `["toTool"]`, or a destructuring
+ * pattern such as `const { toTool } = tool`. Declaring a method of that name is not a use.
+ */
+function toToolUses(tokens) {
+	const lines = new Set();
+	// One entry per open brace: the line of a `toTool` bound directly inside it, if any.
+	const braces = [];
+	for (let index = 0; index < tokens.length; index += 1) {
+		const { type, value, line } = tokens[index];
+		if (type === "punctuator" && (value === "{" || value === "${")) braces.push(undefined);
+		if (type === "punctuator" && (value === "}" || value === "}$")) {
+			const bound = braces.pop();
+			if (bound !== undefined && ["=", ":"].includes(tokens[index + 1]?.value)) lines.add(bound);
+		}
+		if (value !== "toTool" || (type !== "identifier" && type !== "string")) continue;
+		const previous = tokens[index - 1]?.value;
+		if (previous === "." || previous === "?." || (type === "string" && previous === "[")) {
+			lines.add(line);
+		} else if (
+			braces.length > 0 &&
+			(previous === "{" || previous === ",") &&
+			["}", ",", ":", "="].includes(tokens[index + 1]?.value)
+		) {
+			braces[braces.length - 1] = line;
+		}
+	}
+	return [...lines];
+}
+
+/** The model calls, and the other names a file gives them. */
+function modelCallNames(tokens) {
+	const names = new Set(MODEL_CALLS);
+	for (const { bindings } of moduleImports(tokens)) {
+		for (const { imported, local } of bindings?.named ?? []) {
+			if (MODEL_CALLS.has(imported)) names.add(local);
+		}
+	}
+	for (let index = 1; index < tokens.length; index += 1) {
+		if (!MODEL_CALLS.has(tokens[index].value)) continue;
+		const previous = tokens[index - 1].value;
+		const next = tokens[index + 1]?.value;
+		// `{ generateText: run } = sdk`, not the value of an object's key (`generateText: async () =>`).
+		const renamed = [",", "}", "="].includes(tokens[index + 3]?.value);
+		if ((previous === "{" || previous === ",") && next === ":" && renamed) {
+			names.add(tokens[index + 2]?.value);
+		}
+		// `const run = generateText;` and `const run = ai.generateText;`
+		const equals = previous === "." ? index - 3 : index - 1;
+		if (tokens[equals]?.value === "=" && next !== "(" && next !== "<") {
+			names.add(tokens[equals - 1]?.value);
+		}
+	}
+	return names;
+}
+
+/** Maps each `<` to the index just past its closing `>`, in one pass so that the scan stays linear. */
+function typeArgumentEnds(tokens) {
+	const ends = new Map();
+	const open = [];
+	for (const [index, { type, value }] of tokens.entries()) {
+		if (type !== "punctuator") continue;
+		if (value === "<") open.push(index);
+		if (!/^>+$/u.test(value)) continue;
+		for (let count = 0; count < value.length && open.length > 0; count += 1) {
+			ends.set(open.pop(), index + 1);
+		}
+	}
+	return ends;
+}
+
+/** The model calls of a file: the line of its name, and its opening parenthesis. */
+function modelCalls(tokens) {
+	const names = modelCallNames(tokens);
+	const ends = typeArgumentEnds(tokens);
+	const calls = [];
+	for (const [index, { type, value, line }] of tokens.entries()) {
+		if (!names.has(value)) continue;
+		const indexed = type === "string" && tokens[index - 1]?.value === "[";
+		if (type !== "identifier" && !indexed) continue;
+		let open = index + (indexed ? 2 : 1);
+		if (tokens[open]?.value === "?.") open += 1;
+		if (tokens[open]?.value === "<") open = ends.get(open);
+		if (tokens[open]?.value === "(") calls.push({ open, line });
+	}
+	return calls;
+}
+
+/** Maps each `(` to the index of its `)`. */
+function parenthesisEnds(tokens) {
+	const ends = new Map();
+	const open = [];
+	for (const [index, { type, value }] of tokens.entries()) {
+		if (type !== "punctuator") continue;
+		if (value === "(") open.push(index);
+		if (value === ")" && open.length > 0) ends.set(open.pop(), index);
+	}
+	return ends;
+}
+
+/**
+ * Lines where a model call is given something other than an object literal, so that its options
+ * (and a `tools` among them) cannot be read here. Declaring a function of that name is not a call.
+ */
+function opaqueModelCalls(tokens) {
+	const ends = parenthesisEnds(tokens);
+	const lines = new Set();
+	for (const { open, line } of modelCalls(tokens)) {
+		const first = tokens[open + 1];
+		if (first === undefined || first.value === "{" || first.value === ")") continue;
+		// `function generateText(options) {`, a method `generateText(options) {`, and the parameter
+		// of a signature: `generateText(options: Options)`, `generateText(options?: Options)`.
+		if (tokens[ends.get(open) + 1]?.value === "{") continue;
+		const second = tokens[open + 2]?.value;
+		if (second === ":" || (second === "?" && tokens[open + 3]?.value === ":")) continue;
+		lines.add(line);
+	}
+	return [...lines];
+}
+
+/** True when the token names a `tools` key: `tools`, `"tools"`, or `["tools"]` in an object. */
+function isToolsKey(tokens, index) {
+	const { type, value } = tokens[index];
+	if (value !== "tools" || (type !== "identifier" && type !== "string")) return false;
+	const margin = tokens[index - 1]?.value === "[" && tokens[index + 1]?.value === "]" ? 2 : 1;
+	const previous = tokens[index - margin]?.value;
+	return (
+		(previous === "{" || previous === ",") &&
+		[":", ",", "}", "("].includes(tokens[index + margin]?.value)
+	);
+}
+
+/**
+ * Lines where a model call is given a `tools` option: a key of an object
+ * literal passed as the argument, or of one spread into it. A `tools` key below a property value
+ * belongs to that property and is not reported.
+ */
+function toolsGivenToModelCalls(tokens) {
+	const callParentheses = new Set(modelCalls(tokens).map(({ open }) => open));
+	const frames = [];
+	const lines = new Set();
+	// Whether the keys of an object opened here reach a model call.
+	const forwarded = () => {
+		const parent = frames.at(-1);
+		if (parent === undefined) return false;
+		return parent.forwards && (parent.bracket !== "{" || parent.slot === "spread");
+	};
+	for (const [index, { type, value, line }] of tokens.entries()) {
+		if (isToolsKey(tokens, index)) {
+			// A computed key sits one bracket deeper than the object that owns it.
+			const owner = frames.at(tokens[index - 1].value === "[" ? -2 : -1);
+			if (owner?.bracket === "{" && owner.forwards && owner.slot === "key") lines.add(line);
+		}
+		if (type !== "punctuator") continue;
+		const frame = frames.at(-1);
+		if (value === "(") {
+			frames.push({ bracket: "(", forwards: callParentheses.has(index) || forwarded() });
+		} else if (value === "{") {
+			frames.push({ bracket: "{", forwards: forwarded(), slot: "key" });
+		} else if (value === "[" || value === "${") {
+			frames.push({ bracket: value, forwards: false });
+		} else if (value === ")" || value === "]" || value === "}" || value === "}$") {
+			frames.pop();
+		} else if (frame?.bracket === "{") {
+			if (value === ",") frame.slot = "key";
+			// A spread has no key, so a `:` inside one belongs to a ternary.
+			if (value === "..." && frame.slot === "key") frame.slot = "spread";
+			if (value === ":" && frame.slot === "key") frame.slot = "value";
+		}
+	}
+	return [...lines];
+}
 
 /** True for an import of the agents area: `../agents`, `../../agents/x`, `@platform/ai-core/agents`. */
 function importsAgentsArea(source) {
@@ -669,6 +880,19 @@ function importsAgentsArea(source) {
 		return true;
 	}
 	return source.startsWith(".") && source.split("/").includes("agents");
+}
+
+/**
+ * True for an import that brings nothing able to run an agent: `import type`, or anything imported
+ * from the stop-reason module. A re-export passes values on, so it never counts. Neither does
+ * `import { type X }`: with `verbatimModuleSyntax` it stays in the output and loads the module.
+ */
+function importsNoAgent(relativePath, tokens, { source, start }) {
+	if (tokens[start].value === "export") return false;
+	const resolved = path.posix.join(path.posix.dirname(relativePath), source);
+	if (resolved === STOP_REASON_MODULE) return true;
+	// `import type from "x"` and `import type, { a } from "x"` bind a value named `type`.
+	return tokens[start + 1]?.value === "type" && !["from", ","].includes(tokens[start + 2]?.value);
 }
 
 /**
@@ -806,7 +1030,7 @@ const runners = {
 		const { files, code } = await codeFiles(root, ["apps", "packages"]);
 		const violations = [];
 		for (const file of code) {
-			if (file.relativePath === "packages/ai-core/src/agents/guarded-agent.ts") continue;
+			if (file.relativePath === GUARDED_AGENT_FILE) continue;
 			const { tokens } = file;
 			const ai = aiImports(tokens);
 			const constructors = new Set([
@@ -1185,9 +1409,12 @@ const runners = {
 		const detail = "workflows and patterns must not use the agent loop";
 		for (const file of await readCodeFiles(root, files)) {
 			if (AGENT_LOOP_ALLOWED_FILES.has(file.relativePath)) continue;
+			const readsTypes = AGENT_TYPE_READER_FILES.includes(file.relativePath);
 			const lines = new Set();
 			for (const imported of moduleImports(file.tokens)) {
-				if (importsAgentsArea(imported.source)) lines.add(file.tokens[imported.start].line);
+				if (!importsAgentsArea(imported.source)) continue;
+				if (readsTypes && importsNoAgent(file.relativePath, file.tokens, imported)) continue;
+				lines.add(file.tokens[imported.start].line);
 			}
 			for (const [index, token] of file.tokens.entries()) {
 				if (token.type === "identifier" && AGENT_CLASS_NAMES.has(token.value)) {
@@ -1305,6 +1532,64 @@ const runners = {
 			if (SQL_RAW_ALLOWED_FILES.has(file.relativePath)) continue;
 			for (const { line, member } of rawSqlUses(file.tokens)) {
 				violations.push(violation(file.relativePath, line, `sql.${member} is forbidden`));
+			}
+		}
+		return { fileCount: files.length, violations };
+	},
+
+	/**
+	 * Keeps one path to a tool that changes something: only the guarded agent configures approval and
+	 * gives tools to a model, and only the tool set converts an ACI tool into an SDK tool.
+	 *
+	 * Test code is exempt from the two call checks, not from the approval settings.
+	 *
+	 * A model call must be given an object literal, because options passed as a variable could hold
+	 * `tools`. This reads tokens, not types or data flow, and does not detect: a variable spread into
+	 * the literal (`{ ...options }`); a key built at run time or written as a template literal;
+	 * `generateText.call` / `.apply` / `.bind`; a model call passed as a value
+	 * (`retry(generateText, options)`); one of these functions under a name that another
+	 * module re-exported it as, or that it got through a typed declaration, a ternary, `??` or an
+	 * object's property; or `toTool` destructured through a nested pattern, in the parameter of an
+	 * arrow function or in a `for…of`. It also reports two harmless forms: a call of a function that
+	 * is the value of a key with one of these names (`{ generateText: ask }`), and a declaration of
+	 * such a name with a rest parameter.
+	 */
+	async "approval-config-scope"(root) {
+		const { files, code } = await codeFiles(
+			root,
+			SCOPED_IMPORT_DIRECTORIES,
+			SCOPED_IMPORT_EXTENSIONS,
+		);
+		const violations = [];
+		for (const { relativePath, tokens } of code) {
+			const report = (line, detail) => violations.push(violation(relativePath, line, detail));
+			const guarded = relativePath === GUARDED_AGENT_FILE;
+			if (!guarded) {
+				for (const { type, value, line } of tokens) {
+					if ((type === "identifier" || type === "string") && APPROVAL_SETTINGS.has(value)) {
+						report(line, `approval settings may appear only in ${GUARDED_AGENT_FILE} (${value})`);
+					}
+				}
+			}
+			if (isTestCode(relativePath)) continue;
+			if (relativePath !== TOOL_SET_FILE) {
+				for (const line of toToolUses(tokens)) {
+					report(line, `toTool may be called only in ${TOOL_SET_FILE}`);
+				}
+			}
+			if (!guarded) {
+				for (const line of toolsGivenToModelCalls(tokens)) {
+					report(
+						line,
+						`tools may be passed to generateText or streamText only in ${GUARDED_AGENT_FILE}`,
+					);
+				}
+				for (const line of opaqueModelCalls(tokens)) {
+					report(
+						line,
+						`a model call must be given its options as an object literal outside ${GUARDED_AGENT_FILE}`,
+					);
+				}
 			}
 		}
 		return { fileCount: files.length, violations };

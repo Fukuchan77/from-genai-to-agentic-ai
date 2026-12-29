@@ -1,4 +1,5 @@
 import { MODEL_TIERS, type ModelGateway, type ResolvedModel } from "../models";
+import { withSpan } from "../observability/span";
 import type { StructuredUsage } from "../structured";
 
 export type ModelTier = "light" | "capable";
@@ -100,17 +101,26 @@ export interface RouteByDifficultyResult<T> {
 export async function routeByDifficulty<T>(
 	params: RouteByDifficultyParams<T>,
 ): Promise<RouteByDifficultyResult<T>> {
+	return withSpan("workflow.model_routing", {}, () => classifyAndAnswer(params));
+}
+
+async function classifyAndAnswer<T>(
+	params: RouteByDifficultyParams<T>,
+): Promise<RouteByDifficultyResult<T>> {
 	const { signal, tiers } = params;
 	signal?.throwIfAborted();
-	const classification = await params.classifyDifficulty({
-		input: params.input,
-		light: tiers.light,
-		signal,
-	});
+	const classification = await withSpan("workflow.model_routing.classify", {}, () =>
+		params.classifyDifficulty({ input: params.input, light: tiers.light, signal }),
+	);
 	signal?.throwIfAborted();
 	const tier: ModelTier = classification.difficulty === "easy" ? "light" : "capable";
 	const model = tiers[tier];
-	const answer = await params.run(params.input, model, signal);
+	const answer = await withSpan(
+		"workflow.model_routing.answer",
+		// Closed values only; the reason is the model's own text.
+		{ "workflow.difficulty": classification.difficulty, "workflow.tier": tier },
+		() => params.run(params.input, model, signal),
+	);
 	return {
 		difficulty: classification.difficulty,
 		reason: classification.reason,

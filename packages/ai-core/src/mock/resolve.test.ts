@@ -12,7 +12,13 @@ import {
 	MockFixtureMissingError,
 	resolveMockResponse,
 } from "./resolve";
-import { defineScenario, type ScenarioDefinition, type ScenarioMatch } from "./scenario";
+import {
+	defineScenario,
+	deriveScenarioContext,
+	type ScenarioDefinition,
+	type ScenarioMatch,
+	scenarioMatches,
+} from "./scenario";
 
 const directories: string[] = [];
 afterEach(async () =>
@@ -207,5 +213,82 @@ describe("resolveMockResponse", () => {
 			}),
 		);
 		await expect(createCassetteStore(directory).get(key)).rejects.toThrow();
+	});
+});
+
+type ToolMessage = Extract<LanguageModelV4CallOptions["prompt"][number], { role: "tool" }>;
+type ResultPart = Extract<ToolMessage["content"][number], { type: "tool-result" }>;
+
+/** A request whose last message holds the given results, one call each. */
+function afterResults(...outputs: ResultPart["output"][]): LanguageModelV4CallOptions {
+	return {
+		prompt: [
+			{ role: "user", content: [{ type: "text", text: "go" }] },
+			{
+				role: "tool",
+				content: outputs.map((output, index) => ({
+					type: "tool-result",
+					toolCallId: `call-${index}`,
+					toolName: `tool${index}`,
+					output,
+				})),
+			},
+		],
+	};
+}
+
+const kindOf = (params: LanguageModelV4CallOptions) =>
+	deriveScenarioContext(params, "chat").toolResultKind;
+
+const DENIED: ResultPart["output"] = { type: "execution-denied", reason: "no" };
+const DONE: ResultPart["output"] = { type: "json", value: { ok: true, data: "done" } };
+
+describe("the kind of the last tool result", () => {
+	it.each([
+		["a successful outcome", DONE, "success"],
+		[
+			"delimited text",
+			{ type: "text", value: "<external-content>x</external-content>" },
+			"success",
+		],
+		["a value that is no outcome", { type: "json", value: null }, "success"],
+		["a list", { type: "json", value: [false] }, "success"],
+		[
+			"a successful call whose data says ok: false",
+			{ type: "json", value: { ok: true, data: { ok: false } } },
+			"success",
+		],
+		["a refused approval", DENIED, "denied"],
+		[
+			"a failed outcome",
+			{ type: "json", value: { ok: false, failure: { kind: "timeout" } } },
+			"failed",
+		],
+		["a call the SDK could not make", { type: "error-text", value: "unavailable" }, "failed"],
+		["a structured error", { type: "error-json", value: { message: "x" } }, "failed"],
+	] as const)("is read from %s", (_name, output, kind) => {
+		expect(kindOf(afterResults(output as ResultPart["output"]))).toBe(kind);
+	});
+
+	it("belongs to the same result as the tool name", () => {
+		const context = deriveScenarioContext(afterResults(DONE, DENIED), "chat");
+
+		expect(context).toMatchObject({ toolResultFor: "tool1", toolResultKind: "denied" });
+	});
+
+	it("is absent when the request does not end with a tool result", () => {
+		expect(deriveScenarioContext(params(), "chat")).not.toHaveProperty("toolResultKind");
+	});
+
+	it("narrows only the matches that name it", () => {
+		const denied = deriveScenarioContext(afterResults(DENIED), "chat");
+
+		expect(scenarioMatches({ toolResultKind: "denied" }, denied)).toBe(true);
+		expect(scenarioMatches({ toolResultKind: "success" }, denied)).toBe(false);
+		expect(scenarioMatches({ toolResultFor: "tool0" }, denied)).toBe(true);
+		expect(scenarioMatches({}, denied)).toBe(true);
+		expect(
+			scenarioMatches({ toolResultKind: "success" }, deriveScenarioContext(params(), "chat")),
+		).toBe(false);
 	});
 });

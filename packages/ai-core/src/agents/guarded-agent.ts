@@ -1,8 +1,9 @@
 import {
 	APICallError,
-	type Instructions,
+	InvalidToolInputError,
 	type LanguageModel,
 	type LanguageModelUsage,
+	NoSuchToolError,
 	type StepResult,
 	type StopCondition,
 	ToolLoopAgent,
@@ -10,11 +11,15 @@ import {
 	type ToolSet,
 } from "ai";
 import type { FatalErrorCode, FatalLatch } from "../aci/fatal";
-import { fatalLatchOf } from "../aci/tool-set";
-import type { GuardedToolSet } from "../aci/types";
+import { asRiskAware, fatalLatchOf, gateHandleOf } from "../aci/tool-set";
+import type { GuardedToolSet, ToolRisk } from "../aci/types";
 import { ConfigError } from "../config/load";
+import type { RenderedSystemPrompt } from "../context/system-prompt";
 import { PlatformError, type PlatformErrorCode } from "../errors";
 import type { Clock } from "../ports/clock";
+import type { ApprovalBinding } from "../safety/approval-gate";
+import type { ApprovalDecision } from "../safety/approval-policy";
+import type { StepView } from "./observer";
 import { createRunStopConditions } from "./stop-conditions";
 import { type AbortCause, deriveStopReason, type StopReason } from "./stop-reason";
 
@@ -84,21 +89,37 @@ export interface RunObserver {
 	onRunEnd(summary: AgentRunSummary): void;
 }
 
+/** How the run's LLM and tool calls are traced. */
+export interface TelemetrySettings {
+	/** The name the run's telemetry is grouped under. */
+	readonly functionId: string;
+	/** Whether prompts, tool inputs and outputs are recorded in the telemetry. */
+	readonly recordContent: boolean;
+}
+
 export interface GuardedAgentOptions<TOOLS extends ToolSet> {
 	readonly model: LanguageModel;
-	readonly instructions: Instructions;
+	/** Only `SystemPromptTemplate.render` produces one; a plain string is a type error. */
+	readonly instructions: RenderedSystemPrompt;
 	/** Only `buildToolSet` produces one; a raw `ToolSet` is a type error (constitution 6). */
 	readonly tools: GuardedToolSet<TOOLS>;
 	readonly limits: LoopLimits;
 	readonly clock: Clock;
+	/**
+	 * The run's approval gate binding (`ApprovalGate.bind`). A tool set with a `write` or
+	 * `destructive` tool needs it: without one the agent cannot be created. The agent hands the
+	 * binding's policy and signing key to the SDK, which stops the loop at a call that needs the
+	 * learner's approval and checks the signature of a resumed approval.
+	 */
+	readonly approval?: ApprovalBinding | undefined;
 	/** The caller's abort (`request.signal` in a Route Handler). */
 	readonly signal: AbortSignal;
 	readonly observers?: readonly RunObserver[] | undefined;
 	/**
-	 * Receives an exception thrown by an observer's `onRunEnd`, with that observer. The run's
-	 * outcome, `done` and the other observers are unaffected either way. Defaults to a no-op; an
-	 * implementation must not log the error's message or the summary's raw values (constitution 7).
-	 * An exception thrown by this callback itself is ignored.
+	 * Receives an exception thrown by an observer's `onStepEnd` or `onRunEnd`, with that observer.
+	 * The run's outcome, `done` and the other observers are unaffected either way. Defaults to a
+	 * no-op; an implementation must not log the error's message, the step's content or the summary's
+	 * raw values (constitution 7). An exception thrown by this callback itself is ignored.
 	 */
 	readonly onObserverError?: ((error: unknown, observer: RunObserver) => void) | undefined;
 	/**
@@ -106,6 +127,18 @@ export interface GuardedAgentOptions<TOOLS extends ToolSet> {
 	 * the agent runs with the same `num_ctx` as chat and summaries.
 	 */
 	readonly providerOptions?: ToolLoopAgentSettings<never, TOOLS>["providerOptions"] | undefined;
+	/**
+	 * Given to the SDK unchanged; it runs before every step. A `messages` override carries forward
+	 * to the later steps, while `activeTools` applies to that step only. The run's abort signal does
+	 * not reach it: a step it never finishes preparing still ends with the run, but its own work
+	 * (e.g. a summarising LLM call) has to be cancelled by the function itself.
+	 */
+	readonly prepareStep?: ToolLoopAgentSettings<never, TOOLS>["prepareStep"] | undefined;
+	/**
+	 * Traces the run. Without it the agent passes no telemetry setting, which leaves the SDK's
+	 * default: nothing is traced unless an integration was registered globally.
+	 */
+	readonly telemetry?: TelemetrySettings | undefined;
 }
 
 /** The `run` message metadata sent with the UI stream's `finish` chunk. */
@@ -134,15 +167,18 @@ export interface GuardedAgent<TOOLS extends ToolSet = ToolSet> {
 	/**
 	 * Pass to `createAgentUIStreamResponse` as `onError`. Finalises the summary (`aborted` /
 	 * `timeout` when the composed signal aborted, `error` otherwise) and returns a learner-facing
-	 * message that never contains the raw error.
+	 * message that never contains the raw error. A tool call the SDK rejected (unknown tool name,
+	 * invalid input) does not finalise: the model is told and the run goes on.
 	 */
 	readonly onError: (error: unknown) => string;
 	/** The finalised summary. Throws `PlatformError` before the run has ended. */
 	summary(): AgentRunSummary;
 	/**
-	 * Resolves with the summary once it is finalised. It settles on every path: the UI stream, a
-	 * direct `agent.stream()` (through the `streamText` `onError` / `onEnd`) and a direct
-	 * `agent.generate()` (which finalises with the error before rethrowing it).
+	 * Resolves with the summary once it is finalised: through the UI stream, a direct
+	 * `agent.stream()` (the `streamText` `onError` / `onStepError` / `onEnd`) or a direct
+	 * `agent.generate()` (which finalises with the error before rethrowing it). A stream is only
+	 * read on demand: one that is never read, or whose reader cancels, may reach neither its end
+	 * nor its error, and then settles when `abortSignal` aborts, at the latest at the deadline.
 	 */
 	readonly done: Promise<AgentRunSummary>;
 }
@@ -155,6 +191,18 @@ const ERROR_TEXT: Readonly<Record<StopReason, string>> = {
 	aborted: "エージェントの実行を中断しました。",
 	timeout: "実行時間の上限に達したため、エージェントを停止しました。",
 };
+
+const TOOL_CALL_ERROR_TEXT = "ツールを呼び出せませんでした。";
+
+/**
+ * The UI stream gives `onError` the failed tool calls as well as the errors that end a run. Only
+ * the SDK's two rejections of a call, found by their own markers, are known not to end it.
+ * Everything else counts as a run error, including what a tool's `execute` throws: the value alone
+ * cannot be told from a stream error. ACI tools return their failures as results instead.
+ */
+function isRejectedToolCall(error: unknown): boolean {
+	return NoSuchToolError.isInstance(error) || InvalidToolInputError.isInstance(error);
+}
 
 function assertValidLimits(limits: LoopLimits): void {
 	for (const field of LOOP_LIMIT_FIELDS) {
@@ -176,6 +224,87 @@ function assertToolCount(tools: ToolSet): void {
 	}
 }
 
+/** A tool set with a `write` or `destructive` tool must come with the run's approval binding. */
+function assertApprovalBinding(tools: GuardedToolSet, approval: ApprovalBinding | undefined): void {
+	if (approval !== undefined) {
+		assertSameGate(tools, approval);
+		return;
+	}
+	const aware = asRiskAware(tools);
+	const risky = Object.keys(tools).find((name) => aware.riskOf(name) !== "read-only");
+	if (risky !== undefined) {
+		throw new ConfigError(
+			`ツール「${risky}」は write / destructive のツールです。承認ゲートの結合（approval）なしではエージェントを作れません。`,
+		);
+	}
+}
+
+/**
+ * The approval must come from the gate and run the tool set was built with: a binding of another
+ * gate decides with another ledger and key, so approvals would never match the tools' consumption.
+ * A tool set built without a gate has nothing to differ from.
+ */
+function assertSameGate(tools: GuardedToolSet, approval: ApprovalBinding): void {
+	const built = gateHandleOf(tools) as { gate?: unknown; runId?: unknown } | undefined;
+	if (built === undefined) return;
+	if (built.gate !== approval.handle.gate || built.runId !== approval.handle.runId) {
+		throw new ConfigError(
+			"approval のゲートと実行が、ツール集合を組み立てたときの runtime.gate と一致しません。同じゲートの同じ実行のハンドルで組み立ててください。",
+		);
+	}
+}
+
+const POLICY_FAILURE_REASON = "The approval policy could not decide, so the call was denied.";
+
+/**
+ * The SDK's per-call approval function. The binding's decision (`not-applicable`,
+ * `user-approval` or a denial) is already in the SDK's status shape and passes through unchanged:
+ * `user-approval` makes the SDK stop without running the tool. A policy that throws denies the
+ * call, so a broken policy never lets a tool run.
+ */
+function toolApprovalFrom(
+	approval: ApprovalBinding,
+): (options: {
+	readonly toolCall: { readonly toolName: string; readonly input: unknown };
+}) => ApprovalDecision {
+	return ({ toolCall }) => {
+		try {
+			return approval.policy(toolCall.toolName, toolCall.input);
+		} catch {
+			return { type: "denied", reason: POLICY_FAILURE_REASON };
+		}
+	};
+}
+
+function telemetryOptions({ functionId, recordContent }: TelemetrySettings) {
+	return {
+		isEnabled: true,
+		functionId,
+		recordInputs: recordContent,
+		recordOutputs: recordContent,
+	};
+}
+
+/**
+ * A name that is not in the set (the model can invent one) has no risk class. It never runs, but it
+ * is reported as the most severe class, so that nothing reading the steps takes it for harmless.
+ */
+function reportedRisk(tools: GuardedToolSet, toolName: string): ToolRisk {
+	try {
+		return asRiskAware(tools).riskOf(toolName);
+	} catch {
+		return "destructive";
+	}
+}
+
+/** What observers are given about a step; frozen because they all share it. */
+function stepView<TOOLS extends ToolSet>(tools: GuardedToolSet, step: StepResult<TOOLS>): StepView {
+	const toolCalls = step.toolCalls.map(({ toolName, input }) =>
+		Object.freeze({ name: toolName, input, risk: reportedRisk(tools, toolName) }),
+	);
+	return Object.freeze({ toolCalls: Object.freeze(toolCalls), text: step.text });
+}
+
 function runErrorCode(error: unknown): AgentRunErrorCode {
 	if (error instanceof PlatformError) return error.code;
 	if (APICallError.isInstance(error)) return "provider-unavailable";
@@ -188,7 +317,7 @@ function runError(error: unknown): AgentRunError {
 
 /**
  * Reads only the latch, never a tool result. A stop condition (not an abort) ends the loop because
- * an abort drops the stream's `finish` part and `onEnd` (spike S-1), and the learner-facing message
+ * an abort drops the stream's `finish` part and `onEnd`, and the learner-facing message
  * rides on `finish`.
  */
 function latchTripped(latch: FatalLatch): StopCondition<ToolSet> {
@@ -196,8 +325,10 @@ function latchTripped(latch: FatalLatch): StopCondition<ToolSet> {
 }
 
 /**
- * `generateText` has no `onError` and rejects instead, so a direct `agent.generate()` that throws
- * would leave `done` pending. This subclass finalises the run with the error, then rethrows it.
+ * The SDK reports a throwing `agent.generate()` through `onError` and `onStepError`, but neither
+ * sees an abort or timeout the run's signal knows nothing about that strikes outside a model step
+ * (e.g. a summarising call in `prepareStep` timing out on its own). This subclass finalises the run
+ * with whatever is thrown, then rethrows it, so `done` cannot be left pending.
  */
 class GuardedToolLoopAgent<TOOLS extends ToolSet> extends ToolLoopAgent<never, TOOLS> {
 	readonly #finalise: (error: unknown) => void;
@@ -224,14 +355,16 @@ class GuardedToolLoopAgent<TOOLS extends ToolSet> extends ToolLoopAgent<never, T
  * deadline) are always set, the composed abort signal enforces `maxDurationMs` even while an LLM
  * call hangs, and the run summary is finalised exactly once — by `onEnd` on a normal end, by the
  * composed signal's `abort` event, by the `streamText` `onError` (which also replaces the AI SDK
- * default that logs the raw error), by a rejected `agent.generate()`, or by the UI stream's
- * `onError` — whichever comes first.
+ * default that logs the raw error) or `onStepError` (a provider stream that itself errors), by a
+ * rejected `agent.generate()`, or by the UI stream's `onError` (except for a rejected tool call) —
+ * whichever comes first.
  */
 export function createGuardedAgent<TOOLS extends ToolSet>(
 	options: GuardedAgentOptions<TOOLS>,
 ): GuardedAgent<TOOLS> {
 	assertValidLimits(options.limits);
 	assertToolCount(options.tools);
+	assertApprovalBinding(options.tools, options.approval);
 	// The latch is the one the tool set was built with (`runtime.fatal`): one instance, no mismatch.
 	const fatal = fatalLatchOf(options.tools);
 	if (fatal?.error !== undefined) {
@@ -265,13 +398,14 @@ export function createGuardedAgent<TOOLS extends ToolSet>(
 			: "caller";
 	}
 
-	function finalise(error?: unknown): AgentRunSummary {
+	/** Passing an argument marks the run as failed, whatever its value: a stream can error with none. */
+	function finalise(...failure: readonly [error?: unknown]): AgentRunSummary {
 		if (finalSummary !== undefined) return finalSummary;
 		abortSignal.removeEventListener("abort", onAbort);
 		// A tripped latch outranks an abort that arrives with it (S-1: an abort would drop `finish`).
 		const latched = fatal?.error;
 		const abort = latched === undefined ? abortCause() : undefined;
-		const errored = latched !== undefined || (abort === undefined && error !== undefined);
+		const errored = latched !== undefined || (abort === undefined && failure.length > 0);
 		const summary: AgentRunSummary = Object.freeze({
 			stopReason: deriveStopReason({ ...(abort ? { abort } : {}), errored, fired: record }),
 			steps,
@@ -281,7 +415,7 @@ export function createGuardedAgent<TOOLS extends ToolSet>(
 			error: errored
 				? Object.freeze(
 						latched === undefined
-							? runError(error)
+							? runError(failure[0])
 							: { code: latched.code, message: latched.learnerMessage },
 					)
 				: undefined,
@@ -323,6 +457,14 @@ export function createGuardedAgent<TOOLS extends ToolSet>(
 		steps += 1;
 		addUsage(step.usage);
 		for (const call of step.toolCalls) toolsCalled.push(call.toolName);
+		const view = stepView(options.tools, step);
+		for (const observer of observers) {
+			try {
+				observer.onStepEnd?.(view);
+			} catch (error) {
+				reportObserverError(error, observer);
+			}
+		}
 	};
 	// The cast resolves `ToolsContextSettings<TOOLS>`, a conditional type TypeScript cannot evaluate
 	// for a generic TOOLS. ACI tools take no `toolsContext`, so the settings need none.
@@ -334,6 +476,14 @@ export function createGuardedAgent<TOOLS extends ToolSet>(
 			? stopWhen
 			: [...stopWhen, latchTripped(fatal)]) satisfies StopCondition<TOOLS>[],
 		...(options.providerOptions ? { providerOptions: options.providerOptions } : {}),
+		...(options.prepareStep ? { prepareStep: options.prepareStep } : {}),
+		...(options.telemetry ? { telemetry: telemetryOptions(options.telemetry) } : {}),
+		...(options.approval
+			? {
+					toolApproval: toolApprovalFrom(options.approval),
+					experimental_toolApprovalSecret: options.approval.secret,
+				}
+			: {}),
 		onStepEnd,
 		onEnd: () => {
 			finalise();
@@ -344,6 +494,12 @@ export function createGuardedAgent<TOOLS extends ToolSet>(
 		// Finalising here also settles `done` when `agent.stream()` is consumed directly, and it runs
 		// before `onEnd`, which `streamText` still calls after a mid-stream error part.
 		onError: ({ error }: { readonly error: unknown }) => {
+			finalise(error);
+		},
+		// When the provider's stream itself errors (a dropped connection, not an `error` part),
+		// `streamText` errors its own stream and calls neither `onError` nor `onEnd`. This is the one
+		// callback it still runs, and the reader gets the original error either way.
+		onStepError: ({ error }: { readonly error: unknown }) => {
 			finalise(error);
 		},
 	} as unknown as ToolLoopAgentSettings<never, TOOLS>;
@@ -362,7 +518,8 @@ export function createGuardedAgent<TOOLS extends ToolSet>(
 		// every stop condition has been evaluated by then, so the result equals the `onEnd` one.
 		messageMetadata: ({ part }: { readonly part: { readonly type: string } }) =>
 			part.type === "finish" ? { run: finalise() } : undefined,
-		onError: (error: unknown) => ERROR_TEXT[finalise(error).stopReason],
+		onError: (error: unknown) =>
+			isRejectedToolCall(error) ? TOOL_CALL_ERROR_TEXT : ERROR_TEXT[finalise(error).stopReason],
 		summary: () => {
 			if (finalSummary === undefined) {
 				throw new PlatformError(

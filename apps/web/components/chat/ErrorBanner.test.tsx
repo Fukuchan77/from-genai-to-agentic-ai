@@ -58,7 +58,7 @@ describe("ErrorBanner", () => {
 		expect(alert.textContent).toContain("モデルに接続できません。");
 	});
 
-	it("shows the error code next to the message, so the cause can be named (RAG tasks 20.4, 21.3)", () => {
+	it("shows the error code next to the message, so the cause can be named", () => {
 		render(<ErrorBanner error={error} onRetry={() => {}} />);
 
 		expect(screen.getByText("provider-unavailable").tagName).toBe("CODE");

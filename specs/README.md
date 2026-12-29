@@ -12,8 +12,8 @@
 | `archive/001-agentic-ai-platform` | アーカイブ済み | M1: 基盤、チャット、エージェント、構造化要約 |
 | `archive/002-rag-and-workflows` | アーカイブ済み | M2: RAG とワークフロー |
 | `archive/003-domain-agents` | アーカイブ済み | M3: ドメインエージェント |
-| [`004-harness-evals-safety`](./004-harness-evals-safety/spec.md) | 未実装 | M4: ハーネス、評価、安全設計 |
-| [`005-hub-alignment`](./005-hub-alignment/spec.md) | 未実装 | 統合ハブとの役割分担 |
+| `archive/004-harness-evals-safety` | アーカイブ済み | M4: ハーネス、評価、安全設計 |
+| [`005-hub-alignment`](./005-hub-alignment/spec.md) | 未実装（要件まで承認済み） | 統合ハブとの役割分担 |
 | `archive/006-e2e-chromium-webkit` | アーカイブ済み | E2E を Chromium と WebKit に |
 | `archive/007-genai-lab-import` | アーカイブ済み | genai-lab-ts の取り込み |
 | `archive/008-secure-dev-import` | アーカイブ済み | secure-dev-roadmap の取り込み |

@@ -124,7 +124,7 @@ MUST / MUST NOT の正本は [.sdd/memory/constitution.md](../memory/constitutio
   `allowImportingTsExtensions` が `mise run typecheck` で守らせる。ただし型だけの相対 import の拡張子は typecheck が見ないので、
   `tests/unit/node-run-imports.test.ts` がスクリプトからたどれるすべてのファイルで確かめる（段 5 の振り返り、S28）。`server-only` を import するモジュールは
   `node --conditions=react-server` で読む（`mise run hello`、`mise run extract`、`mise run agent`）。Vitest は `server-only` だけを空のモジュールに
-  置き換える alias を持つ。この 3 つのタスクは `--env-file-if-exists=.env.local` も付けて動かし、`.env.local` があれば読み、シェルがすでに持つ値を優先する（段 6、）。
+  置き換える alias を持つ。この 3 つのタスクは `--env-file-if-exists=.env.local` も付けて動かし、`.env.local` があれば読み、シェルがすでに持つ値を優先する（段 6）。
 - **Dependency agent skills**: 依存が同梱する agent skill は承認しない（`pnpm-workspace.yaml` の `permissions`、
   `ai` は `skills: false`）。AI SDK の API は `node_modules/ai/docs/` の同梱文書で確かめる。
 - **Next.js canary**: Next.js のコードを書く前に、導入版の同梱文書 `node_modules/next/dist/docs/` の該当ガイドを読み、
@@ -249,6 +249,6 @@ MUST / MUST NOT の正本は [.sdd/memory/constitution.md](../memory/constitutio
 - 段 8 以降、`/api/chat` は rate limit → body size → strict schema の順でモデル呼び出し前に拒否し、
   件数・文字数・バイト数・レート・反復回数に明示的な上限を持つ（400 / 413 / 429）。
 - ライブラリの API・版・モデル ID に関する主張は、公式ドキュメントと実インストール・実行で確かめて
-  段のブランチの の Evidence に残す（マージ前に要点を `docs/design/` へ移す）。記憶や ZIP ガイドの記述を根拠にしない。
+  段のブランチの作業ファイルの Evidence に残す（マージ前に要点を `docs/design/` へ移す）。記憶や ZIP ガイドの記述を根拠にしない。
 - 分岐カバレッジのしきい値と E2E の時間上限は、`vitest.config.ts` の `coverage.thresholds.branches` と
   `mise.toml` の `e2e` の `--global-timeout` に置く（憲章 1.2.0）。値はこのファイルに書かない。

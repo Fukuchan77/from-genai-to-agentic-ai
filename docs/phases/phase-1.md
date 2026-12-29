@@ -1,6 +1,6 @@
 # Phase 1 基礎編: モダン Web ネイティブ AI アプリ開発
 
-Phase 1 はマイルストーン 1（M1）で提供します。要件は、学習設計は [curriculum の Phase 1](../../specs/curriculum/phase-1.md) にあります。
+Phase 1 はマイルストーン 1（M1）で提供します。学習設計は [curriculum の Phase 1](../../specs/curriculum/phase-1.md) にあります。
 
 ## 扱う成熟度の水準
 

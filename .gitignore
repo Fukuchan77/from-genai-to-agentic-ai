@@ -168,3 +168,7 @@ knowledge/*
 # Learner files for the file-operation tools and the MCP server (only the README is tracked)
 workspace/*
 !workspace/README.md
+
+# Generated evaluation reports and local runtime state (audit logs, traces, run histories)
+packages/eval-suite/reports/
+var/

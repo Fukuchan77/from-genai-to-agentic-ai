@@ -1,3 +1,5 @@
+import { trimEndCharacters } from "../text-scan";
+
 /**
  * Literal checks on an article URL before it is fetched (W3 review M6, SSRF). The WHATWG URL parser
  * already canonicalizes host spellings (`2130706433`, `0x7f.1`, `0177.0.0.1`, full-width digits and
@@ -106,7 +108,7 @@ function isBlockedIpv6(groups: readonly number[]): boolean {
 
 /** True when the hostname names this machine, the LAN, a metadata service or a non-public IP. */
 export function isBlockedHostname(hostname: string): boolean {
-	const host = hostname.toLowerCase().replace(/\.+$/u, "");
+	const host = trimEndCharacters(hostname.toLowerCase(), ".");
 	if (host.startsWith("[") && host.endsWith("]")) {
 		const groups = ipv6Groups(host.slice(1, -1));
 		return groups === undefined || isBlockedIpv6(groups);

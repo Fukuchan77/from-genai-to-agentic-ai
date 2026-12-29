@@ -9,11 +9,16 @@ import type {
 } from "@platform/ai-core/marketing";
 import type { Question, Requirements, SufficiencyVerdict } from "@platform/ai-core/requirements";
 import type { ResearchEvent, ResearchResult, ResearchUsage } from "@platform/ai-core/research";
+import { INJECTION_KINDS, sanitizeStructured } from "@platform/ai-core/safety";
 
 // Maps the domain agents' events to UI message stream parts. A state
 // part keeps one `id`, so each write replaces the one before and the client holds the newest; an
 // event part gets a running number, so every one is kept. Route Handlers pass the events of
 // `runHelpdesk` (and, in later waves, of the other agents) here and write nothing else themselves.
+//
+// The strings of these parts were written by a model or taken from outside content, so each part's
+// data is sanitized here, at the exit: scripts, HTML tags and executable links are removed. The
+// one exception is an analysis attempt (code and output), which is a log of what ran.
 
 /** The part of a UI message stream writer this module uses (`UIMessageStreamWriter` fits). */
 export interface DomainStreamWriter {
@@ -23,6 +28,48 @@ export interface DomainStreamWriter {
 const KNOWN_KINDS: readonly string[] = CREDENTIAL_KINDS;
 
 /**
+ * `sanitizeStructured` over the shape `pick` states: what `pick` does not copy never reaches the
+ * stream, and every string it does copy is sanitized. zod is a dependency of ai-core alone, so the
+ * schema given here is just the one method `sanitizeStructured` calls.
+ */
+function sanitizeShaped<Input, Output>(pick: (input: Input) => Output, input: Input): Output {
+	const schema = {
+		safeParse: (value: Input) => ({ success: true, data: pick(value) }),
+	} as unknown as Parameters<typeof sanitizeStructured<Output>>[0];
+	return sanitizeStructured(schema, input).value;
+}
+
+/** Sanitizes every string of a value whose fields the caller has already copied by name. */
+export function sanitized<T>(value: T): T {
+	return sanitizeShaped((same: T) => same, value);
+}
+
+// --- Injection warnings (help desk and research) ---
+
+/**
+ * Returns a writer of `data-injection-warning` parts, each with a running id. Only the kinds of
+ * the closed vocabulary, once each, and the origin are sent: an excerpt would be the outside text
+ * itself. A warning left with no kind writes nothing.
+ */
+function createInjectionWarningWriter(writer: DomainStreamWriter) {
+	let warnings = 0;
+	return (kinds: unknown, source: unknown): void => {
+		const known = Array.isArray(kinds)
+			? INJECTION_KINDS.filter((kind) => kinds.includes(kind))
+			: [];
+		if (known.length === 0) return;
+		warnings += 1;
+		writer.write({
+			type: "data-injection-warning",
+			id: `injection-warning-${warnings}`,
+			data: sanitized({ kinds: known, source: typeof source === "string" ? source : "" }),
+		});
+	};
+}
+
+// --- Help desk ---
+
+/**
  * Returns the function to hand to `runHelpdesk` as `onEvent`. It writes synchronously, so a state
  * change reaches the stream before the next step starts. Each field is copied by name:
  * an event is never spread into a part, and a credential kind outside the closed vocabulary (which
@@ -30,13 +77,17 @@ const KNOWN_KINDS: readonly string[] = CREDENTIAL_KINDS;
  */
 export function createHelpdeskStreamer(writer: DomainStreamWriter): (event: HelpdeskEvent) => void {
 	let results = 0;
+	const warn = createInjectionWarningWriter(writer);
 	return (event) => {
 		switch (event.type) {
+			case "injection-warning":
+				warn(event.kinds, event.source);
+				break;
 			case "plan":
 				writer.write({
 					type: "data-helpdesk-plan",
 					id: "plan",
-					data: {
+					data: sanitized({
 						revision: event.revision,
 						tasks: event.tasks.map((task) => ({
 							id: task.id,
@@ -53,14 +104,14 @@ export function createHelpdeskStreamer(writer: DomainStreamWriter): (event: Help
 									},
 								}
 							: {}),
-					},
+					}),
 				});
 				break;
 			case "progress":
 				writer.write({
 					type: "data-helpdesk-progress",
 					id: "progress",
-					data: {
+					data: sanitized({
 						stepsUsed: event.stepsUsed,
 						maxSteps: event.maxSteps,
 						...(event.current === undefined ? {} : { current: event.current }),
@@ -72,7 +123,7 @@ export function createHelpdeskStreamer(writer: DomainStreamWriter): (event: Help
 									},
 								}
 							: {}),
-					},
+					}),
 				});
 				break;
 			case "result": {
@@ -81,14 +132,14 @@ export function createHelpdeskStreamer(writer: DomainStreamWriter): (event: Help
 				writer.write({
 					type: "data-helpdesk-result",
 					id: `result-${results}`,
-					data: {
+					data: sanitized({
 						ticketId: event.ticketId,
 						status: event.status,
 						...(event.answer === undefined ? {} : { answer: event.answer }),
 						...(event.reason === undefined ? {} : { reason: event.reason }),
 						...(event.remaining === undefined ? {} : { remaining: [...event.remaining] }),
 						...(kinds.length > 0 ? { credentialKinds: kinds } : {}),
-					},
+					}),
 				});
 				break;
 			}
@@ -134,7 +185,7 @@ export function createAnalysisStreamer(writer: DomainStreamWriter): (event: Anal
 			}
 			case "figure": {
 				const { alt, mediaType, base64 } = event.figure;
-				const shownAlt = alt.trim();
+				const shownAlt = sanitized(alt).trim();
 				if (
 					mediaType !== "image/png" ||
 					shownAlt.length < 1 ||
@@ -157,12 +208,12 @@ export function createAnalysisStreamer(writer: DomainStreamWriter): (event: Anal
 				writer.write({
 					type: "data-analysis-table",
 					id: `table-${counts.table}`,
-					data: {
+					data: sanitized({
 						caption,
 						columns: [...columns],
 						rows: rows.slice(0, DEFAULT_ANALYSIS.maxTableRows).map((row) => [...row]),
 						totalRows: Math.max(totalRows, rows.length),
-					},
+					}),
 				});
 				break;
 			}
@@ -171,7 +222,7 @@ export function createAnalysisStreamer(writer: DomainStreamWriter): (event: Anal
 				writer.write({
 					type: "data-analysis-notice",
 					id: `notice-${counts.notice}`,
-					data: { reasons: [...event.reasons] },
+					data: sanitized({ reasons: [...event.reasons] }),
 				});
 				break;
 		}
@@ -183,12 +234,12 @@ export function writeAnalysisResult(writer: DomainStreamWriter, result: Analysis
 	writer.write({
 		type: "data-analysis-result",
 		id: "result",
-		data: {
+		data: sanitized({
 			status: result.status,
 			attempts: result.attempts.length,
 			fixes: result.fixes,
 			text: result.text,
-		},
+		}),
 	});
 }
 
@@ -231,17 +282,19 @@ function researchDetail(kind: string, detail: Readonly<Record<string, unknown>>)
  * Returns the function to hand to `runResearch` as `onEvent`. Every event is written at once as a
  * `data-research-event` with a running id, saying which agent it belongs to (Agent Inspector, Req
  * 4.9). The detail is copied field by field for its kind, so an abstract or a transcript that found
- * its way into one cannot reach the browser; an event of an unknown agent or kind is dropped.
+ * its way into one cannot reach the browser; an event of an unknown agent or kind is dropped. A
+ * warning is not an inspector event: it becomes a `data-injection-warning`.
  */
 export function createResearchStreamer(writer: DomainStreamWriter): (event: ResearchEvent) => void {
 	let events = 0;
+	const warn = createInjectionWarningWriter(writer);
 	return (event) => {
-		if (
-			!RESEARCH_AGENTS.includes(event.agent) ||
-			RESEARCH_DETAIL_FIELDS[event.kind] === undefined
-		) {
+		if (!RESEARCH_AGENTS.includes(event.agent)) return;
+		if (event.kind === "injection-warning") {
+			warn(event.detail.kinds, event.detail.source);
 			return;
 		}
+		if (RESEARCH_DETAIL_FIELDS[event.kind] === undefined) return;
 		events += 1;
 		writer.write({
 			type: "data-research-event",
@@ -249,7 +302,7 @@ export function createResearchStreamer(writer: DomainStreamWriter): (event: Rese
 			data: {
 				agent: event.agent,
 				kind: event.kind,
-				detail: researchDetail(event.kind, event.detail),
+				detail: sanitizeShaped((detail) => researchDetail(event.kind, detail), event.detail),
 			},
 		});
 	};
@@ -295,11 +348,11 @@ export function writeResearchResult(writer: DomainStreamWriter, result: Research
 	writer.write({
 		type: "data-research-result",
 		id: "result",
-		data: {
+		data: sanitized({
 			report: result.report,
 			warnings: [...result.warnings],
 			missing: result.missing.map(({ agent, reason }) => ({ agent, reason })),
-		},
+		}),
 	});
 }
 
@@ -317,12 +370,12 @@ export function writeRequirementsPreview(
 	writer.write({
 		type: "data-requirements-preview",
 		id: "preview",
-		data: {
+		data: sanitized({
 			functional: requirementItems(requirements.functional),
 			nonFunctional: requirementItems(requirements.nonFunctional),
 			constraints: requirementItems(requirements.constraints),
 			unconfirmed: requirementItems(requirements.unconfirmed),
-		},
+		}),
 	});
 }
 
@@ -335,12 +388,12 @@ export function writeRequirementsJudgement(
 	writer.write({
 		type: "data-requirements-judgement",
 		id: `judgement-${round}`,
-		data: {
+		data: sanitized({
 			round,
 			sufficient: verdict.sufficient,
 			missing: [...verdict.missing],
 			forcedEnd: verdict.forcedEnd,
-		},
+		}),
 	});
 }
 
@@ -356,14 +409,14 @@ export function writeRequirementsQuestions(
 	writer.write({
 		type: "data-requirements-questions",
 		id: `questions-${round}`,
-		data: {
+		data: sanitized({
 			round,
 			questions: questions.map(({ id, personaId, text }) => ({
 				id,
 				personaId,
 				text: clampText(text),
 			})),
-		},
+		}),
 	});
 }
 
@@ -372,11 +425,25 @@ export function writeRequirementsQuestions(
 /** The longest statement or draft sent to the browser, in characters (code points). */
 export const MAX_COUNCIL_TEXT_CHARACTERS = 4000;
 
+/**
+ * Sanitized before the cut, so a script whose end lies past the limit does not leave its content
+ * behind. The part is sanitized again as a whole, which cleans what the cut itself left open.
+ */
 function clampText(text: string): string {
-	const characters = [...text];
+	const clean = sanitized(text);
+	const characters = [...clean];
 	return characters.length > MAX_COUNCIL_TEXT_CHARACTERS
 		? characters.slice(0, MAX_COUNCIL_TEXT_CHARACTERS).join("")
-		: text;
+		: clean;
+}
+
+/**
+ * A statement ends with the persona's `<draft>…</draft>` block. Those marks are the council's own,
+ * and sanitizing would take the closing one for a tag and leave the opening one alone, so both are
+ * shown with a full-width bracket, which is no markup.
+ */
+function showDraftMarks(text: string): string {
+	return text.replace(/<(\/?)draft>/g, "＜$1draft>");
 }
 
 /**
@@ -392,13 +459,13 @@ export function createCouncilStreamer(
 		writer.write({
 			type: "data-council-turn",
 			id: `turn-${turns}`,
-			data: {
+			data: sanitized({
 				round: event.round,
 				personaId: event.personaId,
 				personaName: event.personaName,
-				text: clampText(event.text),
+				text: clampText(showDraftMarks(event.text)),
 				failed: event.failed,
-			},
+			}),
 		});
 	};
 }
@@ -422,7 +489,7 @@ export function writeCouncilVerdict(
 	writer.write({
 		type: "data-council-verdict",
 		id: `verdict-${round}`,
-		data: { round, ...councilVerdict(verdict) },
+		data: sanitized({ round, ...councilVerdict(verdict) }),
 	});
 }
 
@@ -434,7 +501,7 @@ export function writeCouncilResult(writer: DomainStreamWriter, result: CouncilRe
 	writer.write({
 		type: "data-council-result",
 		id: "result",
-		data: {
+		data: sanitized({
 			improvedDraft: clampText(result.improvedDraft),
 			endReason: result.endReason,
 			rounds: result.rounds.map((round) => ({
@@ -448,7 +515,7 @@ export function writeCouncilResult(writer: DomainStreamWriter, result: CouncilRe
 				...(round.verdict ? { verdict: councilVerdict(round.verdict) } : {}),
 			})),
 			usage: tokenBreakdown(result.usage),
-		},
+		}),
 	});
 }
 
@@ -459,11 +526,11 @@ export function writeMarketingProfile(writer: DomainStreamWriter, profile: Profi
 	writer.write({
 		type: "data-marketing-profile",
 		id: "profile",
-		data: {
+		data: sanitized({
 			interests: [...profile.interests],
 			budgetYen: profile.budgetYen,
 			concerns: [...profile.concerns],
-		},
+		}),
 	});
 }
 
@@ -475,7 +542,7 @@ export function writeMarketingRecommendation(
 	writer.write({
 		type: "data-marketing-recommendation",
 		id: "recommendation",
-		data: {
+		data: sanitized({
 			items: result.items.map(({ productId, name, priceYen, reason, overBudget }) => ({
 				productId,
 				name,
@@ -485,6 +552,6 @@ export function writeMarketingRecommendation(
 			})),
 			dropped: result.dropped,
 			...(result.reason === undefined ? {} : { reason: result.reason }),
-		},
+		}),
 	});
 }

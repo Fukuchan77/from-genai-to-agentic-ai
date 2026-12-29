@@ -6,9 +6,16 @@ import { countTokens } from "gpt-tokenizer";
  */
 export const TOKEN_SAFETY_FACTOR = 1.2;
 
+/**
+ * By default the tokenizer throws on text that contains the name of a control token such as
+ * `<|endoftext|>`. The texts counted here are data (web pages, files, messages), so such a name is
+ * counted as ordinary text: a page that mentions one must not break the run.
+ */
+const COUNT_AS_TEXT = { disallowedSpecial: new Set<string>() };
+
 /** Raw gpt-tokenizer count, without the safety factor. */
 export function countTextTokens(text: string): number {
-	return countTokens(text);
+	return countTokens(text, COUNT_AS_TEXT);
 }
 
 /** Applies the safety factor to a raw count, rounding up. */

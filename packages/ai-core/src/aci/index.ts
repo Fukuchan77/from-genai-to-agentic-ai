@@ -28,7 +28,14 @@ export {
 } from "./response-format";
 export { type ShortIdEntry, ShortIdIndex } from "./short-id";
 export { createThinkTool, THINK_TOOL_NAME } from "./think-tool";
-export { buildToolSet, fatalLatchOf, toolAvailabilityFromConfig } from "./tool-set";
+export {
+	asRiskAware,
+	buildToolSet,
+	fatalLatchOf,
+	gateHandleOf,
+	type RiskAwareToolSet,
+	toolAvailabilityFromConfig,
+} from "./tool-set";
 export {
 	CALCULATOR_TOOL_NAME,
 	type CalculatorResult,
@@ -77,6 +84,7 @@ export {
 	type AciToolContext,
 	type AciToolDefinition,
 	type AnyAciTool,
+	type ApprovalGateHandle,
 	type BuiltToolSet,
 	type DisabledTool,
 	type GuardedToolSet,

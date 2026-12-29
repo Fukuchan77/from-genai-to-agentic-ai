@@ -4,14 +4,14 @@ Experimental Generative AI app lab built with Next.js, React, TypeScript, Vercel
 生成 AI のスキルを 1 段ずつ積み上げる、初学者向けのハンズオンラボ。1 つの Next.js アプリの上で、LLM の呼び出しから
 承認つきのツール呼び出しまでを順に作る。すべてのテストは API キーとネットワークなしで、決定論的に通る。
 
-## 学習マップ(このリポジトリの位置)
+## 学習マップ(このラボの位置)
 
-初学者は本リポジトリから始めるのがよい。前提は Node と mise だけで、API キーもネットワークも要らない。
+初学者はこのラボから始めるのがよい。前提は Node と mise だけで、API キーもネットワークも要らない。
 
-| 順 | リポジトリ | 内容 |
+| 順 | 場所 | 内容 |
 | --- | --- | --- |
-| 前提(任意) | [secure-dev-roadmap](https://github.com/Fukuchan77/secure-dev-roadmap) | セキュリティの基礎。段 8 を読む前に目を通すと理解が深まる |
-| 1 | **本リポジトリ**(genai-lab-ts) | 8 段のハンズオン |
+| 前提(任意) | [security/](../../security/README.md) | セキュリティの基礎。段 8 を読む前に目を通すと理解が深まる |
+| 1 | **このラボ**(`labs/genai-lab-ts`) | 8 段のハンズオン |
 | 2 | [from-genai-to-agentic-ai](https://github.com/Fukuchan77/from-genai-to-agentic-ai) | 19 モジュールの学習パス(RAG・ワークフロー・エージェント・評価) |
 | 3 | [vaz-agentic-ai-next](https://github.com/Fukuchan77/vaz-agentic-ai-next) | 本番の判断(ADR)・防御・運用のリファレンス |
 
@@ -61,14 +61,17 @@ exec zsh
 ### 2. ツールと依存を入れ、フックを登録する
 
 ```bash
-git clone <this-repository-url> genai-lab-ts
-cd genai-lab-ts
+git clone https://github.com/Fukuchan77/from-genai-to-agentic-ai.git
+cd from-genai-to-agentic-ai/labs/genai-lab-ts
 mise trust && mise install   # mise.toml を信頼し、固定した版のツールを入れる
 mise run setup               # lockfile どおりの依存、テスト用ブラウザ（Chromium と WebKit）、Git フックの登録
 ```
 
 `mise run setup` は `pnpm install --frozen-lockfile`、`pnpm exec playwright install chromium webkit`、`lefthook install`
 を順に実行する。
+
+from-genai の中で使うときの Git フックは、ルートの `.githooks/` である([labs/README.md](../README.md))。`lefthook install` は使わない。
+以下の lefthook の説明は、ラボを単独で取り出して使う場合のものである。
 
 ### 3. ゲートを通す
 

@@ -648,3 +648,28 @@ describe("checkCitations", () => {
 		});
 	});
 });
+
+describe("checkCitations: an unknown ID at the edge of a line", () => {
+	const known = { arxivId: "2401.01234", title: "A known paper title", links: [] };
+	const papers = [known] as unknown as Parameters<typeof checkCitations>[1];
+
+	it.each([
+		[
+			"before a closing bracket",
+			"2412.99999) と 2401.01234 を比較した。",
+			") と 2401.01234 を比較した。",
+		],
+		["after an opening bracket", "2401.01234 と比べた (2412.99999", "2401.01234 と比べた ("],
+		[
+			"alone in its brackets",
+			"(2412.99999) と 2401.01234 を比較した。",
+			"と 2401.01234 を比較した。",
+		],
+	])("is removed once %s", (_name, line, expected) => {
+		const { report, removed } = checkCitations(line, papers);
+
+		expect(report).toBe(expected);
+		expect(removed).toEqual(["2412.99999"]);
+		expect(checkCitations(report, papers).report).toBe(report);
+	});
+});

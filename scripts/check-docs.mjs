@@ -133,8 +133,41 @@ export const REQUIRED_TOPICS = Object.freeze({
 		"単一エージェントとのトークン使用量の比較",
 	],
 	"4-1": ["システムプロンプトの適正高度", "Context Rot と注意バジェット"],
+	"4-2": [
+		"Initializer → Worker の 2 層構成",
+		"検証に基づく `passes` の更新",
+		"Docker が必須であること",
+		"本番ではどう作るか",
+	],
 	"4-3": ["評価は 20〜50 問の実失敗から始める", "グレーダー3種の選定基準", "過剰トリガー防止"],
 	"4-4": ["ブラスト半径"],
+	"4-5": ["アーキテクチャ選定の判断フロー", "演習シナリオ"],
+});
+
+const SCENARIO_MODULE = "4-5";
+const MIN_SCENARIOS = 10;
+const SCENARIO_HEADING = /^シナリオ\s+(\d+)\s*[:：]\s*(.+)$/u;
+const FIELD_LINE =
+	/^(\s*)[-*+]\s+(?:\*\*)?(要件|模範解答|判断の根拠|参照モジュール|安全策|トークン実測)(?:\*\*)?\s*[:：]\s*(.*)$/u;
+/** Every scenario carries these. */
+const COMMON_FIELDS = ["要件", "模範解答", "判断の根拠", "参照モジュール"];
+const AUTONOMOUS = "自律型エージェント";
+const MULTI_AGENT = "マルチエージェント";
+/** The architectures a model answer may start with; the exercise must cover all but the last. */
+const ARCHITECTURES = [
+	"単一プロンプト",
+	"プロンプトチェーン",
+	"ルーティング",
+	"並列化",
+	"オーケストレーター・ワーカー",
+	"評価者・最適化者",
+	AUTONOMOUS,
+	MULTI_AGENT,
+];
+/** A field only some architectures need, keyed by the architecture that makes it required. */
+const FIELD_BY_ARCHITECTURE = Object.freeze({
+	[AUTONOMOUS]: "安全策",
+	[MULTI_AGENT]: "トークン実測",
 });
 
 /** Test names that `describe` / `it` / `test` (and the local variants) declare with a literal. */
@@ -199,6 +232,124 @@ function checkHandsOn(parsed, section) {
 	return problems;
 }
 
+/** Lines outside code fences, with their zero-based line numbers. */
+function proseLines(lines) {
+	const prose = [];
+	let inFence = false;
+	for (const [line, text] of lines.entries()) {
+		if (/^\s*```/u.test(text)) {
+			inFence = !inFence;
+			continue;
+		}
+		if (!inFence) prose.push({ line, text });
+	}
+	return prose;
+}
+
+function indentOf(text) {
+	return /^\s*/u.exec(text)[0].length;
+}
+
+/** The field's value: the rest of its line plus the lines indented under it. */
+function fieldValue(prose, start, first) {
+	const indent = indentOf(prose[start].text);
+	const parts = [first];
+	for (let index = start + 1; index < prose.length; index += 1) {
+		const { text } = prose[index];
+		if (text.trim() === "") continue;
+		if (indentOf(text) <= indent) break;
+		parts.push(text.trim());
+	}
+	return parts.join(" ").trim();
+}
+
+/**
+ * The architecture an answer starts with. After the name and the marks that close a quote or bold
+ * text, the value must end or go on with a space or punctuation: 「単一プロンプトでは足りず…」 starts with the one it rejects.
+ */
+function architectureOf(answer) {
+	const text = answer.replace(/^[\s*`「『]+/u, "");
+	return ARCHITECTURES.find(
+		(name) =>
+			text.startsWith(name) && /^[*`」』]*(?:$|[\s（(、。,.:：])/u.test(text.slice(name.length)),
+	);
+}
+
+/**
+ * Problems of the exercise scenarios (`### シナリオ N: <題>` with `- <label>: <value>` fields).
+ * Headings and fields inside code fences are examples, not scenarios.
+ */
+function checkScenarios(lines) {
+	const problems = [];
+	const scenarios = [];
+	const prose = proseLines(lines);
+	let current;
+	for (const [position, { line, text }] of prose.entries()) {
+		const heading = /^(#{1,6})\s+(.+?)\s*$/u.exec(text);
+		if (heading) {
+			const level = heading[1].length;
+			const title = heading[2];
+			if (title.startsWith("シナリオ")) {
+				const match = SCENARIO_HEADING.exec(title);
+				if (level === 3 && match) {
+					current = { number: Number(match[1]), title: match[2], values: new Map() };
+					scenarios.push(current);
+				} else {
+					problems.push(`malformed scenario heading '${title}' (expected ### シナリオ N: <題>)`);
+					current = { malformed: true, values: new Map() };
+				}
+			} else if (level <= 3) {
+				current = undefined;
+			}
+			continue;
+		}
+		const field = FIELD_LINE.exec(text);
+		if (!field) continue;
+		const label = field[2];
+		if (!current) {
+			problems.push(`field ${label} outside any scenario (line ${line + 1})`);
+			continue;
+		}
+		const value = fieldValue(prose, position, field[3]);
+		if (value !== "" || !current.values.has(label)) current.values.set(label, value);
+	}
+	if (scenarios.length < MIN_SCENARIOS) {
+		problems.push(`found ${scenarios.length} scenarios, need at least ${MIN_SCENARIOS}`);
+	}
+	const titlesByNumber = new Map();
+	for (const { number, title } of scenarios) {
+		titlesByNumber.set(number, [...(titlesByNumber.get(number) ?? []), title]);
+	}
+	for (const [number, titles] of titlesByNumber) {
+		if (titles.length > 1)
+			problems.push(`duplicate scenario number ${number}: ${titles.join(", ")}`);
+	}
+	const used = new Set();
+	for (const scenario of scenarios) {
+		const name = `scenario ${scenario.number} (${scenario.title})`;
+		const required = (label, reason = "") => {
+			if (!scenario.values.has(label)) problems.push(`${name}: missing field: ${label}${reason}`);
+			else if (scenario.values.get(label) === "") problems.push(`${name}: empty field: ${label}`);
+		};
+		for (const label of COMMON_FIELDS) required(label);
+		const answer = scenario.values.get("模範解答");
+		if (!answer) continue;
+		const architecture = architectureOf(answer);
+		if (!architecture) {
+			problems.push(`${name}: 模範解答 must start with one of: ${ARCHITECTURES.join(", ")}`);
+			continue;
+		}
+		used.add(architecture);
+		const extra = FIELD_BY_ARCHITECTURE[architecture];
+		if (extra) required(extra, ` (required for ${architecture})`);
+	}
+	for (const architecture of ARCHITECTURES.filter((name) => name !== MULTI_AGENT)) {
+		if (!used.has(architecture))
+			problems.push(`missing scenario for architecture: ${architecture}`);
+	}
+	return problems;
+}
+
 /** Structural problems of one module document: sections, topic headings, step labels, table column. */
 export function checkModuleDoc({ id, text }) {
 	const parsed = parseHeadings(text);
@@ -212,6 +363,7 @@ export function checkModuleDoc({ id, text }) {
 			problems.push(`missing topic heading: ${topic}`);
 		}
 	}
+	if (id === SCENARIO_MODULE) problems.push(...checkScenarios(parsed.lines));
 	const handsOn = sectionOf(parsed, HANDS_ON);
 	if (handsOn) problems.push(...checkHandsOn(parsed, handsOn));
 	const comparison = sectionOf(parsed, COMPARISON);

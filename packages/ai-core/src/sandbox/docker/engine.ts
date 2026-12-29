@@ -1,15 +1,18 @@
 import http from "node:http";
 import { PlatformError } from "../../errors";
 import { assertSandboxFileName } from "../file-name";
-import { createSingleFileTar } from "./tar";
+import { type DemuxedOutput, demuxDockerStream } from "./demux";
+import { createSingleFileTar, type TarOwner } from "./tar";
 
 // A thin client for the Docker Engine API over a unix socket, with `node:http` and nothing else
 // (ADR-4: no `dockerode`). Only the calls the sandbox needs: create, put a file, start, wait,
-// logs, remove. This directory is the only place allowed to open a Docker connection (rule
+// logs, remove, and, for a long-lived container, exec and getArchive. This directory is the only place allowed to open a Docker connection (rule
 // `sandbox-import-scope`).
 
 const DEFAULT_API_VERSION = "1.44";
 const DEFAULT_MAX_LOG_BYTES = 32 * 1024 * 1024;
+const DEFAULT_MAX_EXEC_OUTPUT_BYTES = 32 * 1024 * 1024;
+const DEFAULT_MAX_ARCHIVE_BYTES = 64 * 1024 * 1024;
 // A daemon that accepts a connection and never answers (starting up, paused VM) must not hang the
 // caller: every call but `wait` has a limit. Moving a 20 MiB input takes longer than a check.
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
@@ -44,6 +47,23 @@ export interface DockerContainerSpec {
 	};
 }
 
+/**
+ * The body of `POST /containers/{id}/exec`, limited to what the sandbox sets. `Cmd` is an argv
+ * passed as is, never a shell string. The call always attaches stdout and stderr, never stdin or a TTY.
+ */
+export interface DockerExecSpec {
+	readonly Cmd: readonly string[];
+	readonly WorkingDir: string;
+	readonly Env?: readonly string[];
+	readonly User?: string;
+}
+
+export interface ExecInspectResult {
+	readonly running: boolean;
+	/** Set once the command has finished; `undefined` while it is still running. */
+	readonly exitCode: number | undefined;
+}
+
 interface CallOptions {
 	readonly signal?: AbortSignal | undefined;
 }
@@ -53,8 +73,17 @@ export interface DockerEngine {
 	ping(): Promise<boolean>;
 	imageExists(name: string): Promise<boolean>;
 	createContainer(spec: DockerContainerSpec): Promise<string>;
-	/** Puts one file into `directory` of the container (a volume path when the root is read-only). */
-	putFile(id: string, directory: string, name: string, bytes: Uint8Array): Promise<void>;
+	/**
+	 * Puts one file into `directory` of the container (a volume path when the root is read-only). It
+	 * has mode 0644 and belongs to root unless `owner` is given, so only its owner can change it.
+	 */
+	putFile(
+		id: string,
+		directory: string,
+		name: string,
+		bytes: Uint8Array,
+		owner?: TarOwner,
+	): Promise<void>;
 	start(id: string): Promise<void>;
 	/** Resolves with the exit code once the container stops. Abort the signal to stop waiting. */
 	wait(id: string, options?: CallOptions): Promise<number>;
@@ -62,6 +91,37 @@ export interface DockerEngine {
 	logs(id: string, options?: { readonly maxBytes?: number }): Promise<Uint8Array>;
 	/** Force-removes the container and its anonymous volumes. A container already gone is fine. */
 	remove(id: string): Promise<void>;
+}
+
+/**
+ * The engine for a long-lived container: everything in `DockerEngine` plus exec and file export.
+ * Kept apart so a consumer that only runs one-shot containers (and its test doubles) needs none of it.
+ */
+export interface DockerExecEngine extends DockerEngine {
+	/** Creates an exec instance in a running container and returns its id. */
+	execCreate(id: string, spec: DockerExecSpec): Promise<string>;
+	/**
+	 * Runs the exec and resolves with its output split into stdout and stderr once the stream
+	 * closes. There is no time limit of its own: abort the signal to stop waiting (the command keeps
+	 * running in the container). Output beyond `maxBytes` of the multiplexed stream is dropped with
+	 * a warning.
+	 */
+	execStart(
+		execId: string,
+		options?: CallOptions & { readonly maxBytes?: number },
+	): Promise<DemuxedOutput>;
+	/** The state and exit code of an exec; the exit code is only final once `running` is false. */
+	execInspect(execId: string): Promise<ExecInspectResult>;
+	/**
+	 * The tar archive of `path` (an absolute path in the container), at most `maxBytes` long: a
+	 * larger one is an error, never a cut-off archive. The bytes come from a container that ran
+	 * generated code; read them with `extractSingleFileFromTar`.
+	 */
+	getArchive(
+		id: string,
+		path: string,
+		options?: CallOptions & { readonly maxBytes?: number },
+	): Promise<Uint8Array>;
 }
 
 export interface DockerEngineParams {
@@ -107,7 +167,13 @@ function assertContainerId(id: string): void {
 	}
 }
 
-export function createDockerEngine(params: DockerEngineParams): DockerEngine {
+function assertExecId(id: string): void {
+	if (!CONTAINER_ID.test(id)) {
+		throw new PlatformError("invalid-request", "Docker の exec ID の形式が不正です。");
+	}
+}
+
+export function createDockerEngine(params: DockerEngineParams): DockerExecEngine {
 	const prefix = `/v${params.apiVersion ?? DEFAULT_API_VERSION}`;
 	const requestTimeoutMs = params.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 	const quickTimeoutMs = params.quickTimeoutMs ?? DEFAULT_QUICK_TIMEOUT_MS;
@@ -223,14 +289,14 @@ export function createDockerEngine(params: DockerEngineParams): DockerEngine {
 			return id;
 		},
 
-		async putFile(id, directory, name, bytes) {
+		async putFile(id, directory, name, bytes, owner) {
 			assertContainerId(id);
 			assertSandboxFileName(name);
 			const message = "Docker のコンテナへファイルを配置できませんでした。";
 			const response = await call("archive", message, {
 				method: "PUT",
 				path: `${prefix}/containers/${id}/archive?path=${encodeURIComponent(directory)}`,
-				body: createSingleFileTar(name, bytes),
+				body: createSingleFileTar(name, bytes, owner),
 				contentType: "application/x-tar",
 				timeoutMs: requestTimeoutMs,
 			});
@@ -288,6 +354,105 @@ export function createDockerEngine(params: DockerEngineParams): DockerEngine {
 				throw unavailable("remove", message, response.status);
 			}
 		},
+
+		async execCreate(id, spec) {
+			assertContainerId(id);
+			if (spec.Cmd.length === 0 || !spec.Cmd[0] || spec.WorkingDir === "") {
+				throw new PlatformError("invalid-request", "サンドボックスのコマンドの指定が不正です。");
+			}
+			const message = "Docker のコンテナでコマンドを作成できませんでした。";
+			const response = await call("exec-create", message, {
+				method: "POST",
+				path: `${prefix}/containers/${id}/exec`,
+				body: JSON.stringify({
+					AttachStdin: false,
+					AttachStdout: true,
+					AttachStderr: true,
+					Tty: false,
+					Cmd: spec.Cmd,
+					WorkingDir: spec.WorkingDir,
+					...(spec.Env === undefined ? {} : { Env: spec.Env }),
+					...(spec.User === undefined ? {} : { User: spec.User }),
+				}),
+				contentType: "application/json",
+				timeoutMs: requestTimeoutMs,
+			});
+			const execId = response.status === 201 ? parseId(response.body) : undefined;
+			if (!execId) throw unavailable("exec-create", message, response.status);
+			return execId;
+		},
+
+		async execStart(execId, options = {}) {
+			assertExecId(execId);
+			const message = "Docker のコンテナでコマンドを実行できませんでした。";
+			const limit = options.maxBytes ?? DEFAULT_MAX_EXEC_OUTPUT_BYTES;
+			// One byte more than allowed tells "exactly at the limit" from "cut at the limit".
+			const response = await call("exec-start", message, {
+				method: "POST",
+				path: `${prefix}/exec/${execId}/start`,
+				body: JSON.stringify({ Detach: false, Tty: false }),
+				contentType: "application/json",
+				signal: options.signal,
+				maxBytes: limit + 1,
+			});
+			if (response.status !== 200) throw unavailable("exec-start", message, response.status);
+			const exceeded = response.body.length > limit;
+			const output = demuxDockerStream(
+				new Uint8Array(exceeded ? response.body.subarray(0, limit) : response.body),
+			);
+			return exceeded
+				? {
+						...output,
+						warnings: [
+							...output.warnings,
+							"コマンドの出力が上限を超えたため、超えた分を切り捨てました。",
+						],
+					}
+				: output;
+		},
+
+		async execInspect(execId) {
+			assertExecId(execId);
+			const message = "Docker のコマンドの状態を取得できませんでした。";
+			const response = await call("exec-inspect", message, {
+				method: "GET",
+				path: `${prefix}/exec/${execId}/json`,
+				timeoutMs: requestTimeoutMs,
+			});
+			const result = response.status === 200 ? parseExecState(response.body) : undefined;
+			if (!result) throw unavailable("exec-inspect", message, response.status);
+			return result;
+		},
+
+		async getArchive(id, path, options = {}) {
+			assertContainerId(id);
+			if (!path.startsWith("/") || path.includes("\0")) {
+				throw new PlatformError(
+					"invalid-request",
+					"コンテナ内のパスは絶対パスで指定してください。",
+				);
+			}
+			const message = "Docker のコンテナからファイルを取り出せませんでした。";
+			const limit = options.maxBytes ?? DEFAULT_MAX_ARCHIVE_BYTES;
+			const response = await call("get-archive", message, {
+				method: "GET",
+				path: `${prefix}/containers/${id}/archive?path=${encodeURIComponent(path)}`,
+				signal: options.signal,
+				timeoutMs: requestTimeoutMs,
+				maxBytes: limit + 1,
+			});
+			if (response.status !== 200) throw unavailable("get-archive", message, response.status);
+			if (response.body.length > limit) {
+				throw new PlatformError(
+					"output-invalid",
+					"コンテナから取り出したファイルが大きすぎます。",
+					{
+						operation: "get-archive",
+					},
+				);
+			}
+			return new Uint8Array(response.body);
+		},
 	};
 }
 
@@ -309,4 +474,16 @@ function parseStatusCode(body: Buffer): number | undefined {
 	const value = parseJson(body);
 	if (typeof value !== "object" || value === null || !("StatusCode" in value)) return undefined;
 	return typeof value.StatusCode === "number" ? value.StatusCode : undefined;
+}
+
+function parseExecState(body: Buffer): ExecInspectResult | undefined {
+	const value = parseJson(body);
+	if (typeof value !== "object" || value === null) return undefined;
+	const running = "Running" in value ? value.Running : undefined;
+	if (typeof running !== "boolean") return undefined;
+	const exitCode = "ExitCode" in value ? value.ExitCode : undefined;
+	if (running) return { running, exitCode: undefined };
+	return typeof exitCode === "number" && Number.isInteger(exitCode)
+		? { running, exitCode }
+		: undefined;
 }

@@ -1,6 +1,6 @@
 [tools]
 node = "26.15.1"
-pnpm = "12.30.1"
+pnpm = "12.31.0"
 gitleaks = "8.30.1"
 
 [tasks.setup]
@@ -62,6 +62,10 @@ run = "pnpm exec turbo run test"
 description = "Build the Docker image for the data-analysis sandbox (needs Docker and network access to pull the base image and Python packages)"
 run = 'docker build --tag "${DOCKER_SANDBOX_IMAGE:-agentic-ai-sandbox:local}" docker/sandbox'
 
+[tasks."harness:build"]
+description = "Build the Docker image for the long-lived coding workspace (needs Docker and network access to pull the base image and git)"
+run = 'docker build --tag "${HARNESS_IMAGE:-agentic-ai-harness:local}" docker/harness'
+
 [tasks."sandbox:clean"]
 description = "Remove sandbox containers (and their volumes) that a crashed server left behind; running analyses are cut short"
 run = 'ids=$(docker ps -aq --filter label=agentic-ai.sandbox=1); if [ -n "$ids" ]; then docker rm -f -v $ids; else echo "No sandbox containers to remove."; fi'
@@ -76,6 +80,51 @@ run = "pnpm --filter @platform/ai-core run test"
 description = "Seed the sample data for the M3 modules (help-desk FAQ and tickets); --reset empties the help-desk tables first"
 # local / live seed the Compose Postgres (run services:up:db first); mock seeds a throwaway in-memory database.
 run = "node --env-file-if-exists=.env.local scripts/seed-samples.ts"
+
+# The commands below run in the directory mise was called from (`dir`), so that a relative path
+# given as an argument means what was typed. Their script and .env.local are therefore named from
+# the project root. mise appends the arguments to the command.
+#
+# `raw` is for the commands that clean up on Ctrl-C and end at once on a second one. Without it, a
+# SIGINT sent to the process group where there is no terminal reaches them twice (mise passes it on
+# as well), so they end before the cleanup, which for harness:run leaves the container behind.
+[tasks."context:compact"]
+description = "Replay a conversation log and compact its history: --log <file.json> --memory <short-term,semantic,state> [--model <id>] [--ratio <0..1>]"
+dir = "{{cwd}}"
+run = 'node --env-file-if-exists="$MISE_CONFIG_ROOT/.env.local" "$MISE_CONFIG_ROOT/scripts/context/compact-log.ts"'
+
+[tasks."harness:run"]
+description = "Have agents build a requirements file inside Docker (needs harness:build): --requirements <file> --export <absolute dir> [--max-sessions <n>]"
+raw = true
+dir = "{{cwd}}"
+run = 'node --env-file-if-exists="$MISE_CONFIG_ROOT/.env.local" "$MISE_CONFIG_ROOT/scripts/harness/run.ts"'
+
+[tasks."eval:capability"]
+description = "Run the capability evaluation with the configured model, outside the gate: [--trials <n>] [--task <id>]"
+raw = true
+dir = "{{cwd}}"
+run = 'node --env-file-if-exists="$MISE_CONFIG_ROOT/.env.local" "$MISE_CONFIG_ROOT/packages/eval-suite/src/cli/capability.ts"'
+
+[tasks."eval:review"]
+description = "Print the sheet a subject-matter expert fills in for one evaluation report: --report <file.json>"
+dir = "{{cwd}}"
+run = 'node --env-file-if-exists="$MISE_CONFIG_ROOT/.env.local" "$MISE_CONFIG_ROOT/packages/eval-suite/src/cli/review.ts"'
+
+[tasks."eval:graduate"]
+description = "Move a stable capability task to the regression set that the gate runs: --task <id>"
+dir = "{{cwd}}"
+run = 'node --env-file-if-exists="$MISE_CONFIG_ROOT/.env.local" "$MISE_CONFIG_ROOT/packages/eval-suite/src/cli/graduate.ts"'
+
+[tasks."eval:synthesize"]
+description = "Generate candidate evaluation tasks for a person to review: --brief <file> --count <n>"
+raw = true
+dir = "{{cwd}}"
+run = 'node --env-file-if-exists="$MISE_CONFIG_ROOT/.env.local" "$MISE_CONFIG_ROOT/packages/eval-suite/src/cli/synthesize.ts"'
+
+[tasks."eval:accept"]
+description = "Move reviewed candidates into the task data: --candidates <file> --ids <id,...>"
+dir = "{{cwd}}"
+run = 'node --env-file-if-exists="$MISE_CONFIG_ROOT/.env.local" "$MISE_CONFIG_ROOT/packages/eval-suite/src/cli/accept.ts"'
 
 [tasks."e2e:fixtures"]
 description = "Regenerate the E2E SSE fixtures from the Route Handlers in mock mode"
@@ -95,7 +144,18 @@ node scripts/gate/assert-playwright-nonempty.mjs --projects "$projects" < apps/w
 
 [tasks."test:mutation"]
 description = "Run mutation tests"
-run = "pnpm exec stryker run"
+# The old report goes first, so that the floor is checked on this run. mise appends the arguments of
+# the task to the last line, which is why the steps are in a function. For a part of the files, call
+# `pnpm exec stryker run --mutate <file>`: the floor check needs all of them.
+run = '''
+set -eu
+mutation() {
+  report=reports/mutation/mutation.json
+  rm -f "$report"
+  pnpm exec stryker run "$@"
+  node scripts/check-mutation-floor.mjs "$report"
+}
+mutation'''
 
 [tasks."test:coverage"]
 description = "Generate workspace coverage reports"
@@ -110,6 +170,7 @@ run = [
   "mise run check:repo-rules",
   "mise run typecheck",
   "mise run test",
+  "mise run check:cli-start",
   "mise run docs:check",
 ]
 
@@ -223,18 +284,65 @@ run = "mise run dev"
 description = "Validate curriculum module documentation"
 run = "node scripts/check-docs.mjs"
 
+# The Vitest tests call a command's `main`, so they cannot see its start-up code: the resolve hook,
+# the exit code, and whether Node itself can load the package sources. A crash also exits with 1, so
+# the refused run must print its reason (on stderr) too. The runs get a clean environment: a model
+# or recording chosen in the shell for `local` would be refused in `mock`.
+[tasks."check:cli-start"]
+description = "Start the context:compact and harness:run commands as real processes in mock mode and check their exit codes"
+run = '''
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT HUP INT TERM
+printf '%s' '{"messages":[{"role":"user","content":"hello"},{"role":"assistant","content":"hi"}]}' > "$work_dir/log.json"
+
+compact_log() {
+  status=0
+  env -i PATH="$PATH" HOME="$HOME" AI_RUN_MODE=mock TRACE_ENABLED=false \
+    node scripts/context/compact-log.ts --log "$work_dir/log.json" --memory short-term "$@" \
+    > "$work_dir/stdout" 2> "$work_dir/stderr" || status=$?
+}
+
+compact_log
+if [ "$status" -ne 0 ] || ! grep -q 'mock:general-v1' "$work_dir/stdout"; then
+  cat "$work_dir/stdout" "$work_dir/stderr"
+  echo "check:cli-start: context:compact must accept a valid log with exit code 0 (got $status)" >&2
+  exit 1
+fi
+
+compact_log --ratio 5
+if [ "$status" -ne 1 ] || ! grep -q -e '--ratio は' "$work_dir/stderr"; then
+  cat "$work_dir/stdout" "$work_dir/stderr"
+  echo "check:cli-start: context:compact must refuse --ratio 5 with its reason and exit code 1 (got $status)" >&2
+  exit 1
+fi
+
+# Only a refused run: this check needs no Docker. Were the arguments no longer checked, the run
+# would go on to Docker, where an image that does not exist keeps it from starting a container.
+status=0
+env -i PATH="$PATH" HOME="$HOME" AI_RUN_MODE=mock TRACE_ENABLED=false \
+  HARNESS_IMAGE=cli-start-check-no-such-image \
+  node scripts/harness/run.ts --requirements "$work_dir/log.json" --export "$work_dir" \
+  --max-sessions 0 > "$work_dir/stdout" 2> "$work_dir/stderr" || status=$?
+if [ "$status" -ne 1 ] || ! grep -q -e '--max-sessions は' "$work_dir/stderr"; then
+  cat "$work_dir/stdout" "$work_dir/stderr"
+  echo "check:cli-start: harness:run must refuse --max-sessions 0 with its reason and exit code 1 (got $status)" >&2
+  exit 1
+fi
+echo "check:cli-start: 2 runs of context:compact and 1 of harness:run passed"
+'''
+
 [tasks."check:model-ids"]
 description = "Validate model ID centralization rules"
 run = "node scripts/check-model-ids.mjs"
 
 [tasks."check:client-bundle"]
 description = "Build the web app with sentinel secrets and check the client bundle for them"
-env = { AI_RUN_MODE = "mock", NODE_ENV = "production", ANTHROPIC_API_KEY = "changeme-bundle-sentinel-anthropic", TAVILY_API_KEY = "changeme-bundle-sentinel-tavily", COHERE_API_KEY = "changeme-bundle-sentinel-cohere", E2B_API_KEY = "changeme-bundle-sentinel-e2b", GITHUB_TOKEN = "changeme-bundle-sentinel-github" }
+env = { AI_RUN_MODE = "mock", NODE_ENV = "production", ANTHROPIC_API_KEY = "changeme-bundle-sentinel-anthropic", TAVILY_API_KEY = "changeme-bundle-sentinel-tavily", COHERE_API_KEY = "changeme-bundle-sentinel-cohere", E2B_API_KEY = "changeme-bundle-sentinel-e2b", GITHUB_TOKEN = "changeme-bundle-sentinel-github", LANGFUSE_SECRET_KEY = "changeme-bundle-sentinel-langfuse" }
 run = """
 pnpm --filter web exec next build
-node scripts/check-client-bundle.mjs --dir apps/web/.next/static --sentinel changeme-bundle-sentinel-anthropic --sentinel changeme-bundle-sentinel-tavily --sentinel changeme-bundle-sentinel-cohere --sentinel changeme-bundle-sentinel-e2b --sentinel changeme-bundle-sentinel-github
+node scripts/check-client-bundle.mjs --dir apps/web/.next/static --sentinel changeme-bundle-sentinel-anthropic --sentinel changeme-bundle-sentinel-tavily --sentinel changeme-bundle-sentinel-cohere --sentinel changeme-bundle-sentinel-e2b --sentinel changeme-bundle-sentinel-github --sentinel changeme-bundle-sentinel-langfuse
 """
 
 [tasks."check:repo-rules"]
 description = "Validate repository governance rules"
-run = "node scripts/check-repo-rules.mjs --only no-dynamic-eval,actions-pinned,frozen-lockfile,allow-builds-reasoned,no-deprecated-object-api,guarded-agent-only,ai-core-no-ui-deps,no-sensitive-logging,tool-risk-declared,no-sql-raw,workflow-no-agent-loop,mcp-import-scope,sandbox-import-scope"
+run = "node scripts/check-repo-rules.mjs --only no-dynamic-eval,actions-pinned,frozen-lockfile,allow-builds-reasoned,no-deprecated-object-api,guarded-agent-only,ai-core-no-ui-deps,no-sensitive-logging,tool-risk-declared,no-sql-raw,workflow-no-agent-loop,mcp-import-scope,sandbox-import-scope,approval-config-scope"

@@ -16,9 +16,11 @@ import {
 } from "@platform/ai-core/aci";
 import {
 	type AgentRunSummary,
+	createExternalContentLog,
 	createGuardedAgent,
 	type LoopLimits,
 } from "@platform/ai-core/agents";
+import { defineSystemPrompt } from "@platform/ai-core/context";
 import { createFilesServer } from "@platform/ai-core/files";
 import {
 	type ConnectOptions,
@@ -28,8 +30,17 @@ import {
 	type McpRegistry,
 } from "@platform/ai-core/mcp";
 import { createScenarioModel, defineScenario } from "@platform/ai-core/mock";
+import { createRunSafety } from "@platform/ai-core/safety";
 import { createFakeClock } from "@platform/ai-core/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+
+const FILE_READER_PROMPT = defineSystemPrompt({
+	id: "eval-file-reader",
+	version: "1.0.0",
+	goal: "あなたはファイルを読んで答えるアシスタントです。",
+	boundaries: ["ツールが停止を伝えたときは、ツールを呼び出さず、起きたことを説明して終える。"],
+	priorities: ["ツールで確かめた内容を、推測より優先する。"],
+});
 
 const LIMITS: LoopLimits = {
 	maxSteps: 10,
@@ -153,7 +164,12 @@ async function runWith(
 	const tools: GuardedToolSet = buildToolSet(
 		[...reg.toolsFor("mcp-fatal-stop"), createCalculatorTool()],
 		{},
-		{ clock, toolTimeoutMs: LIMITS.toolTimeoutMs, fatal: latch },
+		{
+			clock,
+			toolTimeoutMs: LIMITS.toolTimeoutMs,
+			fatal: latch,
+			safety: createRunSafety({ log: createExternalContentLog() }),
+		},
 	).tools;
 	const model = createScenarioModel({
 		purpose: "chat",
@@ -161,7 +177,7 @@ async function runWith(
 	});
 	const guarded = createGuardedAgent({
 		model,
-		instructions: "あなたはファイルを読んで答えるアシスタントです。",
+		instructions: FILE_READER_PROMPT.render(),
 		tools,
 		limits: LIMITS,
 		clock,

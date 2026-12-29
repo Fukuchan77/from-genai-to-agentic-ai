@@ -1,5 +1,6 @@
 import type { LanguageModel } from "ai";
 import { z } from "zod";
+import { withSpan } from "../observability/span";
 import { generateValidated, type StructuredUsage } from "../structured";
 
 export interface Classification {
@@ -34,22 +35,27 @@ export interface RouteResult {
  * handlers, so a model answer such as `"constructor"` cannot reach an inherited property.
  */
 export async function route<C extends string>(params: RouteParams<C>): Promise<RouteResult> {
+	return withSpan("workflow.routing", {}, () => classifyAndHandle(params));
+}
+
+async function classifyAndHandle<C extends string>(params: RouteParams<C>): Promise<RouteResult> {
 	const { signal } = params;
 	signal?.throwIfAborted();
-	const { category, reason } = await params.classify(params.input, signal);
+	const { category, reason } = await withSpan("workflow.routing.classify", {}, () =>
+		params.classify(params.input, signal),
+	);
 	signal?.throwIfAborted();
 	const known = (params.categories as readonly string[]).includes(category);
 	const handler =
 		known && Object.hasOwn(params.handlers, category) ? params.handlers[category as C] : undefined;
-	if (!handler) {
-		return {
-			category,
-			reason,
-			matched: false,
-			output: await params.fallback(params.input, signal),
-		};
-	}
-	return { category, reason, matched: true, output: await handler(params.input, signal) };
+	const matched = Boolean(handler);
+	const output = await withSpan(
+		"workflow.routing.handle",
+		// Only a predefined category is recorded: any other one is the classifier's own text.
+		{ "workflow.route.matched": matched, ...(matched ? { "workflow.route": category } : {}) },
+		() => (handler ? handler(params.input, signal) : params.fallback(params.input, signal)),
+	);
+	return { category, reason, matched, output };
 }
 
 export interface ClassifyWithModelParams<C extends string> {

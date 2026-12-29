@@ -37,3 +37,9 @@ export {
 	type TavilySearchOptions,
 	type WebSearchProvider,
 } from "./web-search";
+export type {
+	ExecResult,
+	WorkspaceExecOptions,
+	WorkspaceSandboxProvider,
+	WorkspaceSession,
+} from "./workspace-sandbox";

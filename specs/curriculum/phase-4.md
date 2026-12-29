@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | マイルストーン | M4 |
-| 要件 | [spec 004](../004-harness-evals-safety/spec.md)（Req 1〜6）と 001 Req 6。前提は 001 を継承する |
+| 要件 | [spec 004](../archive/004-harness-evals-safety/spec.md)（Req 1〜6）と 001 Req 6。前提は 001 を継承する |
 | 成熟度 | Level 3（Agentic AI） |
 | 主な元教材 | Guide モジュール4・5・総合演習、教材 C（3_genai-agent）第2・8・9章、教材 B（2_ai-agent）第9章 |
 

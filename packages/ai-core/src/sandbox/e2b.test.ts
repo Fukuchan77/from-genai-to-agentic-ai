@@ -79,22 +79,24 @@ describe("createE2bProvider", () => {
 	});
 
 	describe("create", () => {
-		it("passes the key and the lifetime to the SDK and does not change its network default", async () => {
+		it("passes the key and the lifetime to the SDK and always cuts outbound network access", async () => {
 			const { create } = await open();
 
 			expect(create).toHaveBeenCalledTimes(1);
-			const options = create.mock.calls[0]?.[0];
-			expect(options).toMatchObject({ apiKey: KEY, timeoutMs: 120_000 });
-			expect(options).not.toHaveProperty("allowInternetAccess");
+			// The whole object, so that no network rule that could reopen access is added unnoticed.
+			expect(create.mock.calls[0]?.[0]).toStrictEqual({
+				apiKey: KEY,
+				timeoutMs: 120_000,
+				allowInternetAccess: false,
+			});
 		});
 
-		it("passes allowInternetAccess only when the provider was configured with it", async () => {
+		it("keeps outbound access off when a caller tries to turn it on", async () => {
 			const { sdk, create } = makeSdk(makeSandbox());
-			await createE2bProvider({ apiKey: KEY, sdk, allowInternetAccess: false }).create({
-				timeoutMs: 1000,
-			});
+			const params = { apiKey: KEY, sdk, allowInternetAccess: true };
+			await createE2bProvider(params).create({ timeoutMs: 1000 });
 
-			expect(create.mock.calls[0]?.[0]).toMatchObject({ allowInternetAccess: false });
+			expect(create.mock.calls[0]?.[0]).toHaveProperty("allowInternetAccess", false);
 		});
 
 		it("kills a sandbox that finished creating after the signal was aborted, and rethrows", async () => {

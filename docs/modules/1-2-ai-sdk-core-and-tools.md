@@ -195,7 +195,7 @@ export function createCurrentTimeTool(clock: Clock) {
 | `tokenBudget(n)` | 全ステップの `inputTokens + outputTokens` の合計が `n` 以上 | `token-budget` |
 | `deadline(clock, ms)` | `clock.now() - startedAt` が `ms` 以上 | `timeout` |
 
-AI SDK v7 は全条件を同時に評価するため、同じステップで複数が成立することがあります。`deriveStopReason` は優先順位で1つに決めます: 中断（`aborted` / `timeout`）→ `error` → 成立した条件（`timeout` → `token-budget` → `step-limit`）→ `completed`。結果は `AgentRunSummary`（停止理由、ステップ数、累積トークン、経過時間、呼び出したツール）として、`finish` チャンクの `messageMetadata.run` で UI に届きます（、6.5）。
+AI SDK v7 は全条件を同時に評価するため、同じステップで複数が成立することがあります。`deriveStopReason` は優先順位で1つに決めます: 中断（`aborted` / `timeout`）→ `error` → 成立した条件（`timeout` → `token-budget` → `step-limit`）→ `completed`。結果は `AgentRunSummary`（停止理由、ステップ数、累積トークン、経過時間、呼び出したツール）として、`finish` チャンクの `messageMetadata.run` で UI に届きます。
 
 #### 停止条件の近似性の注意
 
@@ -341,10 +341,10 @@ Generative UI は、「AI が React を生成する」ことではなく、**ツ
 
 - **`maxSteps` → `stopWhen`。** ドラフトの `maxSteps: N` は、`ToolLoopAgent` の `stopWhen`（`isStepCount` など）に置き換わりました。ステップ数だけでは暴走を止めきれないため、ステップ数・累積トークン・実行時間の3種を必ず設定し、停止理由を閉じた語彙で返します。
 - **`parameters` → `inputSchema`。** ツールの入力は `inputSchema` で定義します。さらに、リスク区分と時間上限を強制する `defineAciTool` で包みます。
-- **`system` → `instructions`、`onFinish` → `onEnd`、`onStepFinish` → `onStepEnd`。** v7 の改名です。旧名は別名として残る場合がありますが、このリポジトリは新名を使います（research I-1）。
+- **`system` → `instructions`、`onFinish` → `onEnd`、`onStepFinish` → `onStepEnd`。** v7 の改名です。旧名は別名として残る場合がありますが、このリポジトリは新名を使います。
 - **`usage` の内訳の改名。** `usage.cachedInputTokens` → `usage.inputTokenDetails.cacheReadTokens`、`usage.reasoningTokens` → `usage.outputTokenDetails.reasoningTokens`（別名なし）。
-- **ストリームの API。** `toDataStreamResponse()` / `createDataStream` は、UI メッセージストリームに置き換わりました。エージェントは `createAgentUIStreamResponse`、チャットは `streamText` の結果の `toUIMessageStreamResponse` を使います（research I-1、I-4）。
-- **`useChat` の変更。** `ai/react` の `input` / `handleInputChange` / `handleSubmit` / `attachments` は廃止され、`@ai-sdk/react` の `useChat` と `DefaultChatTransport`（`sendMessage`、`stop()`、`regenerate()`、`clearError`）に変わりました。画像はメッセージのファイルパートで送ります（research I-5）。
+- **ストリームの API。** `toDataStreamResponse()` / `createDataStream` は、UI メッセージストリームに置き換わりました。エージェントは `createAgentUIStreamResponse`、チャットは `streamText` の結果の `toUIMessageStreamResponse` を使います。
+- **`useChat` の変更。** `ai/react` の `input` / `handleInputChange` / `handleSubmit` / `attachments` は廃止され、`@ai-sdk/react` の `useChat` と `DefaultChatTransport`（`sendMessage`、`stop()`、`regenerate()`、`clearError`）に変わりました。画像はメッセージのファイルパートで送ります。
 - **Generative UI の定義。** 「AI が React コンポーネントを直接描画する」という説明をやめ、「ツール結果を、登録した型付きコンポーネントで描画する。未登録は JSON」としました。
 - **実測で確定した点。** `createAgentUIStream` では、UI ストリームの `finish` が `streamText` の `onEnd` より先に届くことがあります。このため `GuardedAgent` は `finish` のメタデータ生成時にも実行サマリを確定します。`ToolLoopAgentSettings` に `onError` の型はないものの、`streamText` に展開されるため、キャストして渡してログへの漏えいを防ぎます。
 - **モデルの指定。** 解説とコードにモデル ID は書きません。既定のモデルは `catalog: local.ollama.chat`（`local`）や `catalog: live.anthropic.chat`（`live`）のように、カタログで引きます。

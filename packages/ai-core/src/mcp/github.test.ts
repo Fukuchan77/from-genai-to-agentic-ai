@@ -4,10 +4,13 @@ import { FILE_TOOL_NAMES } from "../files/operations";
 import {
 	filesServerConfig,
 	GITHUB_ENDPOINT,
+	GITHUB_ISSUE_WRITE_INPUTS,
+	GITHUB_ISSUE_WRITE_TOOL,
 	GITHUB_READ_ONLY_TOOLS,
 	GITHUB_SERVER_ID,
 	GITHUB_TOOL_INPUTS,
 	githubServerConfig,
+	githubWriteServerConfig,
 } from "./github";
 
 const TOKEN = "ghp_test-token-0123456789";
@@ -93,6 +96,98 @@ describe("githubServerConfig", () => {
 		const config = configOf({ GITHUB_TOKEN: TOKEN });
 		expect(config.fatalMessages?.["auth-failed"]).toContain("GITHUB_TOKEN");
 		expect(config.fatalMessages?.["auth-failed"]).not.toContain(TOKEN);
+	});
+});
+
+function writeConfigOf(env: { GITHUB_TOKEN?: string | undefined }) {
+	const result = githubWriteServerConfig(env);
+	if ("reason" in result) throw new Error(`expected a configuration, received ${result.reason}`);
+	return result;
+}
+
+describe("githubWriteServerConfig", () => {
+	it("returns token-missing when GITHUB_TOKEN is not set, empty or blank", () => {
+		expect(githubWriteServerConfig({})).toEqual({ reason: "token-missing" });
+		expect(githubWriteServerConfig({ GITHUB_TOKEN: undefined })).toEqual({
+			reason: "token-missing",
+		});
+		expect(githubWriteServerConfig({ GITHUB_TOKEN: "" })).toEqual({ reason: "token-missing" });
+		expect(githubWriteServerConfig({ GITHUB_TOKEN: " \t\n" })).toEqual({
+			reason: "token-missing",
+		});
+	});
+
+	it("connects to the same hosted server with a trimmed bearer token", () => {
+		const config = writeConfigOf({ GITHUB_TOKEN: `  ${TOKEN}\n` });
+		expect(config.id).toBe(GITHUB_SERVER_ID);
+		expect(config.transport).toMatchObject({ kind: "http", url: GITHUB_ENDPOINT });
+		if (config.transport.kind !== "http") throw new Error("expected http");
+		expect(config.transport.headers.Authorization).toBe(`Bearer ${TOKEN}`);
+	});
+
+	it("does not ask the server for its read-only mode, which would hide every write tool", () => {
+		const config = writeConfigOf({ GITHUB_TOKEN: TOKEN });
+		if (config.transport.kind !== "http") throw new Error("expected http");
+		const names = Object.keys(config.transport.headers).map((name) => name.toLowerCase());
+		expect(names).not.toContain("x-mcp-readonly");
+		expect(config.transport.headers).toEqual({ Authorization: `Bearer ${TOKEN}` });
+	});
+
+	it("allows exactly one tool, the one that creates an issue", () => {
+		const config = writeConfigOf({ GITHUB_TOKEN: TOKEN });
+		expect(config.allow).toEqual([GITHUB_ISSUE_WRITE_TOOL]);
+		expect(GITHUB_ISSUE_WRITE_TOOL).toBe("issue_write");
+		for (const name of GITHUB_READ_ONLY_TOOLS) expect(config.allow).not.toContain(name);
+	});
+
+	it("keeps the token in the Authorization header and nowhere else", () => {
+		const config = writeConfigOf({ GITHUB_TOKEN: TOKEN });
+		if (config.transport.kind !== "http") throw new Error("expected http");
+		const { Authorization: _hidden, ...otherHeaders } = config.transport.headers;
+		const withoutAuthorization = {
+			...config,
+			transport: { ...config.transport, headers: otherHeaders },
+		};
+		expect(JSON.stringify(withoutAuthorization)).not.toContain(TOKEN);
+		expect(config.transport.url).not.toContain(TOKEN);
+	});
+
+	it("does not trust the server's error metadata", () => {
+		expect(writeConfigOf({ GITHUB_TOKEN: TOKEN }).trustErrorMeta).toBe(false);
+	});
+
+	it("has an override description in the ACI description form that names every documented input", () => {
+		const config = writeConfigOf({ GITHUB_TOKEN: TOKEN });
+		const description = config.descriptions?.[GITHUB_ISSUE_WRITE_TOOL];
+		expect(description).toBeTruthy();
+		expect(GITHUB_ISSUE_WRITE_INPUTS.length).toBeGreaterThan(0);
+		const schema = {
+			type: "object",
+			properties: Object.fromEntries(GITHUB_ISSUE_WRITE_INPUTS.map((input) => [input, {}])),
+		};
+		expect(checkJsonSchemaDescription(description ?? "", schema)).toEqual([]);
+		expect(Object.keys(config.descriptions ?? {})).toEqual([GITHUB_ISSUE_WRITE_TOOL]);
+	});
+
+	it("tells the learner that creating an issue is the only write it offers", () => {
+		const description = writeConfigOf({ GITHUB_TOKEN: TOKEN }).descriptions?.[
+			GITHUB_ISSUE_WRITE_TOOL
+		];
+		expect(description).toContain("method=create");
+	});
+
+	it("explains an authentication failure without the token, and names the write permission", () => {
+		const message = writeConfigOf({ GITHUB_TOKEN: TOKEN }).fatalMessages?.["auth-failed"];
+		expect(message).toContain("GITHUB_TOKEN");
+		expect(message).toContain("issues");
+		expect(message).not.toContain(TOKEN);
+	});
+
+	it("leaves the read-only configuration asking for the server's read-only mode", () => {
+		const read = configOf({ GITHUB_TOKEN: TOKEN });
+		if (read.transport.kind !== "http") throw new Error("expected http");
+		expect(read.transport.headers["X-MCP-Readonly"]).toBe("true");
+		expect([...read.allow].sort()).toEqual([...GITHUB_READ_ONLY_TOOLS].sort());
 	});
 });
 

@@ -7,6 +7,11 @@ import type { ModelOption } from "@platform/ai-core/models";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { type FormEvent, useState } from "react";
 import { RunSummaryBadge } from "@/components/agent/RunSummaryBadge";
+import {
+	distinctInjectionWarnings,
+	InjectionWarnings,
+	newInjectionWarningsByMessage,
+} from "@/components/agent/ToolAgentPanel";
 import { isToolPart, type ToolPartLike, ToolPartView } from "@/components/agent/ToolPartView";
 import { ErrorBanner, toDisplayError } from "@/components/chat/ErrorBanner";
 import { ModelSelector } from "@/components/chat/ModelSelector";
@@ -62,14 +67,14 @@ function PartView({ part }: { readonly part: Part }) {
 	return null;
 }
 
-/** Every loaded tool of every connected server, up to the room left under the tool limit. */
+/** Every registered read-only tool of every connected server, up to the room left under the tool limit. */
 function defaultAllow(servers: readonly McpServerStatus[], room: number): McpAllowList {
 	let left = Math.max(0, room);
 	const allow: Record<string, string[]> = {};
 	for (const server of servers) {
 		if (server.state !== "connected") continue;
 		const names = server.tools
-			.filter((tool) => tool.registered)
+			.filter((tool) => tool.registered && tool.risk === "read-only")
 			.map((tool) => tool.name)
 			.slice(0, left);
 		left -= names.length;
@@ -150,6 +155,10 @@ export function McpPanel({
 			? fetched
 			: (lastAssistant?.metadata?.mcp ?? fetched);
 	const chatBody = { modelId, allow, think };
+	const warnings = newInjectionWarningsByMessage(messages);
+	const comparisonWarnings = distinctInjectionWarnings(
+		(compareResult as { readonly injectionWarnings?: unknown } | undefined)?.injectionWarnings,
+	);
 
 	function handleSubmit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
@@ -294,6 +303,7 @@ export function McpPanel({
 											// biome-ignore lint/suspicious/noArrayIndexKey: see above
 											<PartView key={partIndex} part={part} />
 										))}
+										<InjectionWarnings warnings={warnings[index]} />
 										{message.role === "assistant" && !running ? (
 											<>
 												<RunSummaryBadge
@@ -379,6 +389,7 @@ export function McpPanel({
 					error={compareError}
 					onRun={() => void runComparison()}
 				/>
+				<InjectionWarnings warnings={comparisonWarnings} />
 			</section>
 		</div>
 	);

@@ -7,7 +7,7 @@ Python / LangChain / LangGraph ベースの3冊の教材と、Anthropic / IBM �
 本カリキュラムは学習設計（何を、どの順序で、どの目標で学ぶか）を定める。個々の受け入れ基準と数値は spec が定める。記述が食い違う場合は、次の順で上位の文書を正とし、本カリキュラムを直す。
 
 1. [constitution](../../.sdd/memory/constitution.md): 変更できない原則
-2. spec [001](../archive/001-agentic-ai-platform/spec.md)〜[004](../004-harness-evals-safety/spec.md): 要件と数値。横断制約・NFR・テスト方針の正本は 001
+2. spec [001](../archive/001-agentic-ai-platform/spec.md)〜[004](../archive/004-harness-evals-safety/spec.md): 要件と数値。横断制約・NFR・テスト方針の正本は 001
 3. 001 の [plan](../archive/001-agentic-ai-platform/plan.md) と [research](../archive/001-agentic-ai-platform/research.md): 設計の決定と実測の根拠（002〜004 の設計は各 spec の設計フェーズで追加する）
 4. 本カリキュラム
 

@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -16,7 +16,7 @@ import {
  * A commit that contains a secret is refused by the pre-commit `secrets` job. The arguments come from `lefthook.yml` through
  * `lefthook dump`, so a changed job is tested as changed.
  *
- * The fake key is built at run time from random bytes, and its recognisable prefix is joined from two
+ * The fake key is built at run time from random characters, and its recognisable prefix is joined from two
  * parts, so no file in the repository contains a value that gitleaks detects. No output check
  * prints the key: comparisons are booleans, and failure messages carry only its length.
  */
@@ -27,7 +27,7 @@ const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 /** A GitHub personal access token shape that gitleaks' default rules detect: prefix + 36 characters. */
 function fakeToken(): string {
   let body = "";
-  for (const byte of randomBytes(36)) body += ALPHABET.charAt(byte % ALPHABET.length);
+  for (let index = 0; index < 36; index += 1) body += ALPHABET.charAt(randomInt(ALPHABET.length));
   return ["gh", "p_"].join("") + body;
 }
 

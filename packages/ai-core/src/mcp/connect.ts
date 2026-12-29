@@ -5,7 +5,7 @@ import {
 	type MCPTransport,
 } from "@ai-sdk/mcp";
 import { Experimental_StdioMCPTransport } from "@ai-sdk/mcp/mcp-stdio";
-import { type AnyAciTool, ToolExecutionError } from "../aci";
+import { type AnyAciTool, TOOL_RISKS, ToolExecutionError, type ToolRisk } from "../aci";
 import { DEFAULT_TOOLS } from "../config/defaults";
 import { ConfigError } from "../config/load";
 import { raceWithAbort } from "../ports/abort";
@@ -48,11 +48,21 @@ export interface ToolsForOptions {
 	readonly allow?: McpAllowList | undefined;
 	/** How many tools the agent holds besides these (its built-in tools), counted against the limit. */
 	readonly reservedTools?: number | undefined;
+	/**
+	 * The risk classes the agent receives. Defaults to `["read-only"]`: a `write` or `destructive`
+	 * tool reaches an agent only when the caller names its class (and is ready to gate it).
+	 */
+	readonly risks?: readonly ToolRisk[] | undefined;
 }
+
+const DEFAULT_RISKS: readonly ToolRisk[] = ["read-only"];
 
 export interface McpRegistry {
 	status(): readonly McpServerStatus[];
-	/** The tools one agent may use: allowed, read-only, and well described. Throws above the limit. */
+	/**
+	 * The tools one agent may use: allowed, of a requested risk class (read-only unless `risks` says
+	 * otherwise), and well described. Throws above the limit.
+	 */
 	toolsFor(agentId: AgentId, options?: ToolsForOptions): readonly AnyAciTool[];
 	close(): Promise<void>;
 }
@@ -223,19 +233,22 @@ interface Assembled {
 
 /**
  * Decides, for one server and one allow-list, which tools an agent gets and why the others are left
- * out. `taken` holds the names earlier servers already supplied: the first server keeps a name.
+ * out. Every allowed tool is registered with its risk class; `risks` then picks the ones handed
+ * over. `taken` holds the names earlier servers already registered, whatever their class: the first
+ * server keeps a name, so a tool's status does not depend on which classes an agent asks for.
  */
 function assemble(
 	state: ServerState,
 	allow: readonly string[],
 	taken: Set<string>,
 	onCallError: (error: unknown) => unknown,
+	risks: readonly ToolRisk[],
 ): Assembled {
 	const { client, definitions, config } = state;
 	if (!client || !definitions) return { tools: [], statuses: [] };
 
 	const allowed = new Set(allow);
-	const risks = new Map(
+	const classes = new Map(
 		definitions.tools.map((definition) => [
 			definition.name,
 			riskFromAnnotations(definition.annotations),
@@ -244,14 +257,8 @@ function assemble(
 	const reasons = new Map<string, string>();
 	const eligible: string[] = [];
 	for (const definition of definitions.tools) {
-		const risk = risks.get(definition.name) ?? "destructive";
 		if (!allowed.has(definition.name)) {
 			reasons.set(definition.name, "許可リストにありません。");
-		} else if (risk !== "read-only") {
-			reasons.set(
-				definition.name,
-				`リスク区分が ${risk} のため登録しません（read-only にするには、サーバーが readOnlyHint: true を付ける必要があります）。`,
-			);
 		} else if (taken.has(definition.name)) {
 			reasons.set(definition.name, "同名のツールが先に接続したサーバーにあるため登録しません。");
 		} else {
@@ -269,7 +276,7 @@ function assemble(
 		const adapted = clientTool
 			? adaptMcpTool(name, clientTool, {
 					serverId: config.id,
-					risk: risks.get(name) ?? "destructive",
+					risk: classes.get(name) ?? "destructive",
 					description,
 					trustErrorMeta: config.trustErrorMeta,
 					learnerMessageFor: (code) => config.fatalMessages?.[code],
@@ -277,7 +284,7 @@ function assemble(
 				})
 			: ({ ok: false, reason: "クライアントがツールを作成できませんでした。" } as const);
 		if (adapted.ok) {
-			tools.push(adapted.tool);
+			if (risks.includes(adapted.tool.risk)) tools.push(adapted.tool);
 			taken.add(name);
 		} else {
 			reasons.set(name, adapted.reason);
@@ -288,7 +295,7 @@ function assemble(
 		const reason = reasons.get(definition.name);
 		return {
 			name: definition.name,
-			risk: risks.get(definition.name) ?? "destructive",
+			risk: classes.get(definition.name) ?? "destructive",
 			registered: reason === undefined,
 			...(reason === undefined ? {} : { disabledReason: reason }),
 		};
@@ -313,14 +320,24 @@ class Registry implements McpRegistry {
 	constructor(states: readonly ServerState[], options: ConnectOptions) {
 		this.#states = states;
 		this.#maxTools = options.maxToolsPerAgent ?? DEFAULT_TOOLS.maxToolsPerAgent;
-		// The statuses of a connected server describe what its configured allow-list gives.
+		// The statuses of a connected server describe what its configured allow-list registers. The
+		// limit checked here is the default agent's, so it counts the default risk classes only; an
+		// agent that asks for more classes is checked in `toolsFor`.
 		const taken = new Set<string>();
 		let configured = 0;
 		for (const state of states) {
 			if (state.status.state !== "connected") continue;
-			const { statuses } = assemble(state, state.config.allow, taken, this.#onCallError(state));
+			const { statuses } = assemble(
+				state,
+				state.config.allow,
+				taken,
+				this.#onCallError(state),
+				TOOL_RISKS,
+			);
 			state.status = { ...state.status, tools: statuses };
-			configured += statuses.filter((tool) => tool.registered).length;
+			configured += statuses.filter(
+				(tool) => tool.registered && DEFAULT_RISKS.includes(tool.risk),
+			).length;
 		}
 		// A configuration over the limit is refused when it is built, not per request.
 		if (configured > this.#maxTools) {
@@ -343,6 +360,13 @@ class Registry implements McpRegistry {
 	}
 
 	toolsFor(agentId: AgentId, options: ToolsForOptions = {}): readonly AnyAciTool[] {
+		const risks = options.risks ?? DEFAULT_RISKS;
+		const unknown = risks.filter((risk) => !(TOOL_RISKS as readonly string[]).includes(risk));
+		if (unknown.length > 0) {
+			throw new ConfigError(
+				`リスク区分「${unknown.join("、")}」は ${TOOL_RISKS.join(" / ")} のいずれかにしてください。`,
+			);
+		}
 		const requested = options.allow ?? {};
 		for (const [serverId, names] of Object.entries(requested)) {
 			const state = this.#states.find((candidate) => candidate.config.id === serverId);
@@ -361,7 +385,7 @@ class Registry implements McpRegistry {
 		for (const state of this.#states) {
 			if (state.status.state !== "connected") continue;
 			const allow = requested[state.config.id] ?? state.config.allow;
-			tools.push(...assemble(state, allow, taken, this.#onCallError(state)).tools);
+			tools.push(...assemble(state, allow, taken, this.#onCallError(state), risks).tools);
 		}
 		const total = (options.reservedTools ?? 0) + tools.length;
 		if (total > this.#maxTools) {

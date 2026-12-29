@@ -1,19 +1,34 @@
 import { asSchema, generateText, isStepCount, type Tool } from "ai";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
+import type { ExternalContentKind } from "../agents/observer";
 import { ConfigError } from "../config/load";
 import { createFakeClock, type FakeClock } from "../ports/clock";
+import { createApprovalGate } from "../safety/approval-gate";
+import { createMemoryAuditLog } from "../safety/audit-log";
 import { createToolCallingModel } from "../testing/mock-models";
 import { describeTool } from "../testing/tool-description";
-import { defineAciTool, effectiveToolTimeoutMs, ToolExecutionError } from "./define-tool";
+import {
+	defineAciTool,
+	effectiveToolTimeoutMs,
+	runIrreversible,
+	ToolExecutionError,
+} from "./define-tool";
 import { checkDescription } from "./description-check";
+import { buildToolSet } from "./tool-set";
 import { createCalculatorTool } from "./tools/calculator";
 import { createCurrencyConvertTool } from "./tools/currency";
 import { createCurrentTimeTool } from "./tools/current-time";
 import { createSearchKnowledgeBaseTool } from "./tools/search-knowledge-base";
 import { createWeatherTool } from "./tools/weather";
 import { createWebSearchTool } from "./tools/web-search";
-import type { AciToolContext, AciToolDefinition, ToolOutcome, ToolRisk } from "./types";
+import type {
+	AciToolContext,
+	AciToolDefinition,
+	ToolOutcome,
+	ToolRisk,
+	ToolRuntime,
+} from "./types";
 
 const echoSchema = z.object({ text: z.string().describe("入力のテキスト") });
 
@@ -333,6 +348,108 @@ describe("defineAciTool", () => {
 	);
 });
 
+describe("runIrreversible", () => {
+	/** A tool that prepares, then does work that cannot be taken back. */
+	function sender() {
+		const prepared = Promise.withResolvers<void>();
+		const sent = Promise.withResolvers<string>();
+		const started = vi.fn(() => sent.promise);
+		const send = defineAciTool({
+			name: "send",
+			description: describeTool("Sends the text."),
+			inputSchema: echoSchema,
+			risk: "read-only",
+			execute: async (_input, context) => {
+				await prepared.promise;
+				return runIrreversible(context, started);
+			},
+		});
+		return { send, prepared, sent, started };
+	}
+
+	it("reports the real result of work that outlasts the time limit", async () => {
+		const clock = createFakeClock();
+		const { send, prepared, sent, started } = sender();
+		const pending = track(run(send.toTool({ clock, toolTimeoutMs: 1_000 }), { text: "x" }));
+		prepared.resolve();
+		await flush();
+		expect(started).toHaveBeenCalledTimes(1);
+
+		clock.advanceBy(1_000);
+		await flush();
+		expect(pending.settled()).toBe(false);
+
+		sent.resolve("sent");
+		await expect(pending.promise).resolves.toEqual({ ok: true, data: "sent" });
+	});
+
+	it("reports the real failure of work that outlasts the time limit", async () => {
+		const clock = createFakeClock();
+		const { send, prepared, sent } = sender();
+		const pending = run(send.toTool({ clock, toolTimeoutMs: 1_000 }), { text: "x" });
+		prepared.resolve();
+		await flush();
+		clock.advanceBy(1_000);
+		await flush();
+
+		sent.reject(new ToolExecutionError("送信できませんでした。"));
+
+		await expect(pending).resolves.toEqual({
+			ok: false,
+			failure: { kind: "recoverable", summary: "送信できませんでした。" },
+		});
+	});
+
+	it("reports the real result when the caller stops the run after the work began", async () => {
+		const caller = new AbortController();
+		const { send, prepared, sent } = sender();
+		const pending = run(
+			send.toTool({ clock: createFakeClock(), toolTimeoutMs: 1_000 }),
+			{ text: "x" },
+			caller.signal,
+		);
+		prepared.resolve();
+		await flush();
+		caller.abort(new Error("stopped by the learner"));
+		sent.resolve("sent");
+
+		await expect(pending).resolves.toEqual({ ok: true, data: "sent" });
+	});
+
+	it("does not start the work once the time limit has passed", async () => {
+		const clock = createFakeClock();
+		const { send, prepared, started } = sender();
+		const pending = run(send.toTool({ clock, toolTimeoutMs: 1_000 }), { text: "x" });
+		await flush();
+		clock.advanceBy(1_000);
+		await expect(pending).resolves.toMatchObject({ ok: false, failure: { kind: "timeout" } });
+
+		prepared.resolve();
+		await flush();
+
+		expect(started).not.toHaveBeenCalled();
+	});
+
+	it("does not start the work once the caller has stopped the run", async () => {
+		const caller = new AbortController();
+		const reason = new Error("stopped by the learner");
+		const { send, prepared, started } = sender();
+		const pending = run(
+			send.toTool({ clock: createFakeClock(), toolTimeoutMs: 1_000 }),
+			{ text: "x" },
+			caller.signal,
+		);
+		await flush();
+		caller.abort(reason);
+		await expect(pending).rejects.toBe(reason);
+
+		prepared.resolve();
+		await flush();
+
+		expect(started).not.toHaveBeenCalled();
+	});
+});
+
 describe("defineAciTool: description check", () => {
 	function define(overrides: { description: string; inputSchema?: z.ZodType<{ text: string }> }) {
 		return defineAciTool({
@@ -587,5 +704,240 @@ describe("isDefinedAciTool across module copies", () => {
 		const defined = echoTool(first);
 		expect(second.isDefinedAciTool({ ...defined })).toBe(false);
 		expect(second.isDefinedAciTool({ name: "echo" })).toBe(false);
+	});
+});
+
+describe("externalContent and outboundTextFields declarations", () => {
+	const reply = z.object({
+		body: z.string().describe("本文"),
+		note: z.string().optional().describe("補足"),
+		maybe: z.string().nullable().describe("null を許す文字列"),
+		count: z.number().describe("件数"),
+		tags: z.array(z.string()).describe("タグ"),
+		either: z.union([z.string(), z.number()]).describe("文字列か数値"),
+	});
+
+	function define(overrides: Partial<AciToolDefinition<z.infer<typeof reply>, string>> = {}) {
+		return defineAciTool<z.infer<typeof reply>, string>({
+			name: "declared",
+			description: describeTool("Declares its content."),
+			inputSchema: reply,
+			risk: "read-only",
+			execute: () => "ok",
+			...overrides,
+		});
+	}
+
+	it("keeps both declarations on the defined tool", () => {
+		const tool = define({ externalContent: "web-page", outboundTextFields: ["body", "note"] });
+		expect(tool.externalContent).toBe("web-page");
+		expect(tool.outboundTextFields).toEqual(["body", "note"]);
+	});
+
+	it("leaves both undefined when the tool declares nothing", () => {
+		const tool = define();
+		expect(tool.externalContent).toBeUndefined();
+		expect(tool.outboundTextFields).toBeUndefined();
+	});
+
+	it("accepts every kind of external content the run can take in", () => {
+		for (const kind of [
+			"arxiv-abstract",
+			"file-content",
+			"mcp-response",
+			"web-page",
+			"rag-result",
+			"tool-result",
+			"compaction-summary",
+		] satisfies ExternalContentKind[]) {
+			expect(define({ externalContent: kind }).externalContent).toBe(kind);
+		}
+	});
+
+	it("rejects an externalContent outside the vocabulary", () => {
+		expect(() => define({ externalContent: "email" as ExternalContentKind })).toThrow(ConfigError);
+		expect(() => define({ externalContent: "email" as ExternalContentKind })).toThrow(/email/u);
+	});
+
+	it("accepts string fields, including optional and nullable ones", () => {
+		expect(() => define({ outboundTextFields: ["body", "note", "maybe"] })).not.toThrow();
+		expect(() => define({ outboundTextFields: [] })).not.toThrow();
+	});
+
+	it("rejects a field the input schema does not have", () => {
+		const build = () => define({ outboundTextFields: ["body", "subject"] });
+		expect(build).toThrow(ConfigError);
+		expect(build).toThrow(/subject.*入力スキーマにありません/u);
+	});
+
+	it.each([
+		["a number", "count"],
+		["an array", "tags"],
+		["a union with a non-string member", "either"],
+	])("rejects a field that is %s, not text", (_label, field) => {
+		const build = () => define({ outboundTextFields: [field] });
+		expect(build).toThrow(ConfigError);
+		expect(build).toThrow(new RegExp(`${field}.*文字列の欄`, "u"));
+	});
+
+	it("rejects an outboundTextFields that is not a list of names", () => {
+		expect(() => define({ outboundTextFields: "body" as unknown as readonly string[] })).toThrow(
+			ConfigError,
+		);
+	});
+
+	it("reads the fields from the external schema for a tool whose schema comes from outside", () => {
+		const external = {
+			type: "object",
+			properties: {
+				title: { type: "string", description: "題名" },
+				size: { type: "number", description: "大きさ" },
+			},
+		};
+		const description = [
+			"題名を付ける。",
+			"使うとき: 題名が欲しいとき。",
+			"使わないとき: 読むとき。",
+			'例: {"title":"x"}',
+		].join("\n");
+		const remote = (outboundTextFields: readonly string[]) =>
+			defineAciTool({
+				name: "remote",
+				description,
+				inputSchema: z.looseObject({ title: z.string().optional(), size: z.number().optional() }),
+				externalInputSchema: external,
+				risk: "read-only",
+				outboundTextFields,
+				execute: () => "ok",
+			});
+		expect(remote(["title"]).outboundTextFields).toEqual(["title"]);
+		expect(() => remote(["size"])).toThrow(/size.*文字列の欄/u);
+		expect(() => remote(["missing"])).toThrow(/入力スキーマにありません/u);
+	});
+
+	it("keeps risk required and adds the runtime and context fields as optional", () => {
+		expectTypeOf<AciToolDefinition<unknown, unknown>["risk"]>().toEqualTypeOf<ToolRisk>();
+		expectTypeOf<ToolRuntime["mode"]>().toEqualTypeOf<"normal" | "read-only" | undefined>();
+		expectTypeOf<ToolRuntime>().toHaveProperty("gate");
+		expectTypeOf<ToolRuntime>().toHaveProperty("safety");
+		expectTypeOf<ToolRuntime>().toHaveProperty("disclosure");
+		expectTypeOf<AciToolContext["approvalId"]>().toEqualTypeOf<string | undefined>();
+		expectTypeOf<{
+			clock: ToolRuntime["clock"];
+			toolTimeoutMs: number;
+		}>().toExtend<ToolRuntime>();
+	});
+
+	it("gives no approval id to a tool that ran without an approval", async () => {
+		let seen: AciToolContext | undefined;
+		const tool = define({
+			execute: (_input, context) => {
+				seen = context;
+				return "ok";
+			},
+		});
+		const converted = tool.toTool({ clock: createFakeClock(), toolTimeoutMs: 100 });
+		await run(converted, {
+			body: "b",
+			maybe: null,
+			count: 1,
+			tags: [],
+			either: "x",
+		});
+		expect(seen).toBeDefined();
+		expect(seen?.approvalId).toBeUndefined();
+		expect("approvalId" in (seen ?? {})).toBe(false);
+	});
+});
+
+describe("toTool and the risk class", () => {
+	const writer = (risk: ToolRisk, seen: AciToolContext[] = []) =>
+		defineAciTool({
+			name: `changer-${risk}`,
+			description: describeTool("Changes something."),
+			inputSchema: echoSchema,
+			risk,
+			execute: (_input, context) => {
+				seen.push(context);
+				return "changed";
+			},
+		});
+
+	const clock = createFakeClock();
+	const gate = createApprovalGate({ clock, audit: createMemoryAuditLog() }).handle("run-1");
+
+	it.each(["write", "destructive"] as const)(
+		"refuses to convert a %s tool outside buildToolSet, with or without a gate",
+		(risk) => {
+			const changer = writer(risk);
+			for (const runtime of [
+				{ clock, toolTimeoutMs: 100 },
+				{ clock, toolTimeoutMs: 100, gate },
+				{ clock, toolTimeoutMs: 100, gate, mode: "normal" as const },
+			]) {
+				expect(() => changer.toTool(runtime)).toThrow(ConfigError);
+				expect(() => changer.toTool(runtime)).toThrow(`ツール「changer-${risk}」`);
+			}
+		},
+	);
+
+	it("does not accept a copy of a runtime that buildToolSet used", () => {
+		const changer = writer("write");
+		const runtime: ToolRuntime = { clock, toolTimeoutMs: 100, gate };
+		buildToolSet([changer], {}, runtime);
+		expect(() => changer.toTool({ ...runtime })).toThrow(ConfigError);
+		expect(() => changer.toTool(runtime)).toThrow(ConfigError);
+	});
+
+	it("still converts a read-only tool directly, with and without a gate", async () => {
+		const seen: AciToolContext[] = [];
+		const reader = writer("read-only", seen);
+		for (const runtime of [
+			{ clock, toolTimeoutMs: 100 },
+			{ clock, toolTimeoutMs: 100, gate, mode: "read-only" as const },
+		]) {
+			const outcome = await run(reader.toTool(runtime), { text: "x" });
+			expect(outcome).toEqual({ ok: true, data: "changed" });
+		}
+		expect(seen).toHaveLength(2);
+	});
+
+	it("rejects a runtime whose mode or gate is malformed", () => {
+		const reader = writer("read-only");
+		expect(() =>
+			reader.toTool({ clock, toolTimeoutMs: 100, mode: "readonly" as unknown as "read-only" }),
+		).toThrow(ConfigError);
+		expect(() =>
+			reader.toTool({ clock, toolTimeoutMs: 100, gate: {} as unknown as ToolRuntime["gate"] }),
+		).toThrow(ConfigError);
+	});
+
+	it("passes the approval id of the call to the tool and nothing for an unapproved call", async () => {
+		const seen: AciToolContext[] = [];
+		const stub = {
+			approvalIdOf: (toolCallId: string) => (toolCallId === "call-1" ? "approval-1" : undefined),
+		};
+		const reader = writer("read-only", seen);
+		const converted = reader.toTool({ clock, toolTimeoutMs: 100, gate: stub });
+		await run(converted, { text: "x" });
+		await converted.execute?.(
+			{ text: "x" },
+			{ toolCallId: "call-2", messages: [], context: undefined },
+		);
+		expect(seen.map((context) => context.approvalId)).toEqual(["approval-1", undefined]);
+		expect("approvalId" in (seen[1] ?? {})).toBe(false);
+	});
+
+	it("asks the gate for the id of the call being run, not an earlier one", async () => {
+		const asked: string[] = [];
+		const stub = {
+			approvalIdOf: (toolCallId: string) => {
+				asked.push(toolCallId);
+				return undefined;
+			},
+		};
+		const converted = writer("read-only").toTool({ clock, toolTimeoutMs: 100, gate: stub });
+		await run(converted, { text: "x" });
+		expect(asked).toEqual(["call-1"]);
 	});
 });

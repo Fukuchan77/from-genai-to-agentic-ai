@@ -3,6 +3,8 @@ export default {
 	plugins: ["@stryker-mutator/vitest-runner"],
 	coverageAnalysis: "perTest",
 	checkers: [],
+	// The defaults, plus the JSON report that the floor for single files is checked on.
+	reporters: ["clear-text", "progress", "html", "json"],
 	// Stryker rewrites `tsconfigFile` with the TypeScript JS API (`ts.parseConfigFileTextToJson`),
 	// which TypeScript 7 (the native compiler) no longer ships. Point it at a file that does not
 	// exist so the rewrite is skipped. Nothing needs rewriting: the root tsconfig only extends
@@ -35,6 +37,15 @@ export default {
 		"packages/ai-core/src/rag/eval/recall.ts",
 		"packages/ai-core/src/workflows/parallelization.ts",
 		"packages/ai-core/src/workflows/evaluator-optimizer.ts",
+		"packages/ai-core/src/safety/approval-policy.ts",
+		"packages/ai-core/src/safety/approval-ledger.ts",
+		"packages/ai-core/src/safety/external-content.ts",
+		"packages/ai-core/src/context/compaction.ts",
+		"packages/ai-core/src/context/disclosure.ts",
+		"packages/ai-core/src/harness/feature-list.ts",
+		"packages/ai-core/src/harness/tools.ts",
+		"packages/ai-core/src/evals/graders.ts",
+		"packages/ai-core/src/evals/history.ts",
 	],
 	vitest: {
 		configFile: "packages/ai-core/vitest.config.ts",

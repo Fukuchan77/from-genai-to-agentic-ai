@@ -1,3 +1,4 @@
+import { withSpan } from "../observability/span";
 import { toStepError } from "./errors";
 import { assertWithinLimit, resolveWorkflowLimits, type WorkflowLimitOverrides } from "./limits";
 
@@ -13,15 +14,18 @@ async function runAtOnce<S extends NamedSection, R>(
 	sections: readonly S[],
 	run: (section: S, signal: AbortSignal) => Promise<R>,
 	signal: AbortSignal | undefined,
+	spanName: string,
 ): Promise<R[]> {
 	signal?.throwIfAborted();
 	const internal = new AbortController();
 	const combined = signal ? AbortSignal.any([signal, internal.signal]) : internal.signal;
 	let failure: { readonly error: unknown } | undefined;
 	const results = await Promise.allSettled(
-		sections.map(async (section) => {
+		sections.map(async (section, position) => {
 			try {
-				return await run(section, combined);
+				return await withSpan(spanName, { "workflow.step.index": position + 1 }, () =>
+					run(section, combined),
+				);
 			} catch (error) {
 				if (failure === undefined) {
 					failure = { error: toStepError(section.name, error) };
@@ -53,7 +57,9 @@ export async function parallelSections<S extends NamedSection, R>(
 ): Promise<R[]> {
 	const limits = resolveWorkflowLimits(params.limits);
 	assertWithinLimit("sections", params.sections.length, limits.maxSections);
-	return runAtOnce(params.sections, params.run, params.signal);
+	return withSpan("workflow.sectioning", { "workflow.steps": params.sections.length }, () =>
+		runAtOnce(params.sections, params.run, params.signal, "workflow.sectioning.section"),
+	);
 }
 
 export interface Ballot<T> {
@@ -106,10 +112,13 @@ export async function parallelVote<T>(params: ParallelVoteParams<T>): Promise<Vo
 		name: `vote-${offset + 1}`,
 		index: offset + 1,
 	}));
-	const values = await runAtOnce(
-		voters,
-		(voter, signal) => params.run(params.task, voter.index, signal),
-		params.signal,
+	const values = await withSpan("workflow.voting", { "workflow.steps": votes }, () =>
+		runAtOnce(
+			voters,
+			(voter, signal) => params.run(params.task, voter.index, signal),
+			params.signal,
+			"workflow.voting.vote",
+		),
 	);
 	const ballots = values.map((value, offset) => ({
 		index: offset + 1,

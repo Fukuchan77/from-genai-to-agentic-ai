@@ -15,6 +15,12 @@ export const GUARD_ERROR_CODES = [
 	"cross-site-request",
 ] as const;
 
+/**
+ * Rejections of an approval response: the held run is gone (410) or the response does not match
+ * the ledger (409). Carried by `GuardError`, so the route answers with the shared error shape.
+ */
+export const APPROVAL_ERROR_CODES = ["approval-expired", "approval-rejected"] as const;
+
 /** Rejections raised by `proxy.ts` before a route runs (421 / 403); part of the closed vocabulary. */
 export const PROXY_REJECTION_MESSAGES = Object.freeze({
 	"host-not-allowed":
@@ -24,13 +30,16 @@ export const PROXY_REJECTION_MESSAGES = Object.freeze({
 
 export type GuardErrorCode = (typeof GUARD_ERROR_CODES)[number];
 
+export type ApprovalErrorCode = (typeof APPROVAL_ERROR_CODES)[number];
+
 /** A malformed request is `invalid-request` (a `PlatformErrorCode`), raised by the guard too. */
-export type GuardRejectionCode = GuardErrorCode | "invalid-request";
+export type GuardRejectionCode = GuardErrorCode | ApprovalErrorCode | "invalid-request";
 
 /** Anything that is not a `PlatformError` or `GuardError`; the message is a fixed text. */
 export type UnexpectedErrorCode = "unexpected";
 
-export type HttpErrorCode = GuardErrorCode | PlatformErrorCode | UnexpectedErrorCode;
+export type HttpErrorCode =
+	GuardErrorCode | ApprovalErrorCode | PlatformErrorCode | UnexpectedErrorCode;
 
 /** HTTP status of a failure that happens before the response stream starts. */
 export const HTTP_STATUS_BY_CODE: Readonly<Record<HttpErrorCode, number>> = Object.freeze({
@@ -45,6 +54,8 @@ export const HTTP_STATUS_BY_CODE: Readonly<Record<HttpErrorCode, number>> = Obje
 	"unsupported-media-type": 415,
 	"host-not-allowed": 421,
 	"cross-site-request": 403,
+	"approval-expired": 410,
+	"approval-rejected": 409,
 	unexpected: 500,
 });
 

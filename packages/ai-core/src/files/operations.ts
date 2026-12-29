@@ -1,4 +1,5 @@
-import { readdir, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, readdir, readFile, realpath, stat, unlink } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { z } from "zod";
 // This file, `server.ts` and `stdio.ts` run directly under Node's type stripping, which cannot
@@ -7,6 +8,7 @@ import { z } from "zod";
 import { applyResponseFormat } from "../aci/response-format.ts";
 import { ShortIdIndex } from "../aci/short-id.ts";
 import type { ToolRisk } from "../aci/types.ts";
+import type { ExternalContentKind } from "../agents/observer.ts";
 import { type PathError, resolveWorkspacePath } from "./path.ts";
 
 export const FILE_TOOL_NAMES = Object.freeze({
@@ -131,6 +133,8 @@ export interface FileOperation {
 	readonly description: string;
 	readonly inputSchema: z.ZodType;
 	readonly risk: ToolRisk;
+	/** Set when the result carries what files hold: their names or their text. */
+	readonly externalContent?: ExternalContentKind | undefined;
 	/** Validates `input` against `inputSchema` again, so no caller can run it with an unchecked value. */
 	run(input: unknown, signal: AbortSignal): Promise<string>;
 }
@@ -140,6 +144,7 @@ interface OperationDefinition<INPUT> {
 	readonly description: string;
 	readonly inputSchema: z.ZodType<INPUT>;
 	readonly risk: ToolRisk;
+	readonly externalContent?: ExternalContentKind;
 	run(input: INPUT, signal: AbortSignal): Promise<string>;
 }
 
@@ -148,6 +153,7 @@ const defineOperation = <INPUT>(definition: OperationDefinition<INPUT>): FileOpe
 	description: definition.description,
 	inputSchema: definition.inputSchema,
 	risk: definition.risk,
+	externalContent: definition.externalContent,
 	run: (input, signal) => definition.run(definition.inputSchema.parse(input), signal),
 });
 
@@ -191,6 +197,40 @@ function formatEntry(index: number, label: string, detail: string): string {
 
 function isNodeError(error: unknown, code: string): boolean {
 	return typeof error === "object" && error !== null && (error as { code?: unknown }).code === code;
+}
+
+const OVERWRITE = constants.O_WRONLY | constants.O_NOFOLLOW;
+/** Fails on any existing entry, so a dangling link is never written through. */
+const CREATE = "wx";
+
+/**
+ * Writes to the file at `target`, a checked real path. Node cannot open a file relative to a checked
+ * directory, so the open file is compared with the one at the path before a byte of it changes: a
+ * directory or file swapped for a link after the check makes the write fail. At worst a create leaves
+ * an empty file at the link's target.
+ */
+async function writeAtCheckedPath(
+	target: string,
+	content: string,
+	flags: typeof OVERWRITE | typeof CREATE,
+): Promise<void> {
+	const handle = await open(target, flags);
+	try {
+		const [opened, atPath, real] = await Promise.all([
+			handle.stat({ bigint: true }),
+			lstat(target, { bigint: true }),
+			realpath(target),
+		]);
+		if (real !== target || opened.dev !== atPath.dev || opened.ino !== atPath.ino) {
+			throw new RecoverableFileError("書き込む直前にパスの指す場所が変わったため、中止しました。", {
+				nextAction: "listFiles で現在の場所を確認してから、もう一度指定してください。",
+			});
+		}
+		await handle.truncate(0);
+		await handle.writeFile(content);
+	} finally {
+		await handle.close();
+	}
 }
 
 /** One set of file tools bound to one allowed root and one index of listed items. */
@@ -271,6 +311,41 @@ class FileToolContext {
 		const result = await resolveWorkspacePath(root, path);
 		if (!result.ok) throw this.pathError(result.error, root, path);
 		return result.value;
+	}
+
+	/**
+	 * Refuses a path that goes through a symbolic link below the root. The learner approves a change by
+	 * the path in the call, so that path must be the file that changes. The root itself may be reached
+	 * under another name: only the part below the first directory that is the root is checked.
+	 * `real` is the validated real path; the refusal names it, so the next call can show it.
+	 */
+	async refuseLinks(root: string, path: string, real: string): Promise<void> {
+		const ancestors: string[] = [];
+		for (let current = resolve(path); ; current = dirname(current)) {
+			ancestors.unshift(current);
+			if (dirname(current) === current) break;
+		}
+		let insideRoot = false;
+		for (const current of ancestors) {
+			if (insideRoot) {
+				const info = await lstat(current).catch((error: unknown) => {
+					if (isNodeError(error, "ENOENT")) return undefined;
+					throw error;
+				});
+				if (info === undefined) return;
+				if (info.isSymbolicLink()) throw this.#linkError(real);
+			} else {
+				insideRoot = (await realpath(current).catch(() => undefined)) === root;
+			}
+		}
+		// A link from outside led straight below the root.
+		if (!insideRoot) throw this.#linkError(real);
+	}
+
+	#linkError(real: string): RecoverableFileError {
+		return new RecoverableFileError("リンクを通るパスのファイルは変更できません。", {
+			nextAction: `実際のパス「${real}」を指定してください。`,
+		});
 	}
 
 	indexError(index: number): RecoverableFileError {
@@ -421,8 +496,8 @@ const NO_MATCH = (query: string): string =>
 /**
  * The file operations of module 3-1. Every path is checked against the allowed
  * root by `resolveWorkspacePath`: a relative path or a missing file is a recoverable error with a fix
- * guide, and a path that leaves the root is fatal. `writeFile` and `deleteFile` are defined
- * for the MCP server to expose; no agent registers them before the approval gate.
+ * guide, and a path that leaves the root is fatal. `writeFile` and `deleteFile` change files, so an
+ * agent can register them only together with an approval gate.
  */
 export function createFileOperations(
 	options: CreateFileOperationsOptions,
@@ -439,6 +514,7 @@ export function createFileOperations(
 		].join("\n"),
 		inputSchema: listInput,
 		risk: "read-only",
+		externalContent: "file-content",
 		run: async (input) => {
 			const { root, real } = await context.target(input);
 			const info = await stat(real);
@@ -517,6 +593,7 @@ export function createFileOperations(
 		].join("\n"),
 		inputSchema: readInput,
 		risk: "read-only",
+		externalContent: "file-content",
 		run: async (input, abortSignal) => {
 			const { root, real } = await context.target(input);
 			const text = await context.readText(real, root, abortSignal);
@@ -534,6 +611,7 @@ export function createFileOperations(
 		].join("\n"),
 		inputSchema: searchInput,
 		risk: "read-only",
+		externalContent: "file-content",
 		run: async (input, abortSignal) => {
 			const { root, real } = await context.target(input);
 			const { hits, cut } = await context.search(root, real, input.query, abortSignal);
@@ -559,6 +637,7 @@ export function createFileOperations(
 		].join("\n"),
 		inputSchema: findAndReadInput,
 		risk: "read-only",
+		externalContent: "file-content",
 		run: async (input, abortSignal) => {
 			const { root, real } = await context.target(input);
 			const { hits, cut } = await context.search(root, real, input.query, abortSignal);
@@ -598,8 +677,8 @@ export function createFileOperations(
 		name: FILE_TOOL_NAMES.write,
 		description: [
 			"許可ルートの内側のファイルに本文を書き込む。同名のファイルがあれば内容を置き換える。",
-			"使うとき: 承認を得たうえで、ファイルを新しく作るとき、内容を置き換えるとき。",
-			"使わないとき: 読み取るだけのとき、許可ルートの外に書くとき、ディレクトリを作るとき。承認ゲート（M4）の実装までエージェントには登録されない。",
+			"使うとき: ファイルを新しく作るとき、内容を置き換えるとき。外部から取得した内容を読んだ後は、学習者が承認するまで実行されないことがある。",
+			"使わないとき: 読み取るだけのとき、許可ルートの外に書くとき、ディレクトリを作るとき、リンクを通るパス。",
 			'例: {"path":"<許可ルート>/memo.txt","content":"明日の予定"}',
 		].join("\n"),
 		inputSchema: writeInput,
@@ -608,12 +687,13 @@ export function createFileOperations(
 			const root = await context.root();
 			const existing = await resolveWorkspacePath(root, input.path);
 			if (existing.ok) {
+				await context.refuseLinks(root, input.path, existing.value);
 				if (!(await stat(existing.value)).isFile()) {
 					throw new RecoverableFileError(
 						`「${relative(root, existing.value)}」はファイルではありません。`,
 					);
 				}
-				await writeFile(existing.value, input.content);
+				await writeAtCheckedPath(existing.value, input.content, OVERWRITE);
 				return `${relative(root, existing.value)} に ${Array.from(input.content).length} 文字を書き込みました。`;
 			}
 			if (existing.error !== "not-found") throw context.pathError(existing.error, root, input.path);
@@ -632,9 +712,9 @@ export function createFileOperations(
 					: context.pathError(parent.error, root, input.path);
 			}
 			const target = join(parent.value, basename(normalized));
+			await context.refuseLinks(root, dirname(normalized), target);
 			try {
-				// "wx" never follows a link: a dangling link that points outside the root cannot be written through.
-				await writeFile(target, input.content, { flag: "wx" });
+				await writeAtCheckedPath(target, input.content, CREATE);
 			} catch (error) {
 				if (!isNodeError(error, "EEXIST")) throw error;
 				throw new RecoverableFileError("同じ名前のリンクがあるため書き込めません。", {
@@ -649,19 +729,22 @@ export function createFileOperations(
 		name: FILE_TOOL_NAMES.delete,
 		description: [
 			"許可ルートの内側の 1 つのファイルを削除する。元に戻せない。",
-			"使うとき: 承認を得たうえで、不要になったファイルを消すとき。",
-			"使わないとき: 中身を確認するだけのとき、ディレクトリを消すとき、許可ルートの外のファイル。承認ゲート（M4）の実装までエージェントには登録されない。",
+			"使うとき: 不要になったファイルを消すとき。呼び出すと学習者の承認を求める場合があり、拒否されると削除されない。",
+			"使わないとき: 中身を確認するだけのとき、ディレクトリを消すとき、許可ルートの外のファイル、リンクを通るパス。",
 			'例: {"path":"<許可ルート>/old-memo.txt"}',
 		].join("\n"),
 		inputSchema: deleteInput,
 		risk: "destructive",
 		run: async (input) => {
 			const { root, real } = await context.target(input);
+			await context.refuseLinks(root, input.path, real);
 			if (!(await stat(real)).isFile()) {
 				throw new RecoverableFileError(
 					`「${relative(root, real) || "."}」はファイルではありません。ディレクトリは削除できません。`,
 				);
 			}
+			// `unlink` never follows a link in the last segment. Node offers no removal relative to an open
+			// directory, so a directory another process swaps for a link right here is not noticed.
 			await unlink(real);
 			return `${relative(root, real)} を削除しました。`;
 		},

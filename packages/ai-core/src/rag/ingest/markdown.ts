@@ -1,3 +1,5 @@
+import { trimEndCharacters } from "../../text-scan";
+
 /** One heading-delimited part of a Markdown document. */
 export interface MarkdownSection {
 	/** Heading texts from the outermost to this section's own heading; empty before the first heading. */
@@ -12,14 +14,20 @@ interface FrontMatter {
 	readonly bodyStart: number;
 }
 
-const HEADING = /^ {0,3}(#{1,6})[ \t]+(\S.*?)[ \t]*$/;
-const CLOSING_HASHES = /[ \t]+#+$/;
+const HEADING = /^ {0,3}(#{1,6})[ \t]+(\S.*)$/;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
 const FRONT_MATTER_DELIMITER = /^---[ \t]*$/;
 const FRONT_MATTER_END = /^(?:---|\.\.\.)[ \t]*$/;
 const TAGS_KEY = /^tags[ \t]*:(.*)$/;
 const BLOCK_ITEM = /^[ \t]*-[ \t]+(\S.*)$/;
 const TOP_LEVEL_KEY = /^[^\s\-#]/;
+const BLANKS = " \t";
+
+/** `Title ##` is `Title`; hashes with no blank before them belong to the title. */
+function withoutClosingHashes(title: string): string {
+	const text = trimEndCharacters(title, "#");
+	return text !== title && /[ \t]$/.test(text) ? text : title;
+}
 
 function toLines(text: string): string[] {
 	return text.replace(/^﻿/, "").replace(/\r\n?/g, "\n").split("\n");
@@ -146,12 +154,12 @@ export function splitMarkdown(text: string): MarkdownSection[] {
 			buffer.push(line);
 			continue;
 		}
-		const heading = HEADING.exec(line);
+		const heading = HEADING.exec(trimEndCharacters(line, BLANKS));
 		if (heading?.[1] && heading[2]) {
 			flush();
 			const level = heading[1].length;
 			while (stack.length > 0 && (stack.at(-1)?.level ?? 0) >= level) stack.pop();
-			stack.push({ level, title: heading[2].replace(CLOSING_HASHES, "").trim() });
+			stack.push({ level, title: withoutClosingHashes(heading[2]).trim() });
 			headingPath = stack.map((entry) => entry.title);
 			hasHeading = true;
 			continue;

@@ -14,6 +14,7 @@ export {
 	MAX_AGENT_TOOLS,
 	type RunMessageMetadata,
 	type RunObserver,
+	type TelemetrySettings,
 } from "./guarded-agent";
 export {
 	createExternalContentLog,
@@ -24,6 +25,8 @@ export {
 	type ExternalContentLog,
 	MAX_EXTERNAL_SOURCE_CHARACTERS,
 	type RunEvent,
+	type StepToolCall,
+	type StepView,
 } from "./observer";
 export {
 	createRunStopConditions,

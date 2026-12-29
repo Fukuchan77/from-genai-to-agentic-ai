@@ -1,4 +1,4 @@
-# Mutation tests (Stryker), moved out of ci.yml: the run takes 33-45 minutes and was part of `CI status` on
+# Mutation tests (Stryker), moved out of ci.yml: the run took 33-45 minutes then and was part of `CI status` on
 # every pull request, which made every merge wait for it and once failed a Dependabot PR on the timeout.
 # It still runs weekly and on demand: `workflow_dispatch`, or add the `run-mutation` label to a pull request
 # (re-add the label to re-run after new commits).
@@ -23,11 +23,14 @@ jobs:
     name: Mutation tests
     # Runs weekly, by hand, or when a pull request is labelled `run-mutation`; it is not part of `CI status`.
     if: ${{ github.event_name != 'pull_request' || github.event.label.name == 'run-mutation' }}
-    # The run takes 33-45 minutes and the number varies with runner load (main at
+    # With 3,300 mutants the run took 33-45 minutes, depending on runner load (main at
     # 43 min on 2026-11-11; a Dependabot PR finished the Stryker run in 44m48s and was
-    # then cancelled by the 45-minute limit, failing `CI status`). 60 leaves headroom
-    # without hiding a hang for long.
-    timeout-minutes: 60
+    # then cancelled by the 45-minute limit, failing `CI status`). The agents' control
+    # logic raised the count to 5,300. A run on a pull request (2026-12-28) had tested
+    # 5,006 of 5,304 mutants after 75 minutes when the runner shut down, and Stryker put
+    # the remaining time at 50 minutes, about 125 minutes in all. 180 leaves over a third
+    # of headroom above that without hiding a hang for long.
+    timeout-minutes: 180
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
@@ -35,7 +38,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install mise and toolchain
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: 2026.11.12
           install: true
@@ -43,4 +46,6 @@ jobs:
       - name: Install dependencies
         run: mise run setup
       - name: Run mutation tests
+        # A memory limit for runaway mutants; the script says why.
+        shell: bash scripts/run-in-memory-limit.sh {0}
         run: mise run test:mutation

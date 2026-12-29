@@ -12,21 +12,7 @@ data: {"type":"start-step"}
 
 data: {"type":"text-start","id":"m2-1/agentic/search-then-answer-1-text"}
 
-data: {"type":"text-delta","id":"m2-1/agentic/search-then-answer-1-text","delta":"固定の RAG "}
-
-data: {"type":"text-delta","id":"m2-1/agentic/search-then-answer-1-text","delta":"は毎回一回だけ検"}
-
-data: {"type":"text-delta","id":"m2-1/agentic/search-then-answer-1-text","delta":"索しますが、Ag"}
-
-data: {"type":"text-delta","id":"m2-1/agentic/search-then-answer-1-text","delta":"entic RA"}
-
-data: {"type":"text-delta","id":"m2-1/agentic/search-then-answer-1-text","delta":"G は検索の要否"}
-
-data: {"type":"text-delta","id":"m2-1/agentic/search-then-answer-1-text","delta":"や回数をエージェ"}
-
-data: {"type":"text-delta","id":"m2-1/agentic/search-then-answer-1-text","delta":"ントが決めます "}
-
-data: {"type":"text-delta","id":"m2-1/agentic/search-then-answer-1-text","delta":"[1]。"}
+data: {"type":"text-delta","id":"m2-1/agentic/search-then-answer-1-text","delta":"固定の RAG は毎回一回だけ検索しますが、Agentic RAG は検索の要否や回数をエージェントが決めます [1]。"}
 
 data: {"type":"text-end","id":"m2-1/agentic/search-then-answer-1-text"}
 

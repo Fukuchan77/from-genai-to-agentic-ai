@@ -33,6 +33,7 @@ export function createWebSearchTool(
 		inputSchema: webSearchInputSchema,
 		risk: "read-only",
 		requiredFeature: "web-search",
+		externalContent: "web-page",
 		execute: async ({ query }, context) => ({
 			query,
 			results: (await search.search(query, context.abortSignal)).slice(0, MAX_SEARCH_RESULTS),

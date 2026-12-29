@@ -7,16 +7,29 @@ function hint(annotations: object, name: "readOnlyHint" | "destructiveHint"): un
 		: undefined;
 }
 
+/** A hint is usable only when absent or a real boolean; anything else is malformed. */
+function isMalformed(value: unknown): boolean {
+	return value !== undefined && typeof value !== "boolean";
+}
+
 /**
  * Maps MCP tool annotations to a risk class. Annotations are hints a server
- * gives about itself, so only an explicit `readOnlyHint: true` earns `read-only`; everything else,
- * a missing or malformed annotation included, is `destructive`. A tool that also claims
- * `destructiveHint: true` contradicts itself and is not trusted.
+ * gives about itself, so the mapping fails closed: a missing, malformed or non-boolean annotation
+ * is `destructive`, and when `readOnlyHint` is not `true` a missing `destructiveHint` counts as
+ * `true` (the MCP default).
+ *
+ * - `readOnlyHint: true` without `destructiveHint: true` is `read-only`. A tool that also claims
+ *   `destructiveHint: true` contradicts itself and is not trusted.
+ * - Otherwise an explicit `destructiveHint: false` is `write`.
+ * - Everything else is `destructive`.
  */
 export function riskFromAnnotations(annotations: unknown): ToolRisk {
 	if (typeof annotations !== "object" || annotations === null || Array.isArray(annotations)) {
 		return "destructive";
 	}
-	if (hint(annotations, "destructiveHint") === true) return "destructive";
-	return hint(annotations, "readOnlyHint") === true ? "read-only" : "destructive";
+	const readOnly = hint(annotations, "readOnlyHint");
+	const destructive = hint(annotations, "destructiveHint");
+	if (isMalformed(readOnly) || isMalformed(destructive)) return "destructive";
+	if (readOnly === true) return destructive === true ? "destructive" : "read-only";
+	return destructive === false ? "write" : "destructive";
 }

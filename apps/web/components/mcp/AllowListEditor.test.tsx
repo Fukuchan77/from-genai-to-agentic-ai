@@ -77,6 +77,24 @@ describe("AllowListEditor", () => {
 		expect(screen.queryByRole("checkbox", { name: /deleteFile/ })).toBeNull();
 	});
 
+	it("does not offer a registered tool that is not read-only", () => {
+		const server: McpServerStatus = {
+			id: "files",
+			state: "connected",
+			tools: [
+				{ name: "listFiles", risk: "read-only", registered: true },
+				{ name: "writeFile", risk: "write", registered: true },
+				{ name: "deleteFile", risk: "destructive", registered: true },
+			],
+		};
+		const { onChange } = setup({ servers: [server], value: { files: ["listFiles"] } });
+
+		expect(screen.queryByRole("checkbox", { name: /writeFile/ })).toBeNull();
+		expect(screen.queryByRole("checkbox", { name: /deleteFile/ })).toBeNull();
+		fireEvent.click(box("listFiles"));
+		expect(onChange).toHaveBeenCalledWith({ files: [] });
+	});
+
 	it("shows which tools are selected", () => {
 		setup({ value: { files: ["readFile"], github: [] } });
 

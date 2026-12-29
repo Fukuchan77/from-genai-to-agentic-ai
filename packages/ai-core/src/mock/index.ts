@@ -45,6 +45,11 @@ export {
 	M3_6_SCENARIOS,
 } from "../../fixtures/scenarios/m3-6";
 export {
+	createM4_4Scenarios,
+	M4_4_DEMO_FILES,
+	M4_4_SAMPLE_PROMPTS,
+} from "../../fixtures/scenarios/m4-4";
+export {
 	ARXIV_FIXTURE_FEEDS,
 	type ArxivFixtureFeed,
 	createArxivFixtureFetcher,
@@ -92,6 +97,7 @@ export {
 	type ScenarioMatch,
 	type ScenarioResponse,
 	type ScenarioToolCall,
+	type ScenarioToolResultKind,
 	type ScenarioTurn,
 	type ScenarioUsage,
 	scenarioMatches,
