@@ -3,10 +3,6 @@ export default {
 	plugins: ["@stryker-mutator/vitest-runner"],
 	coverageAnalysis: "perTest",
 	checkers: [],
-	// Some mutants turn a loop into one that never ends and keeps allocating (`offset -=` in
-	// safety/external-content.ts grew one test runner to 7 GB). Without a cap that starves the CI
-	// runner before Stryker's timeout; with it, only the test runner process dies.
-	testRunnerNodeArgs: ["--max-old-space-size=2048"],
 	// The defaults, plus the JSON report that the floor for single files is checked on.
 	reporters: ["clear-text", "progress", "html", "json"],
 	// Stryker rewrites `tsconfigFile` with the TypeScript JS API (`ts.parseConfigFileTextToJson`),
