@@ -21,10 +21,10 @@ overrides:
   # GHSA-6pq8-jhm2-2vcw. Remove once Stryker ships a typed-rest-client release that depends on
   # qs >=6.16.1.
   "typed-rest-client>qs": "^6.16.1"
-  # GHSA-g3hv-75wg-m249 (minimatch <11.0.1, via @stryker-mutator/core, which declares ~10.2.4). The
-  # patched line is one major above; minimatch 11 keeps the same named exports. Remove once Stryker
-  # depends on minimatch >=11.0.1 itself.
-  "minimatch@<11.0.1": "^11.0.1"
+  # GHSA-g3hv-75wg-m249 (minimatch <11.0.1) and GHSA-p9q2-3w37-w9wr (minimatch <11.0.25, via
+  # @stryker-mutator/core and @e2b/code-interpreter > e2b > glob). The patched line is 11.x, which
+  # keeps the same named exports. Remove once Stryker and e2b depend on minimatch >=11.0.25 themselves.
+  "minimatch@<11.0.25": "^11.0.25"
   # node-tar 7.x is affected by a batch of advisories (e.g. GHSA-p96f-8xj2-g85p) whose only fix is
   # >=8.0.0; reached via packages/ai-core > @e2b/code-interpreter > e2b, which declares ^7.5.23.
   # Remove once e2b depends on tar >=8 itself.
