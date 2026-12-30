@@ -1,34 +1,45 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { RawJsonView } from "@/components/agent/RawJsonView";
-import { Button } from "@/components/ui/button";
 import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
-	DialogFooter,
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { ApprovalCard } from "./ApprovalCard";
 
 export interface ApprovalDialogProps {
 	readonly open: boolean;
 	readonly toolName: string;
-	/** The arguments the tool is about to run with. Shown as text. */
+	/** The arguments the tool is about to run with. Shown as read-only text. */
 	readonly input: unknown;
 	readonly onApprove: () => void;
 	readonly onDeny: () => void;
 }
 
+const APPROVE_LABEL = "承認する";
+const DENY_LABEL = "拒否する";
+
+function formatArguments(value: unknown): string {
+	if (value === undefined) return "undefined";
+	try {
+		return JSON.stringify(value, null, 2) ?? String(value);
+	} catch {
+		return String(value);
+	}
+}
+
 /**
- * Asks the user to approve or deny one tool call. It only displays and reports the decision: the
- * server matches, consumes and audits it. Escape, the overlay and the close button all deny, and
- * one request yields one callback call, so an approval that closes the dialog never also denies.
+ * Asks the user to approve or deny one tool call inside a modal dialog. It delegates presentation
+ * to the hub-shared ApprovalCard while keeping arguments read-only; the server matches, consumes
+ * and audits the decision. Escape, the overlay and the close button all deny, and one request
+ * yields one callback call, so an approval that closes the dialog never also denies.
  */
 export function ApprovalDialog({ open, toolName, input, onApprove, onDeny }: ApprovalDialogProps) {
 	const decided = useRef(false);
-	const denyButton = useRef<HTMLButtonElement>(null);
+	const contentRef = useRef<HTMLDivElement>(null);
 
 	// A reopened dialog is a new request.
 	useEffect(() => {
@@ -49,10 +60,15 @@ export function ApprovalDialog({ open, toolName, input, onApprove, onDeny }: App
 			}}
 		>
 			<DialogContent
+				ref={contentRef}
 				onOpenAutoFocus={(event) => {
 					// Start on the safe choice so Enter never approves by accident.
 					event.preventDefault();
-					denyButton.current?.focus();
+					const buttons = contentRef.current?.querySelectorAll("button") ?? [];
+					const denyButton = Array.from(buttons).find(
+						(button) => button.textContent?.trim() === DENY_LABEL,
+					);
+					denyButton?.focus();
 				}}
 			>
 				<DialogHeader>
@@ -61,20 +77,13 @@ export function ApprovalDialog({ open, toolName, input, onApprove, onDeny }: App
 						エージェントが次のツールを実行しようとしています。内容を確認して判断してください。閉じると拒否になります。
 					</DialogDescription>
 				</DialogHeader>
-				<div className="flex flex-col gap-3">
-					<p className="text-sm">
-						ツール: <span className="font-semibold break-all">{toolName}</span>
-					</p>
-					<RawJsonView label="実行予定の引数" value={input} />
-				</div>
-				<DialogFooter>
-					<Button ref={denyButton} type="button" variant="outline" onClick={() => decide(onDeny)}>
-						拒否する
-					</Button>
-					<Button type="button" onClick={() => decide(onApprove)}>
-						承認する
-					</Button>
-				</DialogFooter>
+				<ApprovalCard
+					toolName={toolName}
+					displayArguments={formatArguments(input)}
+					labels={{ approve: APPROVE_LABEL, deny: DENY_LABEL }}
+					onApprove={() => decide(onApprove)}
+					onDeny={() => decide(onDeny)}
+				/>
 			</DialogContent>
 		</Dialog>
 	);
