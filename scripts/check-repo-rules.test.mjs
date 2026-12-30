@@ -1371,9 +1371,9 @@ describe("sandbox-import-scope", () => {
 });
 
 describe("rule registry", () => {
-	test("lists fourteen rules including the M2, M3 and approval rules", async () => {
+	test("lists fifteen rules including the M2, M3, approval, and hub-guide-links rules", async () => {
 		const { RULE_NAMES } = await import("./check-repo-rules.mjs");
-		expect(RULE_NAMES).toHaveLength(14);
+		expect(RULE_NAMES).toHaveLength(15);
 		expect(RULE_NAMES).toEqual(
 			expect.arrayContaining([
 				"workflow-no-agent-loop",
@@ -1381,6 +1381,7 @@ describe("rule registry", () => {
 				"mcp-import-scope",
 				"sandbox-import-scope",
 				"approval-config-scope",
+				"hub-guide-links",
 			]),
 		);
 		expect(new Set(RULE_NAMES).size).toBe(RULE_NAMES.length);
@@ -1779,5 +1780,155 @@ describe("approval-config-scope", () => {
 
 		expect(reports[0].violations).toEqual([]);
 		expect(reports[0].fileCount).toBeGreaterThan(0);
+	});
+});
+
+describe("hub-guide-links", () => {
+	const RULE = "hub-guide-links";
+	const HUB_PREFIX = "https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/";
+
+	const VALID_CURRICULUM = [
+		"# カリキュラム",
+		"",
+		"## ロードマップ",
+		"",
+		"| Phase | モジュール | 要件 | 出典 |",
+		"|---|---|---|---|",
+		"| 1 | 1-0 導入 | x | y |",
+		"| | 1-1 開発環境 | x | y |",
+		"| | 1-2 ツール | x | y |",
+		"",
+		"## 本番実装との対応",
+		"",
+		"| モジュール | ハブの対応ページ |",
+		"|---|---|",
+		"| 1-0 | AE（`docs/guide/agentic-engineering.md`） |",
+		"| 1-1 | `CLAUDE.md`、`AGENTS.md` |",
+		"| 1-2 | PE（`docs/guide/prompt-engineering.md`）、LE（`docs/guide/loop-engineering.md`） |",
+		"",
+		"最終更新日: 2026-12-30",
+	].join("\n");
+
+	function moduleDoc(links) {
+		return [
+			"# モジュール",
+			"",
+			"## 本番ではどう作るか",
+			"",
+			...links.map((target) => `- [link](${HUB_PREFIX}${target})`),
+			"",
+			"## 完成時点のタグ",
+		].join("\n");
+	}
+
+	test("passes when all existing module docs match the mapping table and allows auxiliary hub links", async () => {
+		const root = await fixture({
+			"specs/curriculum/README.md": VALID_CURRICULUM,
+			"docs/modules/1-0-intro.md": moduleDoc([
+				"docs/guide/agentic-engineering.md",
+				"docs/adr/0005-durable-workflow-engine.md",
+			]),
+			"docs/modules/1-1-dev.md": moduleDoc(["CLAUDE.md", "AGENTS.md"]),
+			"docs/modules/1-2-tools.md": moduleDoc([
+				"docs/guide/prompt-engineering.md",
+				"docs/guide/loop-engineering.md",
+				"packages/agents/src/supervisor.ts",
+			]),
+		});
+		const result = await run(root, RULE);
+		expect(result.output).toBe("hub-guide-links: scanned 3 FILES (excluded: none)");
+		expect(result.reports[0]).toMatchObject({
+			rule: RULE,
+			fileCount: 3,
+			excluded: [],
+			violations: [],
+		});
+	});
+
+	test("excludes uncreated module docs from fileCount and prints them in output", async () => {
+		const root = await fixture({
+			"specs/curriculum/README.md": VALID_CURRICULUM,
+			"docs/modules/1-0-intro.md": moduleDoc(["docs/guide/agentic-engineering.md"]),
+		});
+		const result = await run(root, RULE);
+		expect(result.output).toBe("hub-guide-links: scanned 1 FILES (excluded: 1-1, 1-2)");
+		expect(result.reports[0]).toMatchObject({
+			fileCount: 1,
+			excluded: ["1-1", "1-2"],
+			violations: [],
+		});
+	});
+
+	test("reports missing expected hub links and missing section", async () => {
+		await expectViolation(
+			RULE,
+			{
+				"specs/curriculum/README.md": VALID_CURRICULUM,
+				"docs/modules/1-2-tools.md": moduleDoc(["docs/guide/prompt-engineering.md"]),
+			},
+			"missing hub link for docs/guide/loop-engineering.md",
+		);
+		await expectViolation(
+			RULE,
+			{
+				"specs/curriculum/README.md": VALID_CURRICULUM,
+				"docs/modules/1-0-intro.md": "# モジュール\n\n## 学習目標\n",
+			},
+			"missing hub link for docs/guide/agentic-engineering.md",
+		);
+	});
+
+	test("reports unexpected guide or root-instruction links not in the mapping table", async () => {
+		await expectViolation(
+			RULE,
+			{
+				"specs/curriculum/README.md": VALID_CURRICULUM,
+				"docs/modules/1-0-intro.md": moduleDoc([
+					"docs/guide/agentic-engineering.md",
+					"docs/guide/loop-engineering.md",
+				]),
+			},
+			"unexpected hub link not in mapping table: docs/guide/loop-engineering.md",
+		);
+	});
+
+	test("reports duplicate, missing, or unexpected module IDs in the mapping table", async () => {
+		await expectViolation(
+			RULE,
+			{
+				"specs/curriculum/README.md": `${VALID_CURRICULUM}\n| 1-0 | AE（\`docs/guide/agentic-engineering.md\`） |\n`,
+				"docs/modules/1-0-intro.md": moduleDoc(["docs/guide/agentic-engineering.md"]),
+			},
+			"duplicate module ID in hub mapping table: 1-0",
+		);
+		await expectViolation(
+			RULE,
+			{
+				"specs/curriculum/README.md": VALID_CURRICULUM.replace(
+					"| 1-2 | PE（`docs/guide/prompt-engineering.md`）、LE（`docs/guide/loop-engineering.md`） |\n",
+					"",
+				),
+				"docs/modules/1-0-intro.md": moduleDoc(["docs/guide/agentic-engineering.md"]),
+			},
+			"module 1-2 from roadmap is missing in hub mapping table",
+		);
+		await expectViolation(
+			RULE,
+			{
+				"specs/curriculum/README.md": VALID_CURRICULUM.replace(
+					"最終更新日: 2026-12-30",
+					"| 9-9 | AE（`docs/guide/agentic-engineering.md`） |\n\n最終更新日: 2026-12-30",
+				),
+				"docs/modules/1-0-intro.md": moduleDoc(["docs/guide/agentic-engineering.md"]),
+			},
+			"unexpected module 9-9 in hub mapping table",
+		);
+	});
+
+	test("fails when no module documents exist to scan", async () => {
+		const root = await fixture({
+			"specs/curriculum/README.md": VALID_CURRICULUM,
+		});
+		await expect(run(root, RULE)).rejects.toThrow("hub-guide-links: scanned 0 FILES");
 	});
 });

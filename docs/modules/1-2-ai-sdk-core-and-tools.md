@@ -363,6 +363,13 @@ Generative UI は、「AI が React を生成する」ことではなく、**ツ
 
 Streamlit では、入力のたびにスクリプトが先頭から再実行され、状態は `st.session_state` に退避していました。React では、再実行されるのはコンポーネントの関数で、状態は `useState` / `useChat` の中に残ります。そのため、「送信ボタンが押されたら関数を呼ぶ」というイベントハンドラ（`handleSubmit`）の形で書き、`status`（`submitted` / `streaming` / `ready` / `error`）で画面を切り替えます。
 
+## 本番ではどう作るか
+
+本リポジトリの実装は学習用で、本番のプロンプト運用とループ制御の判断は統合ハブ `vaz-agentic-ai-next` の手法ページにあります（文書の転載はしません。確認日 2026-12-30）。
+
+- PE（プロンプトエンジニアリング）: [`prompt-engineering.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/prompt-engineering.md)
+- LE（ループエンジニアリング）: [`loop-engineering.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/loop-engineering.md)
+
 ## 完成時点のタグ
 
 - **タグ**: `module/1-2`（注釈付きタグ。指すコミットは `7cc27cc`）

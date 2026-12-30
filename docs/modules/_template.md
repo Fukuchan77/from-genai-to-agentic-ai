@@ -60,6 +60,12 @@
 
 Phase 1 の解説に必須です。<例: `st.session_state` と `useChat` / `useState`、全行再実行モデルとイベントハンドラ。>
 
+## 本番ではどう作るか
+
+このモジュールに対応する本番エンジニアリング・リファレンスは、統合ハブ `vaz-agentic-ai-next` にあります。ハブの本文は転載せず、以下のリンクから参照してください（引用する場合は 1 段落以内とし、出典としてリポジトリ名・パス・確認日を添えます）。
+
+- [<手法名>（`vaz-agentic-ai-next`）](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/<手法>.md)
+
 ## 完成時点のタグ
 
 - **タグ**: <`module/<phase>-<n>`。解説のみのモジュールは「タグなし」>

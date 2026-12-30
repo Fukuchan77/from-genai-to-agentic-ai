@@ -164,9 +164,10 @@ AI_MODEL_CHAT=<使うモデルのカタログ ID> mise run test:local   # tests/
 
 ## 本番ではどう作るか
 
-本リポジトリの実装は学習用で、本番の判断と運用はハブ `vaz-agentic-ai-next` の手法ページにあります（文書の転載はしません。確認日 2026-10-29）。
+本リポジトリの実装は学習用で、本番の判断と運用はハブ `vaz-agentic-ai-next` の手法ページにあります（文書の転載はしません。確認日 2026-12-30）。
 
 - AE（エージェンティックエンジニアリング）: [`agentic-engineering.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/agentic-engineering.md)（複数のエージェントに分けるかの判断）
+- HE（ハーネスエンジニアリング）: [`harness-engineering.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/harness-engineering.md)
 
 このモジュールの合議とレコメンドに個別に対応するハブのページは、 の対応表には載っていません。ここでは、対応先を作らずに、教材の簡略化だけを書きます。
 

@@ -413,6 +413,12 @@ Streamlit で `st.spinner("要約中…")` の中で `chain.invoke(...)` を呼�
 
 Python の `ValidationError` を捕まえて再試行するコードに慣れているなら、`withRegeneration` は同じ発想です。違いは、**捕まえるのが「スキーマの失敗」だけ** で、プロバイダの障害は再試行しないこと、再試行のたびに前回の検証エラーをプロンプトへ足すことです。
 
+## 本番ではどう作るか
+
+本リポジトリの実装は学習用で、本番の構造化出力・プロンプト設計の判断は統合ハブ `vaz-agentic-ai-next` の手法ページにあります（文書の転載はしません。確認日 2026-12-30）。
+
+- PE（プロンプトエンジニアリング）: [`prompt-engineering.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/prompt-engineering.md)
+
 ## 完成時点のタグ
 
 - **タグ**: `module/1-3`（注釈付きタグ。指すコミットは `7cc27cc`）

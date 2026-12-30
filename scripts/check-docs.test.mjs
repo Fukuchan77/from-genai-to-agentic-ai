@@ -116,6 +116,10 @@ ${checklist}
 
 コラム。
 
+## 本番ではどう作るか
+
+リンク。
+
 ## 完成時点のタグ
 
 \`module/${id}\`
@@ -295,12 +299,11 @@ describe("checkModuleDoc", () => {
 });
 
 describe("Phase 4 required topics", () => {
-	it("requires the 4-2 topics: the two-layer harness, verified passes, Docker, production", () => {
+	it("requires the 4-2 topics: the two-layer harness, verified passes, Docker", () => {
 		expect(REQUIRED_TOPICS["4-2"]).toEqual([
 			"Initializer → Worker の 2 層構成",
 			"検証に基づく `passes` の更新",
 			"Docker が必須であること",
-			"本番ではどう作るか",
 		]);
 	});
 
@@ -684,6 +687,12 @@ describe("check-docs", () => {
 
 		expect(code).toBe(0);
 		expect(io.stdoutText()).toBe("Docs: 1 module documents, 1 test references verified\n");
+	});
+
+	it("requires the production-reference section on every module document", () => {
+		const text = validDoc({ id: "2-1" }).replace("## 本番ではどう作るか", "## 参考");
+
+		expect(checkModuleDoc({ id: "2-1", text })).toContain("missing section: 本番ではどう作るか");
 	});
 
 	it("exits 1 and lists every problem on stderr", () => {
