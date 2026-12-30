@@ -259,9 +259,10 @@ mise run dev          # /mcp の比較画面で、同じタスクを2つの方�
 
 ## 本番ではどう作るか
 
-本リポジトリの実装は学習用で、本番の判断と運用はハブ `vaz-agentic-ai-next` の手法ページにあります（文書の転載はしません。確認日 2026-10-29）。
+本リポジトリの実装は学習用で、本番の判断と運用はハブ `vaz-agentic-ai-next` の手法ページにあります（文書の転載はしません。確認日 2026-12-30）。
 
 - MCP: [`mcp.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/mcp.md)
+- HE（ハーネスエンジニアリング）: [`harness-engineering.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/harness-engineering.md)
 
 本リポジトリの MCP 連携は、1つのプロセスの中で、読み取り専用のツールだけを、許可リストで絞って登録します。サーバーの認可、複数ユーザーの資格情報の分離、書き込み系のツールを使うときの承認と監査は、扱いません。
 

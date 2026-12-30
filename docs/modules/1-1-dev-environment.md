@@ -28,7 +28,7 @@
 |---|---|---|
 | `lint` | `biome ci`（lint と format。未使用の変数・import はエラー） | 走査ファイル数が 0 なら失敗（`scripts/gate/count-biome.mjs`） |
 | `check:model-ids` | モデル ID の文字列がカタログ以外に書かれていないか（`docs/` と `README.md` も対象） | 走査ファイルが 0 なら失敗 |
-| `check:repo-rules` | リポジトリの規則（11 規則。例: `frozen-lockfile`、`ai-core-no-ui-deps`、`tool-risk-declared`） | 規則ごとに検査 |
+| `check:repo-rules` | リポジトリの規則（15 規則。例: `frozen-lockfile`、`ai-core-no-ui-deps`、`tool-risk-declared`、`hub-guide-links`） | 規則ごとに検査 |
 | `typecheck` | `turbo run typecheck` に続けて、tsconfig ごとの走査ファイル数を数える | tsconfig が 0 ファイルなら失敗（`scripts/gate/count-tsc.mjs`） |
 | `test` | `mock` モードで全ワークスペースの Vitest を1回ずつ実行 | 実行件数が 0 なら失敗（`gate-reporter`） |
 | `check:cli-start` | CLI（`context:compact`）を実プロセスとして `mock` モードで起動し、正しい入力で終了コード 0、不正な引数で理由の表示と終了コード 1 になるか | 起動は 2 回で固定。どちらかが動かなければ失敗 |
@@ -311,6 +311,13 @@ Streamlit で作ったアプリを移植するとき、手が止まりやすい�
 | `pytest` と実 API を叩く手動確認 | `mock` が既定のテスト、通信は遮断。`local` / `live` はハンズオンで | テストが外部に出ようとすると、接続先を含むエラーで失敗する |
 
 境界の考え方を1つだけ挙げると、Streamlit では「画面を作るコード」と「秘密を扱うコード」が同じ場所にあってもかまいませんでした。Next.js では、画面を作るコード（Client Component）は**公開されるコード**だと考えます。秘密はサーバー側のファイルに置き、`server-only` を import して、うっかり Client から参照したときにビルドで失敗させます。
+
+## 本番ではどう作るか
+
+本モジュール（開発環境・モノレポ基盤）に対応する手法ページは統合ハブ `vaz-agentic-ai-next` の `docs/guide/` にはないため、ハブの運用規約とエージェント向けガイドを参照します（文書の転載はしません。確認日 2026-12-30）。
+
+- [`CLAUDE.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/CLAUDE.md)
+- [`AGENTS.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/AGENTS.md)
 
 ## 完成時点のタグ
 

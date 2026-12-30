@@ -210,9 +210,10 @@ mise run dev          # AI_RUN_MODE は既定の local
 
 ## 本番ではどう作るか
 
-本リポジトリの実装は学習用で、本番の判断と運用はハブ `vaz-agentic-ai-next` の手法ページにあります（文書の転載はしません。確認日 2026-10-29）。
+本リポジトリの実装は学習用で、本番の判断と運用はハブ `vaz-agentic-ai-next` の手法ページにあります（文書の転載はしません。確認日 2026-12-30）。
 
 - AE（エージェンティックエンジニアリング）: [`agentic-engineering.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/agentic-engineering.md)
+- HE（ハーネスエンジニアリング）: [`harness-engineering.md`](https://github.com/Fukuchan77/vaz-agentic-ai-next/blob/main/docs/guide/harness-engineering.md)
 
 本リポジトリの面接は、プロセス内のメモリに置いたセッションで進みます。状態の永続化、複数のインスタンスをまたぐセッションの共有、認証と利用者ごとの分離、再開は扱いません。これらが要る場合は、セッションの置き場所（外部のストア）と、セッションを利用者に結び付ける認証を、設計に加える必要があります。
 

@@ -12,6 +12,7 @@
 | [phases/phase-1.md](phases/phase-1.md)、[phases/phase-2.md](phases/phase-2.md)、[phases/phase-3.md](phases/phase-3.md)、[phases/phase-4.md](phases/phase-4.md) | 各フェーズが扱う IBM 成熟度モデルの水準と学習の流れ |
 | `modules/<phase>-<n>-<name>.md` | 各モジュールの解説。ファイル名の先頭 `1-2` がモジュール番号 |
 | [modules/_template.md](modules/_template.md) | 19 モジュール共通の解説テンプレート |
+| [theme-tokens.md](theme-tokens.md) | `apps/web` の Tailwind v4 テーマトークン一覧、コントラスト検査基準、変更履歴 |
 | [decisions.md](decisions.md) | コードを変える人向け。設計判断の理由、採らなかった案、残る課題 |
 
 Phase 1（モジュール 1-0〜1-3）はマイルストーン 1、Phase 2（モジュール 2-1〜2-4）はマイルストーン 2、Phase 3（モジュール 3-1〜3-6）はマイルストーン 3、Phase 4（モジュール 4-1〜4-5）はマイルストーン 4 で提供します。19 モジュールすべての解説がそろっています。
@@ -63,14 +64,16 @@ catalog: live.anthropic.chat
 
 `mise run docs:check`（`scripts/check-docs.mjs`）は、各解説について次を検査します。
 
-- [テンプレート](modules/_template.md)の必須の節がそろっていること。Phase 1 の解説は Python / Streamlit 経験者向けコラムも必須です。
+- [テンプレート](modules/_template.md)の必須の節（「本番ではどう作るか」を含む）がそろっていること。Phase 1 の解説は Python / Streamlit 経験者向けコラムも必須です。
 - そのモジュールに割り当てられた必須トピックが、**見出し**として存在すること。見出しには、トピックの文言をそのまま含めます。
 - ハンズオンの各手順（`### 手順 N: …`）に、`実行モード:` と `外部サービス:` の行があること。
 - 元教材との対照表に「移植で諦めたもの」の列があること。
 - 習熟度チェックリストのテスト参照が実在すること。
 - 4-5 の演習シナリオが 10 件以上あり、必要な項目とアーキテクチャの種類がそろっていること。
 
-リンク切れと、索引（`modules/index.md`）の内容は検査しません。
+また、`mise run check:repo-rules` の `hub-guide-links` 規則は、各解説の「本番ではどう作るか」節のリンクが `specs/curriculum/README.md`「本番実装との対応」の表と一致することをオフラインで検査します。ハブの文書本文は転載せず、引用する場合は 1 段落以内とし、出典（リポジトリ、パス、確認日）を添えてください。
+
+外部リンクの到達性と、索引（`modules/index.md`）の内容は検査しません。
 
 `docs:check` は品質ゲート（`mise run gate`）の最後の段です。
 

@@ -92,26 +92,33 @@ IBM の定義に基づく3段階で、システムの自律性の水準を区別
 ## 本番実装との対応
 
 本カリキュラムは学習パスで、本番の実装と判断は統合ハブ `vaz-agentic-ai-next` にある（2026-10-03 の
-役割分担。ルートの `README.md` 参照）。各モジュールの解説は、次の表の手法について、ハブの
-`docs/guide/<手法>.md` へ「本番ではどう作るか」としてリンクする。本文は複製しない。
+役割分担。ルートの `README.md` 参照）。各モジュールの解説は、次の表の対応ページへ「本番ではどう作るか」としてリンクする。本文は複製しない。1-1（開発環境）はハブ側に対応する手法ページがないため、`CLAUDE.md` / `AGENTS.md` を参照先とする。
 
-| モジュール | ハブの手法ページ |
+| モジュール | ハブの対応ページ |
 |---|---|
-| 1-0 | AE（`agentic-engineering.md`） |
-| 1-2 | PE（`prompt-engineering.md`）、LE（`loop-engineering.md`） |
-| 1-3 | PE |
-| 2-1、2-2 | CE（`context-engineering.md`） |
-| 2-3 | LE、AE |
-| 2-4 | AE |
-| 3-1 | MCP（`mcp.md`）、HE（`harness-engineering.md`） |
-| 3-2〜3-6 | AE、HE |
-| 4-1 | CE |
-| 4-2 | HE |
-| 4-3 | EV（`evaluation.md`） |
-| 4-4 | AO（`agentops.md`）、LE（強制停止条件） |
-| 4-5 | AE |
+| 1-0 | AE（`docs/guide/agentic-engineering.md`） |
+| 1-1 | `CLAUDE.md`、`AGENTS.md` |
+| 1-2 | PE（`docs/guide/prompt-engineering.md`）、LE（`docs/guide/loop-engineering.md`） |
+| 1-3 | PE（`docs/guide/prompt-engineering.md`） |
+| 2-1 | CE（`docs/guide/context-engineering.md`） |
+| 2-2 | CE（`docs/guide/context-engineering.md`） |
+| 2-3 | LE（`docs/guide/loop-engineering.md`）、AE（`docs/guide/agentic-engineering.md`） |
+| 2-4 | AE（`docs/guide/agentic-engineering.md`） |
+| 3-1 | MCP（`docs/guide/mcp.md`）、HE（`docs/guide/harness-engineering.md`） |
+| 3-2 | AE（`docs/guide/agentic-engineering.md`）、HE（`docs/guide/harness-engineering.md`） |
+| 3-3 | AE（`docs/guide/agentic-engineering.md`）、HE（`docs/guide/harness-engineering.md`） |
+| 3-4 | AE（`docs/guide/agentic-engineering.md`）、HE（`docs/guide/harness-engineering.md`） |
+| 3-5 | AE（`docs/guide/agentic-engineering.md`）、HE（`docs/guide/harness-engineering.md`） |
+| 3-6 | AE（`docs/guide/agentic-engineering.md`）、HE（`docs/guide/harness-engineering.md`） |
+| 4-1 | CE（`docs/guide/context-engineering.md`） |
+| 4-2 | HE（`docs/guide/harness-engineering.md`） |
+| 4-3 | EV（`docs/guide/evaluation.md`） |
+| 4-4 | AO（`docs/guide/agentops.md`）、LE（`docs/guide/loop-engineering.md`、強制停止条件） |
+| 4-5 | AE（`docs/guide/agentic-engineering.md`） |
 
-1-1（開発環境）はハブ側に対応する手法ページがない。ハブの `CLAUDE.md` / `AGENTS.md` を参照先とする。
+最終更新日: 2026-12-30
+
+ハブの `docs/guide/` のページが改名・削除された報告を受けたときは、この表と最終更新日を更新し、更新時にハブ側の対応表（`docs/guide/README.md`）と食い違わないことを人が確認する。
 
 ## 共通の学習方針
 

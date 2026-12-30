@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { runIfMain } from "./lib/cli.mjs";
+import { parseHeadings, sectionOf } from "./lib/docs-sections.mjs";
 import { isGeneratedDirectory } from "./lib/scan-exclusions.mjs";
 
 const CHECKER_FILES = new Set([
@@ -23,6 +24,7 @@ export const RULE_NAMES = [
 	"mcp-import-scope",
 	"sandbox-import-scope",
 	"approval-config-scope",
+	"hub-guide-links",
 ];
 
 export class RepoRuleError extends Error {
@@ -1594,6 +1596,151 @@ const runners = {
 		}
 		return { fileCount: files.length, violations };
 	},
+
+	async "hub-guide-links"(root) {
+		const CURRICULUM_PATH = "specs/curriculum/README.md";
+		const MODULES_DIR = "docs/modules";
+		const MODULE_FILE = /^(\d-\d)-.+\.md$/u;
+		const HUB_LINK_PATTERN =
+			/https:\/\/github\.com\/Fukuchan77\/vaz-agentic-ai-next\/blob\/main\/([^\s)>"'`#]+)/gu;
+		const isHubTarget = (target) =>
+			target.startsWith("docs/guide/") || target === "CLAUDE.md" || target === "AGENTS.md";
+
+		const violations = [];
+		const curriculumAbsolute = path.join(root, CURRICULUM_PATH);
+		let curriculumText;
+		try {
+			curriculumText = await readFile(curriculumAbsolute, "utf8");
+		} catch (error) {
+			if (error?.code === "ENOENT") {
+				return {
+					fileCount: 0,
+					excluded: [],
+					violations: [`${CURRICULUM_PATH}:1: curriculum mapping file not found`],
+				};
+			}
+			throw error;
+		}
+
+		const parsedCurriculum = parseHeadings(curriculumText);
+		const roadmapSection = sectionOf(parsedCurriculum, "ロードマップ");
+		const roadmapIds = new Set();
+		if (roadmapSection) {
+			for (const line of roadmapSection.body.split("\n")) {
+				if (!line.trim().startsWith("|")) continue;
+				const cells = line
+					.trim()
+					.replace(/^\|/u, "")
+					.replace(/\|$/u, "")
+					.split("|")
+					.map((cell) => cell.trim());
+				if (cells.length < 2) continue;
+				const match = /^(\d-\d)\b/u.exec(cells[1]);
+				if (match) roadmapIds.add(match[1]);
+			}
+		}
+
+		const mappingSection = sectionOf(parsedCurriculum, "本番実装との対応");
+		const mapping = new Map();
+		if (mappingSection) {
+			const headingLine = parsedCurriculum.headings[mappingSection.position].line;
+			const bodyLines = mappingSection.body.split("\n");
+			for (const [offset, line] of bodyLines.entries()) {
+				if (!line.trim().startsWith("|")) continue;
+				const cells = line
+					.trim()
+					.replace(/^\|/u, "")
+					.replace(/\|$/u, "")
+					.split("|")
+					.map((cell) => cell.trim());
+				if (cells.length < 2 || !/^\d-\d$/u.test(cells[0])) continue;
+				const id = cells[0];
+				const lineNumber = headingLine + 2 + offset;
+				if (mapping.has(id)) {
+					violations.push(
+						`${CURRICULUM_PATH}:${lineNumber}: duplicate module ID in hub mapping table: ${id}`,
+					);
+					continue;
+				}
+				const targets = [...cells[1].matchAll(/`([^`]+)`/gu)]
+					.map((match) => match[1].trim())
+					.filter(isHubTarget);
+				if (targets.length === 0) {
+					violations.push(
+						`${CURRICULUM_PATH}:${lineNumber}: no hub target paths found for module ${id}`,
+					);
+					continue;
+				}
+				mapping.set(id, new Set(targets));
+			}
+		}
+
+		if (mapping.size === 0) {
+			violations.push(`${CURRICULUM_PATH}:1: hub mapping table is empty or missing`);
+		}
+		for (const id of roadmapIds) {
+			if (!mapping.has(id)) {
+				violations.push(
+					`${CURRICULUM_PATH}:1: module ${id} from roadmap is missing in hub mapping table`,
+				);
+			}
+		}
+		for (const id of mapping.keys()) {
+			if (roadmapIds.size > 0 && !roadmapIds.has(id)) {
+				violations.push(
+					`${CURRICULUM_PATH}:1: unexpected module ${id} in hub mapping table not found in roadmap`,
+				);
+			}
+		}
+
+		let moduleEntries = [];
+		try {
+			const entries = await readdir(path.join(root, MODULES_DIR), { withFileTypes: true });
+			moduleEntries = entries
+				.filter((entry) => entry.isFile() && MODULE_FILE.test(entry.name))
+				.map((entry) => entry.name)
+				.sort();
+		} catch (error) {
+			if (error?.code !== "ENOENT") throw error;
+		}
+
+		const existingIds = new Set();
+		for (const fileName of moduleEntries) {
+			const id = MODULE_FILE.exec(fileName)[1];
+			existingIds.add(id);
+			const relativePath = `${MODULES_DIR}/${fileName}`;
+			const expected = mapping.get(id);
+			if (!expected) {
+				violations.push(
+					`${relativePath}:1: module ${id} is not listed in ${CURRICULUM_PATH} hub mapping table`,
+				);
+				continue;
+			}
+			const text = await readFile(path.join(root, relativePath), "utf8");
+			const parsed = parseHeadings(text);
+			const section = sectionOf(parsed, "本番ではどう作るか");
+			const sectionLine = section ? parsed.headings[section.position].line + 1 : 1;
+			const found = new Set();
+			for (const match of (section?.body ?? "").matchAll(HUB_LINK_PATTERN)) {
+				found.add(match[1]);
+			}
+			for (const target of expected) {
+				if (!found.has(target)) {
+					violations.push(`${relativePath}:${sectionLine}: missing hub link for ${target}`);
+				}
+			}
+			for (const target of found) {
+				if (isHubTarget(target) && !expected.has(target)) {
+					violations.push(
+						`${relativePath}:${sectionLine}: unexpected hub link not in mapping table: ${target}`,
+					);
+				}
+			}
+		}
+
+		const excluded = [...mapping.keys()].filter((id) => !existingIds.has(id)).sort();
+		return { fileCount: moduleEntries.length, excluded, violations };
+	},
 };
 
 export function parseArgs(args) {
@@ -1625,7 +1772,11 @@ export async function checkRepoRules({ root = process.cwd(), only = RULE_NAMES }
 		reports.push({ rule, ...result });
 	}
 	const output = reports
-		.map(({ rule, fileCount }) => `${rule}: scanned ${fileCount} FILES`)
+		.map(({ rule, fileCount, excluded }) =>
+			Array.isArray(excluded)
+				? `${rule}: scanned ${fileCount} FILES (excluded: ${excluded.length > 0 ? excluded.join(", ") : "none"})`
+				: `${rule}: scanned ${fileCount} FILES`,
+		)
 		.join("\n");
 	const failures = reports.flatMap(({ rule, fileCount, violations }) => [
 		...(fileCount === 0 ? [`${rule}: scanned 0 FILES`] : []),

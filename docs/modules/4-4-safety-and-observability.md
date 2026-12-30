@@ -103,7 +103,7 @@
 
 **再起動。** 台帳も署名鍵も承認待ちの run も、プロセスのメモリにだけあります。サーバーを再起動すると全部消え、待っていた操作は実行されません。再起動そのものは監査ログに何も書きません。あとから応答が届いたときに、`expired` が1件記録されます。
 
-承認ダイアログ（`components/safety/ApprovalDialog.tsx`）は表示に専念します。ツール名と引数を示し、Esc、オーバーレイ、閉じるボタンはすべて拒否です。照合と消費はサーバーが行うので、ダイアログを改造しても防御は弱くなりません。
+承認ダイアログ（`components/safety/ApprovalDialog.tsx`）は、統合ハブ `vaz-agentic-ai-next` からコピーした表示専用部品 `components/safety/ApprovalCard.tsx` をモーダルで包む構成です。ツール名と引数を読み取り専用で示し、Esc、オーバーレイ、閉じるボタンはすべて拒否です。照合と消費はサーバーが行うので、ダイアログを改造しても防御は弱くなりません。
 
 #### MCP のツールのリスク区分
 
@@ -379,7 +379,7 @@ LANGFUSE_SECRET_KEY=<your-secret-key>
 | ツール集合の関門、停止条件、MCP の区分 | `packages/ai-core/src/aci/tool-set.ts`、`packages/ai-core/src/agents/stop-conditions.ts`、`guarded-agent.ts`、`packages/ai-core/src/mcp/risk.ts` |
 | トレース | `packages/ai-core/src/observability/tracing.ts`、`span.ts`、`redact.ts`、`apps/web/instrumentation.ts` |
 | 承認待ちの保持と Route Handler | `apps/web/lib/server/safety.ts`、`apps/web/app/api/safety/runs/` |
-| 画面 | `apps/web/app/safety/page.tsx`、`apps/web/components/safety/` |
+| 画面 | `apps/web/app/safety/page.tsx`、`apps/web/components/safety/`（`SafetyPanel.tsx`、`ApprovalDialog.tsx`、`ApprovalCard.tsx`） |
 | Langfuse の構成 | `compose.yaml`（`trace` プロファイル） |
 | 実装の隣の単体テスト | `packages/ai-core/src/safety/*.test.ts`、`packages/ai-core/src/observability/*.test.ts`、`apps/web/app/api/safety/runs/` の `route.test.ts` |
 | 回帰テスト（gate） | `packages/eval-suite/tests/regression/approval-gate.test.ts` |

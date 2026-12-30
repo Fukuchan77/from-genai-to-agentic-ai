@@ -140,9 +140,9 @@ Phase 4 の判断で採らなかった案と、残る課題は [docs/decisions.m
 - **Language**: spec・解説・UI 文言は日本語。コード、識別子、コメント、コミット、PR は英語。
 - **Commands**: `mise run <task>` → `pnpm exec <cmd>` の順。
 - **Gate command**: `mise run gate`。`lint`（Biome の非空走査を含む）→ `check:model-ids` →
-  `check:repo-rules`（14規則。M2 で `workflow-no-agent-loop` と `no-sql-raw`、M3 で `mcp-import-scope`（`@ai-sdk/mcp` は `src/mcp/` の外で import しない）と
+  `check:repo-rules`（15規則。M2 で `workflow-no-agent-loop` と `no-sql-raw`、M3 で `mcp-import-scope`（`@ai-sdk/mcp` は `src/mcp/` の外で import しない）と
   `sandbox-import-scope`（`@e2b/code-interpreter` は `sandbox/e2b.ts`、Docker の socket は `sandbox/docker/` の外で使わない）、M4 で `approval-config-scope`（SDK の承認の設定は `agents/guarded-agent.ts`、`toTool` は
-  `aci/tool-set.ts` の外で使わず、`generateText` / `streamText` に `tools` を渡さない）を追加）→ `typecheck`（tsc の対象ファイル数を検査）→ `test`（`mock`）→
+  `aci/tool-set.ts` の外で使わず、`generateText` / `streamText` に `tools` を渡さない）、ハブ整合で `hub-guide-links`（解説の「本番ではどう作るか」節のリンクが `specs/curriculum/README.md` の対応表と一致すること）を追加）→ `typecheck`（tsc の対象ファイル数を検査）→ `test`（`mock`）→
   `check:cli-start`（CLI を実プロセスで起動し、終了コードを検査）→ `docs:check`。Docker・API キー・ネットワーク不要。規則や段を足すときも「0 件なら失敗」を保つ。
 - **変異テスト**: `mise run test:mutation` は全体で 70 以上に加えて、`scripts/check-mutation-floor.mjs` が挙げる制御ロジックの 10 ファイルのそれぞれに
   60 以上を求める。CI では `mutation.yml` だけが走らせ、`ci-status` には含めない。

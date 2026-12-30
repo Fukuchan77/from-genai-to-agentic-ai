@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { runIfMain } from "./lib/cli.mjs";
+import { parseHeadings, sectionOf } from "./lib/docs-sections.mjs";
 
 const MODULES_DIRECTORY = path.join("docs", "modules");
 const PHASES_DIRECTORY = path.join("docs", "phases");
@@ -30,6 +31,7 @@ const REQUIRED_SECTIONS = [
 	"リファレンス実装とテストの所在",
 	COMPARISON,
 	"移植時の変更点",
+	"本番ではどう作るか",
 	"完成時点のタグ",
 ];
 
@@ -137,7 +139,6 @@ export const REQUIRED_TOPICS = Object.freeze({
 		"Initializer → Worker の 2 層構成",
 		"検証に基づく `passes` の更新",
 		"Docker が必須であること",
-		"本番ではどう作るか",
 	],
 	"4-3": ["評価は 20〜50 問の実失敗から始める", "グレーダー3種の選定基準", "過剰トリガー防止"],
 	"4-4": ["ブラスト半径"],
@@ -180,31 +181,6 @@ export function extractTestNames(source) {
 		names.add(name);
 	}
 	return names;
-}
-
-function parseHeadings(text) {
-	const lines = text.split("\n");
-	const headings = [];
-	let inFence = false;
-	for (const [index, line] of lines.entries()) {
-		if (/^\s*```/u.test(line)) inFence = !inFence;
-		const match = inFence ? null : /^(#{1,6})\s+(.+?)\s*$/u.exec(line);
-		if (match) headings.push({ level: match[1].length, title: match[2], line: index });
-	}
-	return { lines, headings };
-}
-
-/** The body of the first heading whose title contains `keyword`, with its sub-headings. */
-function sectionOf({ lines, headings }, keyword) {
-	const position = headings.findIndex((heading) => heading.title.includes(keyword));
-	if (position === -1) return undefined;
-	const { level, line } = headings[position];
-	const next = headings.slice(position + 1).find((heading) => heading.level <= level);
-	return {
-		body: lines.slice(line + 1, next ? next.line : lines.length).join("\n"),
-		level,
-		position,
-	};
 }
 
 function checkHandsOn(parsed, section) {

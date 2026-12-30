@@ -153,4 +153,32 @@ describe("ApprovalDialog", () => {
 
 		expect(document.activeElement).toBe(screen.getByRole("button", { name: "拒否する" }));
 	});
+
+	it("renders read-only arguments via ApprovalCard without exposing an editable textarea", () => {
+		setup({ input: { path: "notes.txt" } });
+
+		const dialog = screen.getByRole("dialog");
+		expect(dialog.querySelector("[data-arguments]")?.textContent).toContain('"path": "notes.txt"');
+		expect(screen.queryByRole("textbox")).toBeNull();
+	});
+
+	it("formats undefined and circular inputs safely as text", () => {
+		const circular: Record<string, unknown> = {};
+		circular.self = circular;
+		const { rerender } = setup({ input: undefined });
+		expect(screen.getByRole("dialog").querySelector("[data-arguments]")?.textContent).toBe(
+			"undefined",
+		);
+
+		rerender(
+			<ApprovalDialog
+				open
+				toolName="send_email"
+				input={circular}
+				onApprove={vi.fn()}
+				onDeny={vi.fn()}
+			/>,
+		);
+		expect(screen.getByRole("dialog").querySelector("[data-arguments]")?.textContent).toBeTruthy();
+	});
 });

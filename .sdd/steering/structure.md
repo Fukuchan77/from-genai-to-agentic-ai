@@ -26,13 +26,13 @@ packages/ai-core/src/agents/
 
 | Path | Holds |
 |------|-------|
-| `apps/web/` | Next.js アプリ（パッケージ名 `web`、非公開）。`app/` にページと `app/api/*/route.ts`、`components/<feature>/` に画面部品、`components/ui/` に shadcn/ui の基本部品、`lib/server/` にサーバー専用モジュール、`e2e/` に Playwright |
+| `apps/web/` | Next.js アプリ（パッケージ名 `web`、非公開）。`app/` にページと `app/api/*/route.ts`、`components/<feature>/` に画面部品（`components/safety/ApprovalCard.tsx` はハブ部品の無改変コピー）、`components/ui/` に shadcn/ui の基本部品、`lib/utils.ts` に `cn` 再 export、`lib/server/` にサーバー専用モジュール、`e2e/` に Playwright |
 | `packages/ai-core/` | `@platform/ai-core`。`src/<area>/`（`config`、`models`、`mock`、`agents`、`aci`、`ports`、`chat`、`summarize`、`testing`、M2 の `structured`、`rag`、`workflows`、`patterns`、M3 の `files`、`mcp`、`sandbox`、`analysis`、`research`、`helpdesk`、`requirements`、`marketing`、M4 の `context`、`safety`、`harness`、`evals`、`observability`）、`drizzle/`（手書きの SQL マイグレーション）と `fixtures/`（シナリオ・カセット・外部サービスの fixture、`rag/` の評価コーパスと質問セット、M3 の `analysis/`・`arxiv/`・`helpdesk/`・`marketing/`・`sandbox/`） |
 | `packages/eval-suite/` | `@platform/eval-suite`。`src/tasks/`（課題）、`src/cli/`（`eval:*` のコマンド）、`tasks/manifest.json`（課題の区分）、`baselines/`（Capability の履歴）、`tests/capability/`（`local` 専用の比較・Judge）と `tests/regression/`（gate で走る回帰評価と、壊した変更の記録）。`reports/` は `.gitignore` 済み |
 | `knowledge/` | 学習者の文書（RAG の取り込み元）。`README.md` 以外は `.gitignore` 済み。評価コーパスとは `kb:` / `eval:` の文書 ID で分離する |
 | `tooling/vitest/` | テスト基盤（ネットワーク遮断、`local` 判定、件数を検査するレポーター） |
-| `scripts/` | リポジトリ規約の検査（`check-*.mjs`、各々に隣の `.test.mjs`）、gate の補助（`scripts/gate/`）、E2E 用 SSE fixture 生成（`scripts/e2e/`）、共有ヘルパ（`scripts/lib/`）、CLI の入口（`scripts/context/compact-log.ts`、`scripts/harness/run.ts`） |
-| `docs/` | 日本語の解説。`modules/<id>-<slug>.md`、`phases/phase-N.md`、`modules/_template.md`。保守者向けの設計判断と残る課題は `decisions.md` |
+| `scripts/` | リポジトリ規約の検査（`check-*.mjs`、各々に隣の `.test.mjs`）、gate の補助（`scripts/gate/`）、E2E 用 SSE fixture 生成（`scripts/e2e/`）、共有ヘルパ（`scripts/lib/`、`docs-sections.mjs` を含む）、CLI の入口（`scripts/context/compact-log.ts`、`scripts/harness/run.ts`） |
+| `docs/` | 日本語の解説。`modules/<id>-<slug>.md`、`phases/phase-N.md`、`modules/_template.md`、テーマトークン正本 `theme-tokens.md`。保守者向けの設計判断と残る課題は `decisions.md` |
 | `docker/sandbox/` | データ分析サンドボックスのイメージ定義（`mise run sandbox:build`）。サンプルデータの投入は `mise run seed:samples` |
 | `docker/harness/` | ハーネスの作業コンテナのイメージ定義（`mise run harness:build`） |
 | `var/` | ローカルの実行時の記録（`.gitignore` 済み）。`/safety` の承認の監査記録は `var/audit/approvals.jsonl`（`APPROVAL_AUDIT_PATH`） |
