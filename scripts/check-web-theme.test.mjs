@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { parseHeadings, sectionOf } from "./lib/docs-sections.mjs";
 
 const css = readFileSync(new URL("../apps/web/app/globals.css", import.meta.url), "utf8");
+const themeDocPath = new URL("../docs/theme-tokens.md", import.meta.url);
 
 function themeBlock(selector) {
 	const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
@@ -94,4 +97,96 @@ describe.each([
 			).toBeGreaterThanOrEqual(3);
 		},
 	);
+});
+
+function extractDeclarations(block) {
+	const entries = new Map();
+	for (const match of block.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gu)) {
+		entries.set(match[1], match[2].replace(/\s+/gu, " ").trim());
+	}
+	return entries;
+}
+
+function themeFingerprint(rootTokens, darkTokens, themeInlineTokens) {
+	const lines = [
+		...[...rootTokens.entries()].map(([name, value]) => `root|${name}|${value}`),
+		...[...darkTokens.entries()].map(([name, value]) => `dark|${name}|${value}`),
+		...[...themeInlineTokens.entries()].map(([name, value]) => `theme|${name}|${value}`),
+	].sort();
+	return createHash("sha256").update(lines.join("\n")).digest("hex").slice(0, 12);
+}
+
+function parseMarkdownTable(sectionBody) {
+	const rows = [];
+	for (const line of sectionBody.split("\n")) {
+		const trimmed = line.trim();
+		if (!trimmed.startsWith("|")) continue;
+		const cells = trimmed
+			.replace(/^\|/u, "")
+			.replace(/\|$/u, "")
+			.split("|")
+			.map((cell) => cell.trim());
+		if (cells.every((cell) => /^:?-+:?$/u.test(cell))) continue;
+		rows.push(cells);
+	}
+	// Drop header row.
+	return rows.slice(1);
+}
+
+function stripBackticks(cell) {
+	return cell.replace(/^`|`$/gu, "").trim();
+}
+
+describe("theme tokens reference document", () => {
+	const rootTokens = extractDeclarations(themeBlock(":root"));
+	const darkTokens = extractDeclarations(themeBlock(".dark"));
+	const themeInlineTokens = extractDeclarations(themeBlock("@theme inline"));
+
+	it("matches :root, .dark, and @theme inline declarations in globals.css bidirectionally", () => {
+		const doc = readFileSync(themeDocPath, "utf8");
+		const parsed = parseHeadings(doc);
+
+		const sourceSection = sectionOf(parsed, "ソース値");
+		expect(sourceSection).toBeDefined();
+		const docRoot = new Map();
+		const docDark = new Map();
+		for (const cells of parseMarkdownTable(sourceSection.body)) {
+			const name = stripBackticks(cells[0]);
+			const lightValue = stripBackticks(cells[1]);
+			const darkValue = stripBackticks(cells[2]);
+			docRoot.set(name, lightValue);
+			if (darkValue !== "—" && darkValue !== "-") {
+				docDark.set(name, darkValue);
+			}
+		}
+		expect([...docRoot.entries()].sort()).toEqual([...rootTokens.entries()].sort());
+		expect([...docDark.entries()].sort()).toEqual([...darkTokens.entries()].sort());
+
+		const inlineSection = sectionOf(parsed, "公開トークン");
+		expect(inlineSection).toBeDefined();
+		const docInline = new Map();
+		for (const cells of parseMarkdownTable(inlineSection.body)) {
+			docInline.set(stripBackticks(cells[0]), stripBackticks(cells[1]));
+		}
+		expect([...docInline.entries()].sort()).toEqual([...themeInlineTokens.entries()].sort());
+	});
+
+	it("records a valid latest changelog entry with hub notification decision and matching fingerprint", () => {
+		const doc = readFileSync(themeDocPath, "utf8");
+		const parsed = parseHeadings(doc);
+		const historySection = sectionOf(parsed, "変更履歴");
+		expect(historySection).toBeDefined();
+
+		const rows = parseMarkdownTable(historySection.body);
+		expect(rows.length).toBeGreaterThan(0);
+		const [date, changedTokens, summary, hubNotice, reason, fingerprintCell] = rows[0];
+		expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+		expect(changedTokens.length).toBeGreaterThan(0);
+		expect(summary.length).toBeGreaterThan(0);
+		expect(["要", "不要"]).toContain(hubNotice);
+		expect(reason.length).toBeGreaterThan(0);
+		expect(stripBackticks(fingerprintCell)).toBe(
+			themeFingerprint(rootTokens, darkTokens, themeInlineTokens),
+		);
+	});
 });
