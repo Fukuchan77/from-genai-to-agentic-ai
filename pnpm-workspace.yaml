@@ -29,3 +29,7 @@ overrides:
   # >=8.0.0; reached via packages/ai-core > @e2b/code-interpreter > e2b, which declares ^7.5.23.
   # Remove once e2b depends on tar >=8 itself.
   "tar@<8.0.0": "^8.0.4"
+  # glob 14.x (via @e2b/code-interpreter > e2b, which declares ^14.0.8 even in latest 2.68.0) is
+  # affected by GHSA-ph72-6qx5-m2gq (CVE-2026-162270, >=10.4.0 <=15.0.4) and GHSA-w4g8-mp59-hhc3
+  # (CVE-2026-162268, >=9.2.0 <15.0.14). Remove once e2b depends on glob >=15.0.14 itself.
+  "glob@<15.0.14": "^15.0.20"
